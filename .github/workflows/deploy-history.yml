@@ -56,6 +56,24 @@ jobs:
           done
           supabase functions deploy monitor --project-ref osdojhpsfbcqguoctbpk --no-verify-jwt --use-api --yes
           echo "✓ الاحتفاظ مفعّل: أول تنظيف خلال 5 دقائق ثم مرة يومياً"
+      # p2p: يطبّق ترحيلاته المعلّقة قبل نشر الدالة (الدالة الجديدة تقرأ أعمدتها). كل ترحيل مرة واحدة، وكلها آمنة للتكرار
+      - name: P2P migrations (before deploy)
+        if: inputs.fn == 'p2p'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          q() { python3 -c "import json,sys;print(json.dumps({'query':sys.argv[1]}))" "$1" > /tmp/q.json
+            curl -s -o /tmp/r.txt -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/osdojhpsfbcqguoctbpk/database/query" \
+              -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data @/tmp/q.json; }
+          for m in 030_presence; do
+            q "create table if not exists public.sarra_migrations (name text primary key, applied_at timestamptz not null default now()); alter table public.sarra_migrations enable row level security;" >/dev/null
+            q "select count(*)::int n from public.sarra_migrations where name = '$m'" >/dev/null
+            if grep -Eq '"n": ?1[^0-9]' /tmp/r.txt; then echo "migration $m: مطبّق سابقاً، تخطّي"; continue; fi
+            code=$(q "$(cat supabase/migrations/$m.sql)")
+            echo "migration $m HTTP $code"; head -c 600 /tmp/r.txt; echo
+            [ "$code" -ge 200 ] && [ "$code" -lt 300 ] || { echo "::error::فشل تطبيق الترحيل $m"; exit 1; }
+            q "insert into public.sarra_migrations(name) values ('$m') on conflict do nothing" >/dev/null
+          done
       - name: Deploy
         if: inputs.fn != 'push-setup' && inputs.fn != 'pay-setup' && inputs.fn != 'monitor-setup' && inputs.fn != 'retention-setup'
         env:

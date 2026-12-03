@@ -467,3 +467,12 @@ export function cleanNickname(raw: unknown): string {
   if (RESERVED_NICK.test(n.replace(/[\s_.\-\u064B-\u0652\u0640]/g, ''))) throw new Error('RESERVED_NICKNAME');
   return n;
 }
+
+// ===== حالة النشاط في السوق: درجة تقريبية فقط، لا يُكشف وقت الدخول الدقيق =====
+export type Presence = 'online' | 'recent' | 'today' | 'away';
+export function presence(lastSeen: string | null | undefined, now = Date.now()): Presence {
+  const t = lastSeen ? Date.parse(lastSeen) : NaN;
+  if (!Number.isFinite(t)) return 'away';
+  const m = (now - t) / 60000;
+  return m < 5 ? 'online' : m < 60 ? 'recent' : m < 1440 ? 'today' : 'away';
+}

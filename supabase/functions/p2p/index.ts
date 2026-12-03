@@ -271,10 +271,11 @@ async function limit(addr: string, kind: string) {
 }
 
 async function profilesMap(addresses: string[]) {
-  const { data } = await db.from('profiles').select('address,nickname,trades_completed,disputes_lost,cancels,verify_status').in('address', [...new Set(addresses)]);
+  const { data } = await db.from('profiles').select('address,nickname,trades_completed,disputes_lost,cancels,verify_status,last_seen_at').in('address', [...new Set(addresses)]);
   return Object.fromEntries((data || []).map((p) => [p.address, {
     nickname: p.nickname, trades_completed: p.trades_completed, disputes_lost: p.disputes_lost,
-    verified: p.verify_status === 'approved', completion: L.completionRate(p.trades_completed, p.cancels)
+    verified: p.verify_status === 'approved', completion: L.completionRate(p.trades_completed, p.cancels),
+    presence: L.presence(p.last_seen_at), last_seen: p.last_seen_at || null
   }]));
 }
 
@@ -298,6 +299,10 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
   if (!me) throw new Error('UNAUTHORIZED');
   const { data: prof } = await db.from('profiles').select('*').eq('address', me).maybeSingle();
   if (prof?.banned) throw new Error('BANNED');
+  // آخر نشاط (لمؤشر «نشط» في السوق): كتابة واحدة في الدقيقة على الأكثر، ولا تؤخر الطلب
+  if (prof && (!prof.last_seen_at || Date.now() - Date.parse(prof.last_seen_at) > 60000)) {
+    db.from('profiles').update({ last_seen_at: new Date().toISOString() }).eq('address', me).then(() => {}, () => {});
+  }
 
   // الملف يُنشأ تلقائياً باسم افتراضي، فلا نسأل المستخدم عن اسمه قبل أول عملية
   let profile = prof;

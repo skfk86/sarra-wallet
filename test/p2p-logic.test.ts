@@ -399,3 +399,14 @@ console.log(`\n${pass} اختبارات P2P نجحت`);
   assert.equal(L.offerHiddenReason(ok, true, rg), 'SELLER_BANNED');
   console.log('✓ سبب اختفاء الإعلان من السوق');
 }
+
+{
+  const now = Date.parse('2026-12-03T12:00:00Z'), ago = (m: number) => new Date(now - m * 60000).toISOString();
+  assert.equal(L.presence(ago(1), now), 'online');
+  assert.equal(L.presence(ago(30), now), 'recent');
+  assert.equal(L.presence(ago(300), now), 'today');
+  assert.equal(L.presence(ago(3000), now), 'away');
+  assert.equal(L.presence(null, now), 'away');
+  assert.equal(L.presence('garbage', now), 'away');
+  console.log('✓ حالة النشاط: درجات تقريبية');
+}
