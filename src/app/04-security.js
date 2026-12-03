@@ -197,14 +197,17 @@
     var k = await notifPerm(), st = $('notif-st'), go = $('notif-go');
     if (k === 'on' && !(await exactOk())) k = 'exact';
     $('notif-row').hidden = k === 'na';
-    st.textContent = k === 'on' ? (state.pushOn ? '✓ تعمل: الاستلام والخصم وطلبات P2P' : 'مسموحة: جارٍ ربط هذا الجهاز…') : k === 'exact' ? 'ناقصة: اسمح بـ«المنبّهات والتذكيرات» لتصل فوراً' : k === 'denied' ? 'متوقفة من إعدادات الهاتف' : 'غير مفعّلة بعد';
-    st.style.color = k === 'on' ? (state.pushOn ? 'var(--in)' : '') : 'var(--warn)';
-    go.textContent = k === 'on' ? 'إرسال تجربة' : k === 'exact' ? 'السماح' : k === 'denied' ? 'كيف أفعّلها؟' : 'تفعيل';
+    // مفتاح كبقية الإعدادات: مُشعَل = تعمل. الحالة سطر قصير، والتجربة رابط صغير تحته
+    st.textContent = k === 'on' ? (state.pushOn ? 'الاستلام والخصم وطلبات P2P' : 'جارٍ ربط هذا الجهاز…') : k === 'exact' ? 'ناقصة: اضغط المفتاح للسماح بـ«المنبّهات والتذكيرات»' : k === 'denied' ? 'متوقفة من إعدادات الهاتف' : 'غير مفعّلة';
+    st.style.color = k === 'on' ? '' : 'var(--warn)';
+    go.setAttribute('aria-checked', k === 'on' ? 'true' : 'false');
+    $('notif-test').hidden = k !== 'on';
     go.dataset.k = k;
   }
   $('notif-go').onclick = async function () {
     var k = this.dataset.k, P = window.Capacitor && Capacitor.Plugins, LNs = P && P.LocalNotifications;
-    if (k === 'on') { // إشعار محلي تجريبي: يثبت أن الهاتف يعرض إشعارات التطبيق فعلاً
+    if (k === 'on') return toast('لإيقاف الإشعارات: إعدادات الهاتف ← التطبيقات ← صُرّة ← الإشعارات');
+    if (k === 'x') { // إشعار محلي تجريبي: يثبت أن الهاتف يعرض إشعارات التطبيق فعلاً
       try { await LNs.schedule({ notifications: [{ id: Math.floor(Date.now() / 1000) % 1e9, title: 'صُرّة', body: 'الإشعارات تعمل على هذا الجهاز ✓', channelId: 'tx2' }] }); toast('أُرسل إشعار تجريبي'); } catch (e) { toast('تعذّر إرسال إشعار تجريبي', true); }
       return;
     }
@@ -214,5 +217,9 @@
     await pushAsk(); // يطلب إذن الإشعارات الفورية ويسجّل الجهاز
     if (!(await exactOk()) && LNs && LNs.changeExactNotificationSetting && await askConfirm('خطوة أخيرة: فعّل «المنبّهات والتذكيرات» لصُرّة في الصفحة التي ستفتح، ثم ارجع. بدونها قد تتأخر الإشعارات أو لا تظهر.')) { try { await LNs.changeExactNotificationSetting(); } catch (e) {} }
     setTimeout(notifRow, 1500); notifRow();
+  };
+  $('notif-test').onclick = async function () {
+    var P = window.Capacitor && Capacitor.Plugins, LNs = P && P.LocalNotifications;
+    try { await LNs.schedule({ notifications: [{ id: Math.floor(Date.now() / 1000) % 1e9, title: 'صُرّة', body: 'الإشعارات تعمل على هذا الجهاز ✓', channelId: 'tx2' }] }); toast('أُرسل إشعار تجريبي، انظر أعلى الشاشة'); } catch (e) { toast('تعذّر إرسال إشعار تجريبي', true); }
   };
   document.addEventListener('visibilitychange', function () { if (!document.hidden && state.stack[state.stack.length - 1] === 'security') notifRow(); }); // رجع من إعدادات الهاتف

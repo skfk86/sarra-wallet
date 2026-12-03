@@ -29,20 +29,20 @@ async def main():
     b,pg,errs=await scenario(pw,'prompt','prompt')
     await pg.evaluate("window.__perm='prompt'")  # كأن المستخدم تجاهل نافذة الفتح الأولى
     await pg.click('.tab[data-tab=home]'); await pg.wait_for_timeout(300); await pg.click('.tab[data-tab=security]'); await pg.wait_for_timeout(600)
-    assert await pg.inner_text('#notif-go')=='تفعيل' and 'غير مفعّلة' in await pg.inner_text('#notif-st'), await pg.inner_text('#notif-st'); print('✓ الإعدادات تعرض حالة الإشعارات وزر «تفعيل»')
+    assert await pg.get_attribute('#notif-go','aria-checked')=='false' and 'غير مفعّلة' in await pg.inner_text('#notif-st'), await pg.inner_text('#notif-st'); print('✓ الإعدادات تعرض حالة الإشعارات وزر «تفعيل»')
     await pg.evaluate("window.__grant='granted'"); n0=await pg.evaluate("window.__ask"); await pg.click('#notif-go'); await pg.wait_for_timeout(1800)
     st=await pg.evaluate("[window.__ask, window.__reg, window.__lsn.registration||0]")
-    assert st[0]>n0 and st[1]>=1 and st[2]==1, st; assert await pg.inner_text('#notif-go')=='إرسال تجربة', await pg.inner_text('#notif-go'); print('✓ «تفعيل» يطلب الإذن ويسجّل الجهاز، دون تكرار المستمعين', st)
-    await pg.click('#notif-go'); await pg.wait_for_timeout(300); assert any('تعمل' in x for x in await pg.evaluate("window.__ln")); print('✓ «تجربة» ترسل إشعاراً محلياً')
+    assert st[0]>n0 and st[1]>=1 and st[2]==1, st; assert await pg.get_attribute('#notif-go','aria-checked')=='true' and await pg.locator('#notif-test').is_visible(); print('✓ «تفعيل» يطلب الإذن ويسجّل الجهاز، دون تكرار المستمعين', st)
+    await pg.click('#notif-test'); await pg.wait_for_timeout(300); assert any('تعمل' in x for x in await pg.evaluate("window.__ln")); print('✓ «تجربة» ترسل إشعاراً محلياً')
     # الإذن الثاني «المنبّهات والتذكيرات» متوقف: الحالة تقول ذلك و«السماح» يفتح صفحته
     await pg.evaluate("window.__exact='denied'"); await pg.click('.tab[data-tab=home]'); await pg.wait_for_timeout(300); await pg.click('.tab[data-tab=security]'); await pg.wait_for_timeout(700)
-    assert 'المنبّهات والتذكيرات' in await pg.inner_text('#notif-st') and await pg.inner_text('#notif-go')=='السماح', await pg.inner_text('#notif-st')
+    assert 'المنبّهات والتذكيرات' in await pg.inner_text('#notif-st') and await pg.get_attribute('#notif-go','aria-checked')=='false', await pg.inner_text('#notif-st')
     await pg.click('#notif-go'); await pg.wait_for_timeout(1500)
-    assert await pg.evaluate("window.__exactOpen")==1 and await pg.inner_text('#notif-go')=='إرسال تجربة'; print('✓ الإذن الثاني (المنبّهات والتذكيرات): حالته ظاهرة و«السماح» يفتح صفحته')
+    assert await pg.evaluate("window.__exactOpen")==1 and await pg.get_attribute('#notif-go','aria-checked')=='true'; print('✓ الإذن الثاني (المنبّهات والتذكيرات): حالته ظاهرة و«السماح» يفتح صفحته')
     assert not errs, errs; await b.close()
     # 2) مرفوض نهائياً: لا زر بلا فائدة، بل شرح خطوات إعدادات الهاتف
     b,pg,errs=await scenario(pw,'denied','denied')
-    assert 'متوقفة' in await pg.inner_text('#notif-st') and await pg.inner_text('#notif-go')=='كيف أفعّلها؟'
+    assert 'متوقفة' in await pg.inner_text('#notif-st') and await pg.get_attribute('#notif-go','aria-checked')=='false'
     await pg.click('#notif-go'); await pg.wait_for_timeout(300); t=await pg.inner_text('#toast'); assert 'إعدادات الهاتف' in t, t; print('✓ المرفوض نهائياً: شرح خطوات التفعيل من إعدادات الهاتف')
     assert not errs, errs; await b.close()
 asyncio.run(main())
