@@ -54,6 +54,7 @@ async def handler(route):
   if a=='admin.offer.stop': st.setdefault('stopped',[]).append(p['id']); return await ok({'ok':True})
   if a=='admin.queue': return await ok({'orders':[]})
   if a=='offer.create':
+    st['last_offer']=dict(p)
     if st['profile']['verify_status']!='approved': return await err('VERIFY_REQUIRED')
     assert 'bankak_account' not in p and p.get('network') in ('BEP20','TRC20'); st['last_net']=p.get('network')
     if float(p['min_usdt'])<10: return await err('MIN_TOO_LOW')
@@ -242,7 +243,7 @@ async def main():
     assert 'خارج النطاق' in await pg.inner_text('#new-err'); step('رفض سعر خارج النطاق')
     await pg.fill('#new-price','2650'); await pg.click('#new-go'); await pg.wait_for_timeout(800)
     assert 'أقل من الكمية' in await pg.inner_text('#new-err'); step('رفض بيع كمية غير موجودة في المحفظة')
-    await pg.click('#new-all'); assert await pg.input_value('#new-amount')=='78.04'; await pg.fill('#new-max','78.04'); step('زر "الكل" يملأ الرصيد مع ترك 2.5% لرسوم الضمان')
+    await pg.click('#new-all'); assert await pg.input_value('#new-amount')=='78.04'; step('زر "الكل" يملأ الرصيد مع ترك 2.5% لرسوم الضمان')
     await pg.fill('#new-min','5')
     await pg.click('#new-go'); await pg.wait_for_timeout(800)
     assert 'أقل صفقة 10' in await pg.inner_text('#new-err'); step('رسالة خطأ عربية للحد الأدنى')
@@ -273,9 +274,10 @@ async def main():
     assert await pg.get_attribute('#s-p2p-new [data-side=sell]','aria-checked')=='true'; step('«+ إعلان» من تبويب «أريد البيع» يفتح النموذج على «أريد أن أبيع»')
     await pg.evaluate("document.querySelector('#s-p2p-new [data-side=buy]').click()"); await pg.wait_for_timeout(300)
     assert await pg.get_attribute('#s-p2p-new [data-side=buy]','aria-checked')=='true' and not await vis('new-bal'); step('التبديل إلى إعلان شراء: بدون فحص رصيد')
-    for k,v in [('new-price','2700'),('new-amount','50'),('new-min','10'),('new-max','50')]: await pg.fill('#'+k,v)
+    for k,v in [('new-price','2700'),('new-amount','50'),('new-min','10'),('new-max','')]: await pg.fill('#'+k,v)
     await pg.click('#new-go'); await pg.wait_for_timeout(1000)
     assert st['mine'][-1]['side']=='buy' and 'إعلان شراء' in await pg.inner_text('#p2p-list'); step('نشر إعلان شراء وظهوره في "إعلاناتي"')
+    assert st['last_offer']['max_usdt']==st['last_offer']['amount_usdt']=='50', st['last_offer']; step('«أكبر صفقة» اختياري: الفارغ = الكمية كلها')
     # إعلاناتي: المتوقفة لا تختلط بالنشطة (فلتر + شارة حالة + ترتيب)، وإعلان TRON القديم مميَّز بأنه لا يظهر في السوق
     st['mine'].insert(0,{'id':'x1','network':'BEP20','side':'sell','price_sdg':12000,'available_usdt':0,'min_usdt':10,'max_usdt':10,'active':False,'created_at':'2026-11-01T00:00:00Z'})
     st['mine'].insert(0,{'id':'x2','network':'TRC20','side':'buy','price_sdg':9000,'available_usdt':300,'min_usdt':20,'max_usdt':300,'active':False,'created_at':'2026-10-01T00:00:00Z'})
