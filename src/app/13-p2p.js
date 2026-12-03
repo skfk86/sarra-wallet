@@ -460,7 +460,11 @@
       state.p2p.cache = {}; openOrder(r.order.id, true);
     } catch (e) {
       var msg = p2pErr(e), sellToBuyer = state.p2p.offer && state.p2p.offer.side === 'buy';
-      if (sellToBuyer && e.message === 'INSUFFICIENT_SELLER_USDT') msg = 'لتبيع لهذا المشتري تحتاج الكمية كاملة من USDT في محفظتك، ورصيدك أقل منها.';
+      if (sellToBuyer && e.message === 'INSUFFICIENT_SELLER_USDT') {
+        // الخادم يشترط الكمية + هامش 2.5% لرسوم بوابة الضمان (withEscrowFee)، فنذكر الرقم المطلوب بدل «الكمية كاملة»
+        var need = Math.ceil(Number($('buy-amt').value) * 1.025 * 100) / 100;
+        msg = 'لإيداع ' + fmt($('buy-amt').value) + ' USDT في الضمان تحتاج في محفظتك على BNB Chain نحو ' + fmt(need) + ' USDT (الكمية + رسوم بوابة الضمان حتى 2.5%). أضف الفرق ثم حاول مرة أخرى.';
+      }
       if (sellToBuyer && (e.message === 'SELLER_NEEDS_TRX' || e.message === 'SELLER_NEEDS_BNB')) msg = 'لتبيع تحتاج 0.0003 BNB على الأقل في محفظتك على BNB Chain لدفع رسوم الإيداع في الضمان.';
       if (sellToBuyer && e.message === 'SELLER_NEEDS_BNB') msg = 'لتبيع على BNB Chain تحتاج 0.0003 BNB على الأقل (أقل من 0.2$) لرسوم الإيداع.';
       $('buy-err').textContent = msg; $('buy-err').hidden = false; btn.disabled = false;
