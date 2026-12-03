@@ -267,6 +267,7 @@ export function paymentMatches(info: Record<string, any> | null | undefined, ord
 }
 
 // ===== إيصالات بنكك =====
+// الحد لكل طرف في الطلب (المشتري 3 والبائع 3)، ويفرضه أيضاً قيد في القاعدة (029) ضد الرفع المتزامن
 export const MAX_RECEIPTS = 3;
 const MAGIC: Record<string, (b: Uint8Array) => boolean> = {
   'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
@@ -283,11 +284,21 @@ export function validateReceipt(dataUrl: string): { mime: string; bytes: Uint8Ar
   if (!MAGIC[m[1]](bytes)) throw new Error('BAD_RECEIPT_TYPE');
   return { mime: m[1], bytes };
 }
+// المشتري: إيصال تحويل بنكك أثناء الصفقة والنزاع. البائع: دليل (كشف حساب) في النزاع فقط
 export function canUploadReceipt(order: Order, role: string | null): boolean {
-  return role === 'buyer' && ['funded', 'paid', 'disputed'].includes(order.status);
+  if (role === 'buyer') return ['funded', 'paid', 'disputed'].includes(order.status);
+  if (role === 'seller') return order.status === 'disputed';
+  return false;
 }
 export function canViewReceipts(role: string | null): boolean {
-  return role === 'seller' || role === 'admin';
+  return role === 'seller' || role === 'admin' || role === 'buyer';
+}
+// من يرى أي دليل: المشرف الكل، البائع أدلة المشتري وأدلته، المشتري أدلته فقط (كشف حساب البائع خاص به وبالمشرف)
+export function visibleReceipt(role: string | null, uploader: string, order: Order, me: string): boolean {
+  if (role === 'admin') return true;
+  if (role === 'seller') return uploader === order.buyer || uploader === me;
+  if (role === 'buyer') return uploader === me;
+  return false;
 }
 
 export function isEvmAddr(a: unknown): boolean {

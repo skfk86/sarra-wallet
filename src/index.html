@@ -620,6 +620,17 @@
     <div class="bn-st-row"><div class="bn-st-txt"><b id="ord-status"></b><div class="bn-timer" id="ord-timer" hidden><span id="ord-timer-lbl">الوقت المتبقي للدفع</span><b class="ltr" id="ord-timer-val">--:--</b></div></div><div class="oh-i" id="ord-hero-i" aria-hidden="true"></div></div>
     <p id="ord-hero-d"></p>
   </div>
+  <div class="dsp" id="ord-dsp" hidden aria-live="polite">
+    <div class="dsp-head"><div class="dsp-m" id="dsp-m"></div><div class="dsp-say"><b id="dsp-title">النزاع قيد المراجعة</b><p id="dsp-say"></p></div></div>
+    <div class="dsp-meta"><span id="dsp-age"></span><span id="dsp-amt" class="ltr"></span></div>
+    <blockquote class="dsp-reason" id="dsp-reason" hidden></blockquote>
+    <div class="dsp-ev">
+      <div class="dsp-col" id="dsp-buyer"><span class="dsp-who">المشتري</span><b class="dsp-n"></b><span class="dsp-st"></span></div>
+      <div class="dsp-col" id="dsp-seller"><span class="dsp-who">البائع</span><b class="dsp-n"></b><span class="dsp-st"></span></div>
+    </div>
+    <ul class="dsp-tips" id="dsp-tips"></ul>
+    <div class="dsp-btns" id="dsp-btns"></div>
+  </div>
   <div class="steps3" id="ord-steps" aria-hidden="true"><span>1 الضمان</span><span>2 الدفع</span><span>3 الاستلام</span></div>
   <div class="card ord-win" id="ord-win" hidden><span class="muted" style="font-size:13px">وصلت إلى محفظتك</span><b class="w-amt" id="ord-win-amt"></b><span class="muted" style="font-size:12px" id="ord-win-s"></span><button type="button" class="btn btn-primary" id="ord-win-go" style="width:100%;margin-top:6px">عرض المحفظة</button></div>
   <button type="button" class="bn-party" id="ord-chat-card"><span class="cc-av" id="ord-cc-av">؟</span><span class="cc-t"><b id="ord-cc-name">المحادثة</b><small id="ord-cc-last">لا رسائل بعد</small></span><span class="cc-n" id="ord-cc-n" hidden></span><span class="bn-chat-pill"><svg class="i" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>محادثة</span></button>
