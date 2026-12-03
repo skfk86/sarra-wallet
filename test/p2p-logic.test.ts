@@ -197,10 +197,14 @@ t('إيصالات بنكك: النوع من البايتات، والحجم، و
   const o = { id: 'x', seller: 'S', buyer: 'B', status: 'funded', amount_usdt: '10' };
   assert.ok(L.canUploadReceipt(o, 'buyer'));
   assert.ok(!L.canUploadReceipt(o, 'seller'));
+  assert.ok(L.canUploadReceipt({ ...o, status: 'disputed' }, 'seller') && L.canUploadReceipt({ ...o, status: 'disputed' }, 'buyer'));
+  assert.ok(!L.canUploadReceipt({ ...o, status: 'disputed' }, 'admin'));
+  assert.ok(L.visibleReceipt('admin', o.seller, o, 'A') && L.visibleReceipt('seller', o.buyer, o, o.seller) && L.visibleReceipt('seller', o.seller, o, o.seller));
+  assert.ok(!L.visibleReceipt('buyer', o.seller, o, o.buyer) && L.visibleReceipt('buyer', o.buyer, o, o.buyer));
   assert.ok(!L.canUploadReceipt({ ...o, status: 'released' }, 'buyer'));
   assert.ok(!L.canUploadReceipt({ ...o, status: 'awaiting_deposit' }, 'buyer'));
   assert.ok(L.canViewReceipts('seller') && L.canViewReceipts('admin'));
-  assert.ok(!L.canViewReceipts('buyer') && !L.canViewReceipts(null));
+  assert.ok(L.canViewReceipts('buyer') && !L.canViewReceipts(null));
 });
 
 t('معرّف صُرّة: 8 أرقام، لا يتداخل مع الهاتف', () => {

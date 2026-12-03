@@ -176,6 +176,9 @@ async def main():
     assert st['orders']['buy1']['status']=='paid'; step('النزاع يتطلب كتابة السبب')
     await pg.fill('#ask-in','البائع لا يرد'); await pg.click('#ask-yes'); await pg.wait_for_timeout(1000)
     assert st['orders']['buy1']['status']=='disputed' and st['orders']['buy1']['dispute_reason']=='البائع لا يرد'; step('فتح نزاع مع السبب')
+    await pg.wait_for_timeout(600); assert await pg.locator('#ord-dsp').is_visible() and not await pg.locator('#ord-hero').is_visible(); dt=await pg.inner_text('#ord-dsp')
+    assert 'البائع لا يرد' in dt and 'المشتري (أنت)' in dt and '/3' in dt and await pg.locator('#ord-dsp .mascot-w').count()==1, dt
+    assert await pg.locator('#ord-actions button:has-text("رفع إيصال")').count()==0; step('لوحة النزاع: زَرُوق والسبب وعدّاد أدلة الطرفين، وزر رفع واحد فقط')
     if len(sys.argv)>2: await pg.wait_for_timeout(400); await pg.screenshot(path=sys.argv[2]+'/p2p-dispute.png', full_page=True)
     # البائع: إيداع ثم تحرير
     await pg.click('#s-order [data-back]'); await pg.click('#p2p-orders-btn'); await pg.wait_for_timeout(800)

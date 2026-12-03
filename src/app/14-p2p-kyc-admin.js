@@ -126,6 +126,7 @@
       shown = list.filter(function (o) { return (ORD.tab === 'done') === !!DONE[o.status] && (ORD.side === 'all' || sideOf(o) === ORD.side); });
       if (!shown.length) { box.appendChild(el('p', 'color:var(--mu);text-align:center;padding:24px 0', ORD.tab === 'active' ? 'لا توجد طلبات نشطة' : 'لا توجد طلبات منتهية')); return; }
     }
+    if (adminView) return renderAdminQueue(box, shown);
     shown.forEach(function (o) {
       var mine = adminView ? '' : (sideOf(o) === 'buy' ? 'شراء' : 'بيع');
       var row = el('button', 'width:100%;text-align:start;background:var(--s1);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin-bottom:8px;display:flex;flex-direction:column;gap:4px;color:inherit;font:inherit;cursor:pointer');
@@ -137,6 +138,34 @@
       row.appendChild(el('span', 'font-size:12px;color:var(--mu)', (STATUS[o.status] || [o.status])[0] + ' · ' + new Date(o.created_at).toLocaleString('ar', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })));
       row.onclick = function () { openOrder(o.id); };
       box.appendChild(row);
+    });
+  }
+  // قائمة المشرف: ملخص أعلى القائمة، ثم بطاقة لكل حالة (الأقدم أولاً) فيها الطرفان والسبب وأدلة كل طرف ومدة الانتظار
+  function renderAdminQueue(box, list) {
+    var by = function (o) { return o.receipts_by || { buyer: 0, seller: 0 }; };
+    var dsp = list.filter(function (o) { return o.status === 'disputed'; });
+    var late = list.filter(function (o) { return Date.now() - Date.parse(o.updated_at || o.created_at) > 864e5; }).length;
+    var sum = el('div'); sum.className = 'adq-sum';
+    [[dsp.length, 'نزاع مفتوح'], [list.length - dsp.length, 'دفعة عالقة/فاشلة'], [late, 'أكثر من 24 ساعة']].forEach(function (x, i) {
+      var d = el('div'); var b = el('b', i === 2 && x[0] ? 'color:var(--danger)' : null, String(x[0])); d.appendChild(b); d.appendChild(el('span', null, x[1])); sum.appendChild(d);
+    });
+    box.appendChild(sum);
+    list.slice().sort(function (a, b) { return Date.parse(a.updated_at || a.created_at) - Date.parse(b.updated_at || b.created_at); }).forEach(function (o) {
+      var isD = o.status === 'disputed', t = o.updated_at || o.created_at, old = Date.now() - Date.parse(t) > 864e5, r = by(o);
+      var c = el('button'); c.type = 'button'; c.className = 'adq' + (isD ? '' : ' warn');
+      var top = el('div'); top.className = 'adq-top';
+      top.appendChild(el('b', 'direction:ltr', fmt(o.amount_usdt) + ' USDT · ' + fmt(o.total_sdg) + ' ج.س'));
+      var tag = el('span', null, isD ? 'نزاع' : (STATUS[o.status] || [o.status])[0]); tag.className = 'adq-tag'; top.appendChild(tag);
+      c.appendChild(top);
+      var pr = el('span', null, 'المشتري: ' + ((o.buyer_profile || {}).nickname || '—') + '  ←  البائع: ' + ((o.seller_profile || {}).nickname || '—')); pr.className = 'adq-parties'; c.appendChild(pr);
+      if (o.dispute_reason) { var rs = el('span', null, '«' + o.dispute_reason + '»'); rs.className = 'adq-reason'; c.appendChild(rs); }
+      var ft = el('div'); ft.className = 'adq-foot';
+      var chip = function (txt, cls) { var x = el('span', null, txt); if (cls) x.className = cls; ft.appendChild(x); };
+      chip((old ? '⏱ ' : '') + agoText(t), old ? 'late' : '');
+      if (isD) { chip('دليل المشتري ' + r.buyer + '/3', r.buyer ? 'ok' : ''); chip('دليل البائع ' + r.seller + '/3', r.seller ? 'ok' : ''); }
+      c.appendChild(ft);
+      c.onclick = function () { openOrder(o.id); };
+      box.appendChild(c);
     });
   }
   $('p2p-orders-btn').onclick = async function () {
@@ -249,15 +278,16 @@
   function pickReceipt() { state.pickingAt = Date.now(); $('rcpt-file').value = ''; $('rcpt-file').click(); }
   $('rcpt-file').onchange = async function () {
     var f = this.files && this.files[0]; if (!f) return;
-    if (!/^image\//.test(f.type)) return toast('اختر صورة الإيصال (لقطة شاشة من تطبيق بنكك)', true);
+    if (!/^image\//.test(f.type)) return toast('اختر صورة (لقطة شاشة من تطبيق بنكك)', true);
     if (f.size > 15 * 1048576) return toast('الصورة كبيرة جداً', true);
-    toast('جارٍ رفع الإيصال…');
+    var asSeller = state.p2p.role === 'seller';
+    toast(asSeller ? 'جارٍ رفع الدليل…' : 'جارٍ رفع الإيصال…');
     try {
       var data = await compressImage(f);
       var id = state.p2p.orderId;
       var r = await p2p('receipt.upload', { id: id, sha256: await sha256Hex(data) }, false, data);
       if (state.p2p.orderId === id) renderOrder(r);
-      toast('تم رفع الإيصال، ويراه البائع الآن');
+      toast(asSeller ? 'تم رفع الدليل، ويراه المشرف الآن' : 'تم رفع الإيصال، ويراه البائع والمشرف');
     } catch (e) { toast(p2pErr(e), true); }
   };
   async function showReceipts() {
@@ -265,7 +295,8 @@
     try {
       var list = (await p2p('receipt.list', { id: state.p2p.orderId })).receipts; box.textContent = '';
       list.forEach(function (x) {
-        var im = el('img', 'width:100%;border-radius:12px;border:1px solid var(--line);background:var(--s1)'); im.src = x.url; im.alt = 'إيصال';
+        if (x.by) box.appendChild(el('b', 'font-size:13px;color:' + (x.by === 'buyer' ? 'var(--ac)' : 'var(--danger)'), x.by === 'buyer' ? 'دليل المشتري' : 'دليل البائع'));
+        var im = el('img', 'width:100%;border-radius:12px;border:1px solid var(--line);background:var(--s1)'); im.src = x.url; im.alt = x.by === 'seller' ? 'دليل البائع' : 'إيصال';
         box.appendChild(im); box.appendChild(el('span', 'font-size:11px;color:var(--mu);direction:ltr;text-align:right', new Date(x.created_at).toLocaleString('ar-EG')));
       });
       if (!list.length) box.textContent = 'لا توجد إيصالات';
@@ -321,6 +352,48 @@
     if (confirmText && !(await askConfirm(confirmText))) return;
     if (needAuth) authorize('تأكيد العملية', run); else run();
   }
+  // ===== لوحة النزاع: زَرُوق يشرح لكل طرف ما المطلوب منه، وعدّاد أدلة الطرفين (3 لكل طرف) =====
+  function agoText(t) {
+    var m = Math.max(0, Math.round((Date.now() - Date.parse(t)) / 60000));
+    return m < 60 ? 'منذ ' + m + ' دقيقة' : m < 1440 ? 'منذ ' + Math.floor(m / 60) + ' ساعة' : 'منذ ' + Math.floor(m / 1440) + ' يوم';
+  }
+  function renderDispute(o, role) {
+    var on = o.status === 'disputed', box = $('ord-dsp');
+    box.hidden = !on; $('ord-hero').hidden = on; $('ord-steps').hidden = on;
+    if (!on) return;
+    var rb = o.receipts_by || { buyer: o.receipts || 0, seller: 0 }; // خادم أقدم بلا receipts_by: كل الأدلة من المشتري
+    var mineN = role === 'buyer' ? rb.buyer : role === 'seller' ? rb.seller : 0, max = 3;
+    var m = $('dsp-m'); if (!m.firstChild) m.appendChild(mascot('wait', 120));
+    var say = role === 'admin'
+      ? 'راجع أدلة الطرفين والمحادثة، ثم قارن رقم العملية والمبلغ والوقت قبل أن تحكم. لا تحكم بلا دليل واضح.'
+      : role === 'buyer'
+        ? (mineN ? 'وصل دليلك للمشرف. يمكنك إضافة دليل آخر إن كان يوضّح أكثر.' : 'ارفع إيصال التحويل من بنكك ليراه المشرف. بدون دليل يصعب الحكم لصالحك.')
+        : (mineN ? 'وصل دليلك للمشرف. يمكنك إضافة لقطة أخرى إن لزم.' : 'ارفع لقطة من سجل حساب بنكك تُظهر الحركات وقت الصفقة، ليتأكد المشرف هل وصل المبلغ.');
+    $('dsp-title').textContent = role === 'admin' ? 'نزاع يحتاج حكمك' : 'النزاع قيد المراجعة';
+    $('dsp-say').textContent = say;
+    var age = $('dsp-age'), t = o.updated_at || o.created_at, late = t && Date.now() - Date.parse(t) > 864e5;
+    age.textContent = t ? 'فُتح ' + agoText(t) : ''; age.className = late ? 'late' : '';
+    $('dsp-amt').textContent = fmt(o.amount_usdt) + ' USDT · ' + fmt(o.total_sdg) + ' ج.س';
+    $('dsp-reason').hidden = !o.dispute_reason; $('dsp-reason').textContent = o.dispute_reason || '';
+    [['buyer', rb.buyer], ['seller', rb.seller]].forEach(function (x) {
+      var c = $('dsp-' + x[0]), n = x[1], hidden = role === 'buyer' && x[0] === 'seller';
+      c.className = 'dsp-col' + (n ? ' ok' : '') + (role === x[0] ? ' me' : '');
+      c.querySelector('.dsp-who').textContent = (x[0] === 'buyer' ? 'المشتري' : 'البائع') + (role === x[0] ? ' (أنت)' : '');
+      c.querySelector('.dsp-n').textContent = n + '/' + max;
+      c.querySelector('.dsp-st').textContent = n ? (hidden ? '✓ أرسل دليله للمشرف' : '✓ أُرسل الدليل') : 'بانتظار الدليل';
+    });
+    var tips = $('dsp-tips'); tips.textContent = '';
+    (role === 'admin' ? ['قارن رقم العملية في الإيصال بكشف حساب البائع', 'تأكد أن المبلغ والاسم والوقت يطابقون الطلب', 'اطلب دليلاً إضافياً في المحادثة إن لم يكفِ', 'القرار نهائي ويرسل USDT فوراً']
+      : role === 'buyer' ? ['الإيصال يجب أن يظهر فيه رقم العملية والمبلغ والوقت', 'لا ترسل صوراً معدّلة: يُكشف التلاعب ويُحظر الحساب', 'رد على المشرف في المحادثة إن سألك']
+        : ['لقطة من سجل الحساب في تطبيق بنكك تكفي', 'يمكنك إخفاء الرصيد، لكن أظهر الحركات وأوقاتها', 'لا تحرّر USDT بنفسك أثناء النزاع'])
+      .forEach(function (x) { tips.appendChild(el('li', null, x)); });
+    var bx = $('dsp-btns'); bx.textContent = '';
+    var mk = function (label, cls, fn) { var b = el('button', null, label); b.type = 'button'; b.className = 'btn ' + cls; b.onclick = fn; bx.appendChild(b); };
+    if ((role === 'buyer' || role === 'seller') && mineN < max) mk((role === 'buyer' ? 'ارفع إيصال التحويل' : 'ارفع كشف الحساب') + ' (' + mineN + '/' + max + ')', 'btn-primary', pickReceipt);
+    if ((role === 'buyer' || role === 'seller') && mineN >= max) bx.appendChild(el('p', 'margin:0;text-align:center;font-size:12.5px;color:var(--mu)', 'رفعت الحد الأقصى (3 أدلة). أكمل الشرح في المحادثة.'));
+    var canSee = role === 'admin' ? rb.buyer + rb.seller : role === 'seller' ? rb.buyer + rb.seller : rb.buyer;
+    if (canSee) mk('عرض الأدلة (' + canSee + ')', 'btn-ghost', showReceipts);
+  }
   function renderOrder(r) {
     state.p2p.lastOrder = r;
     var o = r.order, role = r.role; state.p2p.order = o; state.p2p.role = role;
@@ -331,6 +404,7 @@
     $('ord-status').textContent = titleOf(o, role) || st[0];
     // بطاقة الحالة: ماذا حدث، وماذا بعد، لكل طرف (بدل سطر حالة صغير)
     var H = heroOf(o, role); $('ord-hero').className = 'bn-status ord-hero ' + st[1]; $('ord-hero-i').textContent = ''; $('ord-hero-i').appendChild(oIcon(H[0], 22)); $('ord-hero-d').textContent = H[1];
+    renderDispute(o, role);
     var won = o.status === 'released' && role === 'buyer';
     $('ord-win').hidden = !won;
     if (won && !$('ord-win').querySelector('.mascot-w')) $('ord-win').insertBefore(mascot('celebrate', 110, 'مبروك!'), $('ord-win').firstChild);
@@ -364,7 +438,7 @@
       }
     }
     // بعد انتهاء الصفقة لا معنى لبطاقة «حوّل المبلغ إلى…»، وقد تدفع المشتري لتحويل ثانٍ بالخطأ
-    var showBank = !!o.bankak_account && role !== 'seller' && ['funded', 'paid', 'disputed'].indexOf(o.status) >= 0;
+    var showBank = !!o.bankak_account && role !== 'seller' && ['funded', 'paid'].indexOf(o.status) >= 0;
     $('ord-bank').hidden = !showBank;
     document.querySelectorAll('#ord-bank .bn-steps>li').forEach(function (li, i) { li.hidden = i > 0 && o.status !== 'funded'; });
     if (showBank) { $('ord-bname').textContent = o.bankak_name; $('ord-bacct').textContent = o.bankak_account; $('ord-bamt').textContent = String(o.total_sdg); }
@@ -408,8 +482,8 @@
       actionBtn('تحقق من الإيداع', 'ghost', function () { refreshOrder('order.refresh'); });
     }
     var rc = o.receipts || 0;
-    if (role === 'buyer' && ['funded', 'paid', 'disputed'].indexOf(s) >= 0 && rc < 3) actionBtn(rc ? 'رفع إيصال آخر (' + rc + '/3)' : 'رفع إيصال تحويل بنكك', s === 'funded' ? 'ghost' : 'primary', pickReceipt, 'clip');
-    if ((role === 'seller' || role === 'admin') && rc) actionBtn('عرض إيصال الدفع (' + rc + ')', 'ghost', showReceipts, 'receipt');
+    if (role === 'buyer' && ['funded', 'paid'].indexOf(s) >= 0 && rc < 3) actionBtn(rc ? 'رفع إيصال آخر (' + rc + '/3)' : 'رفع إيصال تحويل بنكك', s === 'funded' ? 'ghost' : 'primary', pickReceipt, 'clip');
+    if ((role === 'seller' || role === 'admin') && rc && s !== 'disputed') actionBtn('عرض إيصال الدفع (' + rc + ')', 'ghost', showReceipts, 'receipt');
     if (role === 'buyer' && s === 'funded') actionBtn('حوّلت المبلغ عبر بنكك', 'primary', function () { doAction('mark_paid', 'هل حوّلت ' + fmt(o.total_sdg) + ' ج.س فعلاً إلى حساب البائع؟ الادعاء الكاذب يؤدي لحظر حسابك.'); });
     if (role === 'seller' && (s === 'funded' || s === 'paid')) actionBtn('استلمت المبلغ · حرّر USDT', 'primary', function () { doAction('release', 'تأكد أن ' + fmt(o.total_sdg) + ' ج.س وصلت فعلاً إلى حسابك في بنكك. لا يمكن التراجع بعد التحرير.', true); });
     if ((role === 'buyer' || role === 'seller') && s === 'paid') actionBtn('فتح نزاع', 'danger', async function () {
@@ -442,16 +516,13 @@
           authorize('تأكيد العملية', function () { refreshOrder('order.action', { action: rel ? 'admin_mark_released' : 'admin_mark_refunded', confirmed_paid: true, payout_track_id: tid }); });
         });
       }
-      if (o.dispute_reason) kv(dl, 'سبب النزاع', o.dispute_reason);
+      if (o.dispute_reason && o.status !== 'disputed') kv(dl, 'سبب النزاع', o.dispute_reason);
       // عناوين التنفيذ اليدوي: ينسخها المشرف لدفعة يدوية من OxaPay عند الحاجة
       [['عنوان المشتري (للتحرير)', o.buyer_payout || o.buyer], ['عنوان البائع (للإرجاع)', o.seller_payout || o.seller], ['رقم إيداع OxaPay', o.deposit_track_id], ['رقم الدفعة', o.payout_track_id]].forEach(function (x) {
         if (!x[1]) return; var b = el('button', 'border:0;background:none;color:var(--ac);font:inherit;font-weight:700;cursor:pointer;direction:ltr;text-align:left;padding:0', shortAddr(String(x[1])) + ' ⧉');
         b.type = 'button'; b.onclick = function () { copyText(String(x[1])); toast('نُسخ: ' + x[0]); }; kv(dl, x[0], ''); dl.lastChild.lastChild.appendChild(b);
       });
     }
-    // المشرف طرف في الصفقة: الخادم يعامله كبائع/مشترٍ (لا يحكم في صفقته)، فنوضح السبب بدل أن تختفي أزرار الحكم بلا تفسير
-    if (role !== 'admin' && state.p2p.me && state.p2p.me.is_admin && ['disputed', 'release_failed', 'refund_failed', 'releasing', 'refunding'].indexOf(s) >= 0)
-      kv(dl, 'المشرف', 'أنت طرف في هذه الصفقة، فلا تظهر لك أزرار الحكم. احكم فيها من حساب مشرف آخر، أو بأمر SQL من لوحة Supabase.');
 
     renderChat(r);
   }
@@ -481,7 +552,8 @@
     $('oc-o-s').textContent = (STATUS[o.status] || [o.status])[0];
     var closed = ['released', 'refunded', 'cancelled'].indexOf(o.status) >= 0 && role !== 'admin';
     $('ord-msg-row').hidden = closed; $('ord-chat-note').hidden = !closed;
-    $('oc-attach').hidden = !(role === 'buyer' && ['funded', 'paid', 'disputed'].indexOf(o.status) >= 0 && (o.receipts || 0) < 3);
+    var rbx = o.receipts_by || { buyer: o.receipts || 0, seller: 0 };
+    $('oc-attach').hidden = !((role === 'buyer' && ['funded', 'paid', 'disputed'].indexOf(o.status) >= 0 && rbx.buyer < 3) || (role === 'seller' && o.status === 'disputed' && rbx.seller < 3));
     renderMsgs(r, meAddr, otherRole, onChat);
     renderQuick(o, role, closed);
   }
