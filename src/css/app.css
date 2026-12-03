@@ -949,3 +949,9 @@ html.drawer-open,html.drawer-open body{overflow:hidden;overscroll-behavior:none}
 .adq.ok .adq-tag{background:color-mix(in srgb,var(--ac) 14%,transparent);color:var(--ac)}
 
 .notif-test{display:block;margin-top:4px;padding:0;background:none;border:0;color:var(--ac);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;text-align:start}
+
+/* حالة النشاط في السوق */
+.ad-av{position:relative}
+.pdot{position:absolute;bottom:-1px;inset-inline-end:-1px;width:11px;height:11px;border-radius:50%;border:2px solid var(--s1);background:#9aa3ae}
+.pdot.on{background:#16a34a}.pdot.rc{background:#84cc16}.pdot.td{background:#eab308}
+.pres{font-weight:700}.pres.on{color:#16a34a}.pres.rc{color:#65a30d}.pres.td{color:#b45309}.pres.aw{color:var(--mu)}

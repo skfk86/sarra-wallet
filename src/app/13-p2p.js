@@ -280,13 +280,17 @@
         var sp = o.seller_profile || {}, isBuyAd = o.side === 'buy';
         var c = el('div'); c.className = 'ad' + (isBuyAd ? ' ad-b' : '');
         var top = el('div'); top.className = 'ad-top';
-        top.appendChild(el('span', null, (sp.nickname || '؟').charAt(0))).className = 'ad-av';
+        var av = top.appendChild(el('span', null, (sp.nickname || '؟').charAt(0))); av.className = 'ad-av';
+        // حالة النشاط: نقطة على الصورة + نص قصير. «الآن» = خلال 5 دقائق (الخادم يعطي درجة تقريبية فقط)
+        var PR = { online: ['نشط الآن', 'on'], recent: ['نشط خلال ساعة', 'rc'], today: ['نشط اليوم', 'td'], away: ['غير نشط', 'aw'] }[sp.presence];
+        if (PR) { var dot = el('i'); dot.className = 'pdot ' + PR[1]; dot.title = PR[0]; av.appendChild(dot); }
         var wi = el('div', 'display:flex;flex-direction:column;gap:2px;min-width:0;flex-grow:1');
         var nm = el('div', 'display:flex;align-items:center;gap:6px;min-width:0');
         nm.appendChild(el('b', 'font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', sp.nickname || 'بائع'));
         if (sp.verified) { var vb = el('span', null, 'موثّق ✓'); vb.className = 'vbadge'; nm.appendChild(vb); }
         wi.appendChild(nm);
         var meta = el('div'); meta.className = 'ad-meta';
+        if (PR) { var ps = el('span', null, PR[0]); ps.className = 'pres ' + PR[1]; meta.appendChild(ps); }
         meta.appendChild(el('span', null, (sp.trades_completed || 0) + ' صفقة'));
         if (sp.completion != null) meta.appendChild(el('span', null, 'إتمام ' + sp.completion + '%'));
         if (sp.disputes_lost) meta.appendChild(el('span', 'color:var(--err)', 'خسر ' + sp.disputes_lost + ' نزاع'));
