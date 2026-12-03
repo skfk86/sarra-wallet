@@ -732,6 +732,23 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     await audit(null, me, banned ? 'ban' : 'unban', { address: addr, input: String(p.address || '').trim().slice(0, 64) });
     return { ok: true, address: addr };
   }
+  // كل الإعلانات النشطة مع سبب اختفاء ما لا يظهر منها في السوق، ليفهم المشرف الفرق بين العدد وما يراه
+  if (action === 'admin.offers') {
+    if (!ADMINS.includes(me)) throw new Error('NOT_ALLOWED');
+    const { data: offs } = await db.from('offers').select('id,seller,side,network,price_sdg,min_usdt,max_usdt,available_usdt,created_at').eq('active', true).order('created_at', { ascending: false }).limit(100);
+    const list = offs || [];
+    const { data: ps } = list.length ? await db.from('profiles').select('address,nickname,banned').in('address', [...new Set(list.map((o) => o.seller))]) : { data: [] as any[] };
+    const pm = Object.fromEntries((ps || []).map((x: any) => [x.address, x]));
+    const range = L.priceRange(await getRate());
+    return { range, offers: list.map((o) => ({ ...o, nickname: pm[o.seller]?.nickname || '—', hidden: L.offerHiddenReason(o, !!pm[o.seller]?.banned, range) })) };
+  }
+  if (action === 'admin.offer.stop') {
+    if (!ADMINS.includes(me)) throw new Error('NOT_ALLOWED');
+    const { data: off } = await db.from('offers').update({ active: false }).eq('id', String(p.id)).eq('active', true).select('id').maybeSingle();
+    if (!off) throw new Error('NOT_FOUND');
+    await audit(null, me, 'admin_offer_stop', { offer: p.id });
+    return { ok: true };
+  }
   if (action === 'admin.stats') {
     const count = async (q: any) => (await q).count || 0;
     return {

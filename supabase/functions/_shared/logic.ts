@@ -151,6 +151,15 @@ export function priceRange(r: RateSetting): { min: number; max: number } | null 
   const band = Math.min(Math.max(Number(r.band_pct) || 0, 0), 50) / 100;
   return { min: Math.round(r.sdg_per_usdt * (1 - band) * 100) / 100, max: Math.round(r.sdg_per_usdt * (1 + band) * 100) / 100 };
 }
+// لماذا لا يظهر إعلان نشط في السوق؟ نفس شروط p2p_offers (016): BEP20، بائع غير محظور، الكمية ≥ الحد الأدنى، السعر داخل النطاق
+export function offerHiddenReason(o: { network?: string; available_usdt: unknown; min_usdt: unknown; price_sdg: unknown }, banned: boolean, range: { min: number; max: number } | null): string | null {
+  if (banned) return 'SELLER_BANNED';
+  if ((o.network || 'TRC20') !== 'BEP20') return 'NETWORK_TRC20';
+  if (Number(o.available_usdt) < Number(o.min_usdt)) return 'BELOW_MIN';
+  const pr = Number(o.price_sdg);
+  if (range && (pr < range.min || pr > range.max)) return 'PRICE_OUT_OF_RANGE';
+  return null;
+}
 export function checkPrice(price: number, r: RateSetting) {
   const range = priceRange(r);
   if (!range) throw new Error('RATE_NOT_SET');
