@@ -299,6 +299,16 @@
     bank: '<path d="M3 10 12 4l9 6"/><path d="M5 10v8M9 10v8M15 10v8M19 10v8M3 21h18"/>'
   };
   function oIcon(name, size) { var sp = document.createElement('span'); sp.className = 'oic'; sp.innerHTML = '<svg class="i" viewBox="0 0 24 24"' + (size ? ' style="width:' + size + 'px;height:' + size + 'px"' : '') + '>' + (OI[name] || OI.alert) + '</svg>'; return sp; }
+  // زر مشغول: يُعطَّل، ويظهر مؤشر دوّار ونص التقدّم بدل العنوان، ثم يعود كما كان
+  function busyBtn(b, on, text) {
+    if (on) {
+      if (b.classList.contains('busy')) return;
+      b._html = b.innerHTML; b.disabled = true; b.classList.add('busy'); b.setAttribute('aria-busy', 'true');
+      b.textContent = ''; var sp = el('span'); sp.className = 'spin'; sp.setAttribute('aria-hidden', 'true'); b.appendChild(sp); b.appendChild(document.createTextNode(text || 'جارٍ التحميل…'));
+    } else if (b.classList.contains('busy')) {
+      b.innerHTML = b._html; b.disabled = false; b.classList.remove('busy'); b.removeAttribute('aria-busy');
+    }
+  }
   function actionBtn(label, kind, fn, icon) {
     var b = el('button', null, label); b.type = 'button';
     if (icon) { b.insertBefore(oIcon(icon, 18), b.firstChild); b.style.display = 'flex'; b.style.alignItems = 'center'; b.style.justifyContent = 'center'; b.style.gap = '8px'; }
@@ -380,10 +390,10 @@
       actionBtn('إيداع ' + fmt(o.deposit_amount, 6) + ' USDT في الضمان', 'primary', function () {
         var b = this;
         authorize('إيداع في الضمان', async function () {
-          b.disabled = true; toast('جارٍ الإيداع…');
-          try { var sent = localStorage.getItem(depKey); if (sent) { toast('أرسلت الإيداع مسبقاً. اضغط "تحقق من الإيداع"'); return; } } catch (e) {}
+          busyBtn(b, true, 'جارٍ الإيداع…');
+          try { var sent = localStorage.getItem(depKey); if (sent) { busyBtn(b, false); toast('أرسلت الإيداع مسبقاً. اضغط "تحقق من الإيداع"'); return; } } catch (e) {}
           // إيداع قبل نهاية المهلة بقليل قد يصل بعد الإلغاء، فيُعاد ناقصاً رسوم الشبكة
-          if (o.deposit_expires_at && Date.now() > Date.parse(o.deposit_expires_at) - 120000) { b.disabled = false; return toast('مهلة الإيداع على وشك الانتهاء. ألغِ هذا الطلب وافتح طلباً جديداً حتى لا يصل الإيداع متأخراً', true); }
+          if (o.deposit_expires_at && Date.now() > Date.parse(o.deposit_expires_at) - 120000) { busyBtn(b, false); return toast('مهلة الإيداع على وشك الانتهاء. ألغِ هذا الطلب وافتح طلباً جديداً حتى لا يصل الإيداع متأخراً', true); }
           // نسجّل المحاولة قبل الإرسال: خطأ شبكة بعد خروج المعاملة لا يجوز أن يسمح بإيداع ثانٍ بضغطة واحدة
           try { localStorage.setItem(depKey, String(Date.now())); } catch (e) {}
           try { var dr = o.network === 'BEP20' ? await core.evmSend('bsc', 'USDT', o.deposit_address, String(o.deposit_amount)) : await core.sendUSDT(o.deposit_address, String(o.deposit_amount)); lhAdd({ kind: 'send', net: o.network === 'BEP20' ? 'bsc' : 'tron', coin: 'USDT', amount: String(o.deposit_amount), to: o.deposit_address, via: 'إيداع في ضمان P2P', txid: dr && dr.txid, url: dr && dr.url, status: (dr && dr.status) || 'SUCCESS' }); try { localStorage.setItem(depKey, String(Date.now())); } catch (e) {} state.balances = null; state.historyCache = null; toast('تم الإيداع، بانتظار تأكيد الضمان'); }
@@ -392,7 +402,7 @@
             if (e && /^(INSUFFICIENT|LOW_|LOCKED|INVALID|BAD_|SELF_SEND)/.test(e.message || '')) { try { localStorage.removeItem(depKey); } catch (e2) {} }
             toast(WalletCore.errorText(e), true);
           }
-          b.disabled = false; refreshOrder('order.refresh');
+          busyBtn(b, false); refreshOrder('order.refresh');
         });
       });
       actionBtn('تحقق من الإيداع', 'ghost', function () { refreshOrder('order.refresh'); });
