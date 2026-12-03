@@ -183,7 +183,16 @@
       c.onclick = function () { openOrder(o.id, true); }; box.appendChild(c);
     });
   }
-  async function loadActiveOrders() { try { if (P2P_URL && core.isUnlocked()) renderActiveOrders((await p2p('orders.mine')).orders); } catch (e) {} }
+  // يجلب الطلبات من Edge فقط إن قال فحص الوارد المجاني (p2p_inbox) إن لديك طلباً مفتوحاً
+  async function loadActiveOrders() {
+    try {
+      if (!P2P_URL || !core.isUnlocked()) return;
+      var tok = state.p2p.me && state.p2p.me.profile && state.p2p.me.profile.inbox_token;
+      var ib = tok ? await rpc('p2p_inbox', { p_token: tok }).catch(function () { return null; }) : null;
+      if (!ib || !(ib.open > 0 || ib.action > 0)) { renderActiveOrders([]); return; }
+      renderActiveOrders((await p2p('orders.mine')).orders);
+    } catch (e) {}
+  }
   async function loadP2P() {
     if (!P2P_URL) { emptyMsg($('p2p-list'), 'السوق غير مفعّل في هذه النسخة'); return; }
     loadActiveOrders();
