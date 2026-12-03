@@ -125,3 +125,22 @@ jobs:
             gh release create "$TAG" out/sarra.apk out/sarra-$VERSION-release.apk --title "صُرّة $VERSION" --notes "$NOTES" --latest
             echo "✓ نُشر $TAG"
           fi
+
+      # المستودع العام للتنزيل (skfk86/sarra-site): رابط الموقع يشير إليه، كي يبقى هذا المستودع قابلاً للإخفاء.
+      # يحتاج سرّ SITE_RELEASE_TOKEN (رمز دقيق الصلاحية: Contents قراءة وكتابة على sarra-site فقط).
+      - name: Publish APK (sarra-site, public downloads)
+        env:
+          GH_TOKEN: ${{ secrets.SITE_RELEASE_TOKEN }}
+          REPUBLISH: ${{ inputs.republish }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::warning::SITE_RELEASE_TOKEN غير موجود: لم يُنشر في sarra-site، ورابط التنزيل في الموقع لن يجد هذه النسخة"; exit 0; fi
+          R=skfk86/sarra-site; TAG="v$VERSION"
+          SHA=$(sha256sum out/sarra.apk | cut -d' ' -f1)
+          NOTES="صُرّة $VERSION — ملف التثبيت لأندرويد (موقّع).
+          SHA-256: $SHA"
+          if gh release view "$TAG" -R $R >/dev/null 2>&1; then
+            if [ "$REPUBLISH" = "true" ]; then gh release upload "$TAG" out/sarra.apk out/sarra-$VERSION-release.apk --clobber -R $R; echo "✓ استُبدل في sarra-site"; else echo "منشور مسبقاً في sarra-site"; fi
+          else
+            gh release create "$TAG" out/sarra.apk out/sarra-$VERSION-release.apk --title "صُرّة $VERSION" --notes "$NOTES" --latest -R $R
+            echo "✓ نُشر $TAG في sarra-site"
+          fi
