@@ -428,7 +428,7 @@
       }
     }
     // بعد انتهاء الصفقة لا معنى لبطاقة «حوّل المبلغ إلى…»، وقد تدفع المشتري لتحويل ثانٍ بالخطأ
-    var showBank = !!o.bankak_account && role !== 'seller' && ['funded', 'paid', 'disputed'].indexOf(o.status) >= 0;
+    var showBank = !!o.bankak_account && role !== 'seller' && ['funded', 'paid'].indexOf(o.status) >= 0;
     $('ord-bank').hidden = !showBank;
     document.querySelectorAll('#ord-bank .bn-steps>li').forEach(function (li, i) { li.hidden = i > 0 && o.status !== 'funded'; });
     if (showBank) { $('ord-bname').textContent = o.bankak_name; $('ord-bacct').textContent = o.bankak_account; $('ord-bamt').textContent = String(o.total_sdg); }
@@ -506,7 +506,7 @@
           authorize('تأكيد العملية', function () { refreshOrder('order.action', { action: rel ? 'admin_mark_released' : 'admin_mark_refunded', confirmed_paid: true, payout_track_id: tid }); });
         });
       }
-      if (o.dispute_reason) kv(dl, 'سبب النزاع', o.dispute_reason);
+      if (o.dispute_reason && o.status !== 'disputed') kv(dl, 'سبب النزاع', o.dispute_reason);
       // عناوين التنفيذ اليدوي: ينسخها المشرف لدفعة يدوية من OxaPay عند الحاجة
       [['عنوان المشتري (للتحرير)', o.buyer_payout || o.buyer], ['عنوان البائع (للإرجاع)', o.seller_payout || o.seller], ['رقم إيداع OxaPay', o.deposit_track_id], ['رقم الدفعة', o.payout_track_id]].forEach(function (x) {
         if (!x[1]) return; var b = el('button', 'border:0;background:none;color:var(--ac);font:inherit;font-weight:700;cursor:pointer;direction:ltr;text-align:left;padding:0', shortAddr(String(x[1])) + ' ⧉');
