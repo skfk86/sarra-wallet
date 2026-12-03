@@ -436,7 +436,7 @@
       // عناوين التنفيذ اليدوي: ينسخها المشرف لدفعة يدوية من OxaPay عند الحاجة
       [['عنوان المشتري (للتحرير)', o.buyer_payout || o.buyer], ['عنوان البائع (للإرجاع)', o.seller_payout || o.seller], ['رقم إيداع OxaPay', o.deposit_track_id], ['رقم الدفعة', o.payout_track_id]].forEach(function (x) {
         if (!x[1]) return; var b = el('button', 'border:0;background:none;color:var(--ac);font:inherit;font-weight:700;cursor:pointer;direction:ltr;text-align:left;padding:0', shortAddr(String(x[1])) + ' ⧉');
-        b.type = 'button'; b.onclick = function () { copyText(String(x[1])); toast('نُسخ: ' + x[0]); }; kv(dl, x[0], b);
+        b.type = 'button'; b.onclick = function () { copyText(String(x[1])); toast('نُسخ: ' + x[0]); }; kv(dl, x[0], ''); dl.lastChild.lastChild.appendChild(b);
       });
     }
     // المشرف طرف في الصفقة: الخادم يعامله كبائع/مشترٍ (لا يحكم في صفقته)، فنوضح السبب بدل أن تختفي أزرار الحكم بلا تفسير
