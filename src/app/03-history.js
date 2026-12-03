@@ -47,7 +47,7 @@
       row.setAttribute('aria-label', txTitle(t) + ' ' + t.amount + ' ' + coin + '، عرض التفاصيل');
       row.onclick = function () { openTxDetail(t); };
       var b = document.createElement('span'); b.className = 'b';
-      txIcon(b, kind);
+      txIcon(b, tradeSide(t.rec) || kind);
       var mid = document.createElement('div'); mid.className = 'grow'; mid.style.cssText = 'display:flex;flex-direction:column;min-width:0';
       var t1 = document.createElement('span'); t1.style.cssText = 'font-size:14px;font-weight:600'; var pnd = t.rec && t.rec.status === 'PENDING' && !t.chain && t.ok !== false;
       t1.textContent = txTitle(t);
@@ -71,9 +71,13 @@
     send: ['var(--out-bg)', 'var(--out)', '<path d="M7 17 17 7"/><path d="M7 7h10v10"/>'],
     self: ['var(--s2)', 'var(--mu)', '<path d="M4 12h16"/><path d="m14 6 6 6-6 6"/>'],
     swap: ['rgba(64,128,255,.13)', '#3d7bf0', '<path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 20 4-4-4-4"/><path d="M21 16H7"/>'],
+    buy: ['var(--in-bg)', 'var(--in)', '<circle cx="12" cy="12" r="8"/><path d="M12 8v8"/><path d="m8.5 12.5 3.5 3.5 3.5-3.5"/>'],
+    sell: ['rgba(230,140,40,.14)', '#d9822b', '<circle cx="12" cy="12" r="8"/><path d="M12 16V8"/><path d="m8.5 11.5 3.5-3.5 3.5 3.5"/>'],
     bridge: ['rgba(150,90,240,.13)', '#8b5cf0', '<path d="M4 18V9a8 8 0 0 1 16 0v9"/><path d="M4 13h16"/>']
   };
   function txIcon(b, kind) { var c = TX_ICONS[kind] || TX_ICONS.send; b.style.cssText = 'background:' + c[0] + ';color:' + c[1]; b.innerHTML = '<svg class="i" viewBox="0 0 24 24">' + c[2] + '</svg>'; }
+  // شراء/بيع من شاشة التداول لهما أيقونة خاصة بدل أيقونة التبديل العامة
+  function tradeSide(r) { return r && r.kind === 'swap' ? (r.trade || (/^شراء /.test(r.via || '') ? 'buy' : /^بيع /.test(r.via || '') ? 'sell' : null)) : null; }
   function txTitle(t) {
     var r = t.rec;
     if (r && r.kind === 'swap') {
@@ -89,8 +93,8 @@
   function openTxDetail(t) {
     var r = t.rec || {}, kind = r.kind || (t.self ? 'self' : t.incoming ? 'recv' : 'send');
     var url = r.url || (t.txid ? (t.net && t.net !== 'tron' ? core.evmTxUrl(t.net, t.txid) : core.network.explorer + t.txid) : '');
-    txIcon($('txd-ic'), kind);
-    $('txd-title').textContent = { recv: 'استلام', send: 'إرسال', self: 'تحويل لنفس العنوان', swap: 'تبديل', bridge: 'نقل بين الشبكات' }[kind];
+    txIcon($('txd-ic'), tradeSide(r) || kind);
+    $('txd-title').textContent = kind === 'swap' ? txTitle(t) : { recv: 'استلام', send: 'إرسال', self: 'تحويل لنفس العنوان', bridge: 'نقل بين الشبكات' }[kind];
     var st = $('txd-st'), pend = r.status === 'PENDING' && !t.chain, fail = t.ok === false || (r.status === 'FAILED' && !t.chain);
     st.textContent = fail ? 'فشلت' : pend ? 'بانتظار التأكيد' : 'تمت'; st.className = 'txd-st' + (fail ? ' fail' : pend ? ' pend' : '');
     var sign = kind === 'send' ? '−' : kind === 'self' ? '' : '+', a = state.hidden ? '••••' : sign + fmtExact(t.amount) + ' ' + (t.coin || 'USDT');
@@ -124,6 +128,8 @@
       $('to').value = r.to || t.counterparty; $('amt').value = ''; $('amt').focus();
       toast('تأكد من العنوان قبل الإرسال');
     };
+    // الإيصال إثبات دفع يرسله المُرسِل لمن دفع له، فلا معنى له في الاستلام والتبديل والنقل
+    $('txd-share').hidden = kind !== 'send';
     $('txd-share').onclick = async function () {
       // صورة إيصال (التقرير): المبلغ والعملة والشبكة والحالة والتاريخ ورقم المعاملة مختصراً، ورمز QR يفتح المعاملة في المستكشف
       // ليتحقق المستلم بنفسه. العنوان مختصر ويُخفى بخيار. بلا أي بيانات خاصة. تعذّر الصورة = الإيصال النصي كما كان

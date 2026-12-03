@@ -928,6 +928,11 @@ body.chart-fs .pr-bar{display:none}
 .adq-sum b{display:block;font-size:20px}
 .adq-sum span{font-size:11.5px;color:var(--mu)}
 
+/* القائمة الجانبية تُمرَّر وحدها، والشاشة خلفها ثابتة */
+.drawer{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.drawer>*{flex-shrink:0}
+html.drawer-open,html.drawer-open body{overflow:hidden;overscroll-behavior:none}
+.drawer-bg{touch-action:none}
 /* لوحة الأدمن: ما ينتظر قرارك + بطاقات قابلة للضغط */
 .adm-todo{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:16px;background:var(--ok-bg);border:1px solid var(--ok-bd);color:var(--ok-tx);font-weight:700;font-size:14px}
 .adm-todo.on{background:var(--err-bg);border-color:var(--err-bd);color:var(--err);padding:8px}

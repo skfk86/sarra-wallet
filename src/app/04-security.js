@@ -197,9 +197,9 @@
     var k = await notifPerm(), st = $('notif-st'), go = $('notif-go');
     if (k === 'on' && !(await exactOk())) k = 'exact';
     $('notif-row').hidden = k === 'na';
-    st.textContent = k === 'on' ? (state.pushOn ? 'مفعّلة: الاستلام والخصم وطلبات P2P' : 'مسموحة: جارٍ ربط هذا الجهاز…') : k === 'exact' ? 'ناقصة: اسمح بـ«المنبّهات والتذكيرات» لتصل فوراً' : k === 'denied' ? 'متوقفة من إعدادات الهاتف' : 'غير مفعّلة بعد';
-    st.style.color = k === 'on' ? '' : 'var(--warn)';
-    go.textContent = k === 'on' ? 'تجربة' : k === 'exact' ? 'السماح' : k === 'denied' ? 'كيف أفعّلها؟' : 'تفعيل';
+    st.textContent = k === 'on' ? (state.pushOn ? '✓ تعمل: الاستلام والخصم وطلبات P2P' : 'مسموحة: جارٍ ربط هذا الجهاز…') : k === 'exact' ? 'ناقصة: اسمح بـ«المنبّهات والتذكيرات» لتصل فوراً' : k === 'denied' ? 'متوقفة من إعدادات الهاتف' : 'غير مفعّلة بعد';
+    st.style.color = k === 'on' ? (state.pushOn ? 'var(--in)' : '') : 'var(--warn)';
+    go.textContent = k === 'on' ? 'إرسال تجربة' : k === 'exact' ? 'السماح' : k === 'denied' ? 'كيف أفعّلها؟' : 'تفعيل';
     go.dataset.k = k;
   }
   $('notif-go').onclick = async function () {
