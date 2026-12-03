@@ -61,6 +61,36 @@
     } catch (e) { $('ver-err').textContent = p2pErr(e); $('ver-err').hidden = false; }
     btn.disabled = false;
   };
+  function admGoVerify() { $('adm-verify').click(); setTimeout(function () { $('adm-verify').scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50); }
+  // الإعلانات النشطة: كل إعلان مع حالته في السوق، وسبب اختفائه إن لم يظهر، وزر إيقاف
+  var HIDDEN = { PRICE_OUT_OF_RANGE: 'مخفي: السعر خارج نطاق سعر الصرف الحالي', NETWORK_TRC20: 'مخفي: شبكة TRC20 (السوق يعرض BEP20 فقط)', BELOW_MIN: 'مخفي: الكمية المتبقية أقل من الحد الأدنى', SELLER_BANNED: 'مخفي: البائع محظور' };
+  async function admOpenOffers(reload) {
+    $('orders-title').textContent = 'الإعلانات النشطة'; if (reload !== true) show('p2p-orders');
+    var box = $('orders-list'); emptyMsg(box, 'جارٍ التحميل…');
+    try {
+      var r = await p2p('admin.offers'), list = r.offers || []; box.textContent = '';
+      if (!list.length) return emptyMsg(box, 'لا توجد إعلانات نشطة');
+      var hid = list.filter(function (o) { return o.hidden; }).length;
+      var sum = el('div'); sum.className = 'adq-sum';
+      [[list.length - hid, 'ظاهر في السوق'], [hid, 'نشط لكنه مخفي']].forEach(function (x, i) { var d = el('div'); d.appendChild(el('b', i && x[0] ? 'color:var(--danger)' : null, String(x[0]))); d.appendChild(el('span', null, x[1])); sum.appendChild(d); });
+      box.appendChild(sum);
+      if (r.range) box.appendChild(el('p', 'margin:0 0 10px;font-size:12.5px;color:var(--mu)', 'نطاق السعر الحالي: ' + fmt(r.range.min) + ' – ' + fmt(r.range.max) + ' ج.س'));
+      list.forEach(function (o) {
+        var c = el('div'); c.className = 'adq' + (o.hidden ? '' : ' ok');
+        var top = el('div'); top.className = 'adq-top';
+        top.appendChild(el('b', null, (o.side === 'buy' ? 'شراء ' : 'بيع ') + fmt(o.available_usdt) + ' USDT · ' + fmt(o.price_sdg) + ' ج.س'));
+        var tag = el('span', null, o.hidden ? 'مخفي' : 'ظاهر'); tag.className = 'adq-tag'; top.appendChild(tag); c.appendChild(top);
+        c.appendChild(el('span', 'font-size:13px', (o.nickname || '—') + ' · ' + (o.network || 'TRC20') + ' · الحد ' + fmt(o.min_usdt) + '–' + fmt(o.max_usdt)));
+        if (o.hidden) { var w = el('span', null, HIDDEN[o.hidden] || o.hidden); w.className = 'adq-reason'; c.appendChild(w); }
+        var b = el('button', null, 'إيقاف الإعلان'); b.type = 'button'; b.className = 'btn btn-ghost'; b.style.cssText = 'color:var(--err);margin-top:4px';
+        b.onclick = async function () {
+          if (!(await askConfirm('إيقاف هذا الإعلان؟ يختفي من السوق ولا تتأثر الطلبات القائمة. يستطيع صاحبه نشر إعلان جديد.'))) return;
+          try { await p2p('admin.offer.stop', { id: o.id }); toast('أُوقف الإعلان'); admOpenOffers(true); } catch (e) { toast(p2pErr(e), true); }
+        };
+        c.appendChild(b); box.appendChild(c);
+      });
+    } catch (e) { emptyMsg(box, p2pErr(e)); }
+  }
   $('adm-verify').onclick = async function () {
     var box = $('adm-verify-list'); emptyMsg(box, 'جارٍ التحميل…');
     try {
@@ -196,9 +226,23 @@
     var box = $('adm-stats'); box.textContent = '';
     try {
       var s = await p2p('admin.stats');
-      [['طلبات توثيق', s.pending_verify || 0], ['المستخدمون', s.users], ['إعلانات نشطة', s.active_offers], ['طلبات مفتوحة', s.open_orders], ['نزاعات', s.disputes], ['صفقات مكتملة', s.completed]].forEach(function (x) {
-        var c = el('div', 'background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:2px');
-        c.appendChild(el('span', 'font-size:12px;color:var(--mu)', x[0])); c.appendChild(el('b', 'font-size:20px', String(x[1])));
+      // «يحتاج إجراءً الآن»: ما ينتظر قرارك، بضغطة تفتحه. لا شيء = شريط أخضر مطمئن
+      var todo = $('adm-todo'); todo.textContent = '';
+      var acts = [[s.pending_verify || 0, 'طلب توثيق', 'طلبات توثيق', admGoVerify], [s.disputes || 0, 'نزاع أو دفعة فاشلة', 'نزاعات أو دفعات فاشلة', function () { $('adm-queue').click(); }]].filter(function (x) { return x[0] > 0; });
+      todo.className = 'adm-todo' + (acts.length ? ' on' : '');
+      if (!acts.length) todo.appendChild(el('span', null, '✓ لا شيء ينتظر قرارك الآن'));
+      acts.forEach(function (x) {
+        var b = el('button', null, ''); b.type = 'button';
+        b.appendChild(el('b', null, String(x[0]))); b.appendChild(el('span', null, x[0] === 1 ? x[1] : x[2])); b.appendChild(el('i', null, 'افتح ←'));
+        b.onclick = x[3]; todo.appendChild(b);
+      });
+      // البطاقات قابلة للضغط حيث يوجد ما يُفتح
+      [['طلبات توثيق', s.pending_verify || 0, admGoVerify], ['نزاعات', s.disputes, function () { $('adm-queue').click(); }], ['إعلانات نشطة', s.active_offers, admOpenOffers],
+        ['طلبات مفتوحة', s.open_orders], ['المستخدمون', s.users], ['صفقات مكتملة', s.completed]].forEach(function (x) {
+        var c = el(x[2] ? 'button' : 'div'); c.className = 'adm-stat' + (x[2] ? ' tap' : '');
+        if (x[2]) { c.type = 'button'; c.onclick = x[2]; }
+        c.appendChild(el('span', null, x[0])); c.appendChild(el('b', null, String(x[1])));
+        if (x[2]) c.appendChild(el('i', null, 'عرض ←'));
         box.appendChild(c);
       });
       state.admEarn = s.earnings || null; renderEarn(); state.admGw = s.gateway || null; renderGw(state.admGw);
