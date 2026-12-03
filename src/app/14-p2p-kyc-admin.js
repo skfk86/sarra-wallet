@@ -513,9 +513,6 @@
         b.type = 'button'; b.onclick = function () { copyText(String(x[1])); toast('نُسخ: ' + x[0]); }; kv(dl, x[0], ''); dl.lastChild.lastChild.appendChild(b);
       });
     }
-    // المشرف طرف في الصفقة: الخادم يعامله كبائع/مشترٍ (لا يحكم في صفقته)، فنوضح السبب بدل أن تختفي أزرار الحكم بلا تفسير
-    if (role !== 'admin' && state.p2p.me && state.p2p.me.is_admin && ['disputed', 'release_failed', 'refund_failed', 'releasing', 'refunding'].indexOf(s) >= 0)
-      kv(dl, 'المشرف', 'أنت طرف في هذه الصفقة، فلا تظهر لك أزرار الحكم. احكم فيها من حساب مشرف آخر، أو بأمر SQL من لوحة Supabase.');
 
     renderChat(r);
   }
