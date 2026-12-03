@@ -23,7 +23,7 @@ jobs:
           REPLACE: ${{ inputs.replace }}
           REPO: ${{ github.repository }}
         run: |
-          if [ -z "$GH_TOKEN" ]; then echo "::error::أضف السرّ GH_PAT أولاً (راجع docs/RELEASE.md)"; exit 1; fi
+          if [ -z "$GH_TOKEN" ]; then echo "::error::أضف السرّ GH_PAT أولاً (راجع internal/RELEASE.md)"; exit 1; fi
           if [ "$HAS_KEY" = "true" ] && [ "$REPLACE" != "true" ]; then echo "::error::يوجد مفتاح بالفعل. لاستبداله شغّل مع replace=true"; exit 1; fi
           PW=$(openssl rand -base64 36 | tr -dc 'A-Za-z0-9' | head -c 40)
           echo "::add-mask::$PW"
