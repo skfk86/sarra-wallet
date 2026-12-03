@@ -259,8 +259,11 @@
     kvRow(dl, 'رصيد التجار المتبقي', m(g.owed));
     kvRow(dl, 'الهدايا الممنوحة', m(g.gifts));
     if (Number(g.grace_debt) > 0) kvRow(dl, 'ديون هامش السماح', m(g.grace_debt));
-    kvRow(dl, 'التجار', g.active_30d + ' نشط من ' + g.merchants);
-    kvRow(dl, 'مبيعات التجار (30 يوماً)', m(g.volume_30d) + ' · ' + g.paid_30d + ' فاتورة');
+    // صف لكل رقم: خلط الأرقام بالنص العربي في سطر واحد يقلب ترتيبها («1 4 نشط من»)
+    kvRow(dl, 'التجار المسجّلون', String(g.merchants));
+    kvRow(dl, 'تجار باعوا (30 يوماً)', String(g.active_30d));
+    kvRow(dl, 'فواتير مدفوعة (30 يوماً)', String(g.paid_30d));
+    kvRow(dl, 'قيمة مبيعاتهم (30 يوماً)', hid ? '••••' : fmtExact(g.volume_30d) + ' USDT');
   }
   state.earnP = 'd30';
   function renderEarn() {
