@@ -23,6 +23,15 @@ function provenEvm(p: Record<string, unknown>, me: string): string | null {
 const ADMINS = env('ADMIN_ADDRESSES').split(',').map((s) => s.trim()).filter(Boolean);
 // إشعار فوري عند تغيّر حالة الطلب (نزاع، دفع، تحرير...) بدل انتظار مسح push-watch (حتى ~30 ث).
 // نسجّل الحالة في p2p_push_seen قبل الإرسال كي لا يكررها push-watch. أي فشل هنا لا يؤثر على الطلب: يلتقطه المسح التالي
+// إشعار مباشر لعناوين محددة (طلب توثيق جديد للمشرفين، أو قرار التوثيق لصاحبه). الفشل لا يوقف العملية
+async function pushTo(addrs: string[], title: string, body: string, kind: string, tag: string) {
+  try {
+    if (!sa || !sa.private_key || !addrs.length) return;
+    const { data: toks } = await db.from('push_tokens').select('token').in('address', [...new Set(addrs)]);
+    const res = await Promise.all((toks || []).map((t) => fcm(t.token, { title, body }, { kind }, tag).catch(() => 'err')));
+    console.log('push-to', kind, 'sent=' + res.filter((r) => r === 'ok').length + '/' + res.length);
+  } catch (e) { console.log('push-to error', String((e as Error)?.message || e).slice(0, 120)); }
+}
 async function pushNow(o: L.Order & { amount_usdt: unknown; total_sdg: unknown }) {
   try {
     if (!sa || !sa.private_key) return;
@@ -362,6 +371,8 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     }).eq('address', me);
     if (changing) await db.from('offers').update({ active: false }).eq('seller', me).eq('active', true);
     await audit(null, me, changing ? 'verify_change' : 'verify_submit');
+    // بلا اسم أو رقم في نص الإشعار (يظهر على شاشة القفل): التفاصيل في لوحة الأدمن
+    await pushTo(ADMINS, changing ? 'طلب تغيير حساب بنكك' : 'طلب توثيق جديد', 'افتح لوحة الأدمن ← طلبات التوثيق للمراجعة.', 'verify-admin', 'verify-admin');
     return { ok: true, verify_status: 'pending' };
   }
 
@@ -697,6 +708,8 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     }
     await db.from('profiles').update({ ...patch, ...link, id_doc_path: null, verify_note: note, prev_kyc: null }).eq('address', String(p.address));
     await audit(null, me, approve ? 'verify_approve' : 'verify_reject', { address: p.address });
+    await pushTo([String(p.address)], approve ? 'تم توثيق حسابك ✓' : (r.prev_kyc ? 'لم يُقبل تغيير الحساب' : 'لم يُقبل طلب التوثيق'),
+      approve ? 'يمكنك الآن نشر إعلانات البيع في سوق P2P.' : 'افتح صُرّة ← P2P لمعرفة السبب وإعادة الطلب.', 'verify', 'verify');
     return { ok: true };
   }
   if (action === 'admin.ban') {
