@@ -426,7 +426,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
   }
 
   if (action === 'offer.create') {
-    if (await paused('p2p')) throw new Error('P2P_PAUSED');
+    if (await paused('p2p')) throw new Error('MARKET_PAUSED');
     // لا إعلان بيع بدون توثيق، وحساب بنكك هو الحساب الموثّق نفسه
     if (profile.verify_status !== 'approved') throw new Error('VERIFY_REQUIRED');
     const v = L.validateOffer({ ...p, bankak_name: profile.full_name, bankak_account: profile.bankak_account }, MIN_TRADE);
@@ -464,7 +464,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
   }
 
   if (action === 'order.create') {
-    if (await paused('p2p')) throw new Error('P2P_PAUSED');
+    if (await paused('p2p')) throw new Error('MARKET_PAUSED');
     const amount = L.fromMicro(L.toMicro(String(p.amount)));
     const { data: offer } = await db.from('offers').select('*').eq('id', p.offer_id).single();
     if (!offer || !offer.active || !L.isTradableOffer(offer)) throw new Error('OFFER_UNAVAILABLE');
