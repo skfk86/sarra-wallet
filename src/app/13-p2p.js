@@ -552,8 +552,8 @@
   $('new-go').onclick = async function () {
     var btn = this; $('new-err').hidden = true; btn.disabled = true;
     var bad = null, num = function (id) { if (!$(id).value.trim()) return '0'; try { return WalletCore.fromUnits(WalletCore.toUnitsFloor($(id).value, 6), 6); } catch (e) { bad = bad || e; return '0'; } };
-    var vals = { price_sdg: num('new-price'), amount_usdt: num('new-amount'), min_usdt: num('new-min'), max_usdt: num('new-max') };
-    if (vals.max_usdt === '0') vals.max_usdt = vals.amount_usdt; // فارغ = الكمية كلها في صفقة واحدة
+    var vals = { price_sdg: num('new-price'), amount_usdt: num('new-amount'), min_usdt: num('new-min')};
+    vals.max_usdt = vals.amount_usdt; // لا حقل «أكبر صفقة»: الطرف الآخر يأخذ ما بين أقل صفقة والكمية كلها
     // رقم ملتبس مثل «2,5»: نشرح السبب بدل إرسال 0 للخادم فيرفضه برسالة عامة
     if (bad) { $('new-err').textContent = WalletCore.errorText(bad); $('new-err').hidden = false; btn.disabled = false; return; }
     try {
