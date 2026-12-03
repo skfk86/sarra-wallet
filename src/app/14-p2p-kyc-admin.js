@@ -433,7 +433,15 @@
         });
       }
       if (o.dispute_reason) kv(dl, 'سبب النزاع', o.dispute_reason);
+      // عناوين التنفيذ اليدوي: ينسخها المشرف لدفعة يدوية من OxaPay عند الحاجة
+      [['عنوان المشتري (للتحرير)', o.buyer_payout || o.buyer], ['عنوان البائع (للإرجاع)', o.seller_payout || o.seller], ['رقم إيداع OxaPay', o.deposit_track_id], ['رقم الدفعة', o.payout_track_id]].forEach(function (x) {
+        if (!x[1]) return; var b = el('button', 'border:0;background:none;color:var(--ac);font:inherit;font-weight:700;cursor:pointer;direction:ltr;text-align:left;padding:0', shortAddr(String(x[1])) + ' ⧉');
+        b.type = 'button'; b.onclick = function () { copyText(String(x[1])); toast('نُسخ: ' + x[0]); }; kv(dl, x[0], b);
+      });
     }
+    // المشرف طرف في الصفقة: الخادم يعامله كبائع/مشترٍ (لا يحكم في صفقته)، فنوضح السبب بدل أن تختفي أزرار الحكم بلا تفسير
+    if (role !== 'admin' && state.p2p.me && state.p2p.me.is_admin && ['disputed', 'release_failed', 'refund_failed', 'releasing', 'refunding'].indexOf(s) >= 0)
+      kv(dl, 'المشرف', 'أنت طرف في هذه الصفقة، فلا تظهر لك أزرار الحكم. احكم فيها من حساب مشرف آخر، أو بأمر SQL من لوحة Supabase.');
 
     renderChat(r);
   }
@@ -587,7 +595,7 @@
       case 'paid': return ['clock', b ? 'أبلغنا البائع بتحويلك. سيتأكد من وصول المبلغ في بنكك ثم يحرّر USDT، وغالباً خلال دقائق. إن تأخر طويلاً أو لم يرد فافتح نزاعاً.' : sl ? 'المشتري يقول إنه حوّل ' + amt + '. افتح تطبيق بنكك وتأكد من وصول المبلغ فعلاً، ثم حرّر.' : 'المشتري أكّد الدفع.'];
       case 'disputed': return ['scale', 'المشرف يراجع المحادثة والإيصالات. USDT محجوزة في الضمان ولن تُحرَّر لأي طرف قبل القرار. أضف أي دليل في المحادثة' + (o.dispute_reason ? '. سبب النزاع: «' + o.dispute_reason + '»' : '') + '.'];
       case 'releasing': return ['hourglass', 'جارٍ إرسال USDT إلى المشتري. يستغرق عادة أقل من دقيقة.'];
-      case 'released': return ['check', b ? 'تمت الصفقة بنجاح، ووصلت USDT إلى محفظتك.' : sl ? 'تمت الصفقة بنجاح. أُرسلت USDT للمشتري.' : 'اكتملت.'];
+      case 'released': return ['check', b ? 'تمت الصفقة بنجاح، وأُرسلت USDT إلى محفظتك. تصل عادة خلال دقائق (حتى 30 دقيقة حسب الشبكة)، وستراها في السجل.' : sl ? 'تمت الصفقة بنجاح. أُرسلت USDT للمشتري.' : 'اكتملت.'];
       case 'refunding': return ['undo', 'جارٍ إعادة USDT إلى البائع.'];
       case 'refunded': return ['undo', sl ? 'أُعيدت USDT إلى محفظتك (بعد خصم رسوم الشبكة).' : 'أُعيدت USDT إلى البائع وأُغلق الطلب.'];
       case 'cancelled': return ['x', 'أُلغي الطلب ولم يُحجز أو يُحوَّل شيء.'];
