@@ -7,3 +7,4 @@ src/vendor/
 .env
 src/config.js
 src/app.js
+__pycache__/
