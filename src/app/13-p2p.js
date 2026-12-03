@@ -168,8 +168,34 @@
     }
   }
 
+  // طلباتك المفتوحة في أعلى السوق: بطاقة لكل طلب بحالته، ومميّزة إن كانت تنتظر إجراءً منك (كانت تظهر رقماً صغيراً على الأيقونة فقط)
+  var ACTIVE_ST = ['awaiting_deposit', 'paying', 'funded', 'paid', 'disputed', 'releasing', 'refunding', 'release_failed', 'refund_failed'];
+  function renderActiveOrders(list) {
+    var box = $('p2p-active'), me = state.p2p.me && state.p2p.me.profile && state.p2p.me.profile.address;
+    var act = (list || []).filter(function (o) { return ACTIVE_ST.indexOf(o.status) >= 0 && (o.buyer === me || o.seller === me); });
+    box.textContent = ''; box.hidden = !act.length; if (!act.length) return;
+    box.appendChild(el('b', 'font-size:14px', act.length === 1 ? 'لديك طلب مفتوح' : 'لديك ' + act.length + ' طلبات مفتوحة'));
+    act.slice(0, 3).forEach(function (o) {
+      var mine = needsMyAction(o, me), role = o.buyer === me ? 'buyer' : 'seller', c = el('button'); c.type = 'button'; c.className = 'p2p-act' + (mine ? ' need' : '');
+      var t = el('span'); t.appendChild(el('b', null, (role === 'buyer' ? 'شراء ' : 'بيع ') + fmt(o.amount_usdt) + ' USDT'));
+      t.appendChild(el('small', null, mine ? '● ' + (titleOf(o, role) || 'ينتظر إجراءً منك') : (STATUS[o.status] || [o.status])[0])); c.appendChild(t);
+      c.appendChild(el('span', 'font-weight:700;font-size:13px;flex:0 0 auto', mine ? 'افتح الآن' : 'عرض'));
+      c.onclick = function () { openOrder(o.id, true); }; box.appendChild(c);
+    });
+  }
+  // يجلب الطلبات من Edge فقط إن قال فحص الوارد المجاني (p2p_inbox) إن لديك طلباً مفتوحاً
+  async function loadActiveOrders() {
+    try {
+      if (!P2P_URL || !core.isUnlocked()) return;
+      var tok = state.p2p.me && state.p2p.me.profile && state.p2p.me.profile.inbox_token;
+      var ib = tok ? await rpc('p2p_inbox', { p_token: tok }).catch(function () { return null; }) : null;
+      if (!ib || !(ib.open > 0 || ib.action > 0)) { renderActiveOrders([]); return; }
+      renderActiveOrders((await p2p('orders.mine')).orders);
+    } catch (e) {}
+  }
   async function loadP2P() {
     if (!P2P_URL) { emptyMsg($('p2p-list'), 'السوق غير مفعّل في هذه النسخة'); return; }
+    loadActiveOrders();
     var box = $('p2p-list');
     if (state.p2p.tab === 'mine') {
       if (!(await ensureProfile())) { emptyMsg(box, 'اختر اسمك في السوق لعرض إعلاناتك'); return; }

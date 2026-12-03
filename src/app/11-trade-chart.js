@@ -200,14 +200,16 @@
         var r = spendUnits(TR.net, c.sym, 100);
         if (!r) return toast('تعذّر قراءة الرصيد الآن، حاول بعد لحظات', true);
         if (r.bal === 0n) return toast('رصيدك من ' + coinOnLabel(TR.net, c.sym) + ' صفر', true);
-        var qu = WalletCore.toUnitsFloor(Number(v.q).toFixed(Math.min(r.dec, 8)), r.dec), cap = qu < r.units ? qu : r.units, sel = cap * BigInt(qs) / 100n;
+        // «إغلاق الكل» (100%): كل الرصيد المتاح لا كمية المركز المسجّلة؛ المسجّلة تقديرية عند الشراء (قد يصل أكثر قليلاً)،
+        // فكان يبقى فُتات يحتاج بيعاً ثانياً. النسب الأصغر تبقى من كمية المركز
+        var qu = WalletCore.toUnitsFloor(Number(v.q).toFixed(Math.min(r.dec, 8)), r.dec), cap = qs >= 100 ? r.units : (qu < r.units ? qu : r.units), sel = cap * BigInt(qs) / 100n;
         if (sel === 0n) return toast('رصيدك (' + unitsText(r.bal, r.dec) + ' ' + c.sym + ') أقل من المحجوز لرسوم الشبكة (' + unitsText(r.keep, r.dec) + ')', true);
         $('od-amt').value = unitsText(sel, r.dec);
       } else {
         // TRON: خانات العملة 6 فلا خطر دقة بـ Number هنا
         var have = balOn(c.sym, TR.net), cap = have == null ? v.q : have;
         if (have != null && c.sym === nt.native) cap = Math.max(0, have - REG.gasKeep(TR.net)); // نحجز الرسوم أولاً ثم النسبة
-        var q = Math.floor(Math.min(v.q, cap) * qs / 100 * 1e6) / 1e6;
+        var q = Math.floor((qs >= 100 && have != null ? cap : Math.min(v.q, cap)) * qs / 100 * 1e6) / 1e6; // 100% = كل المتاح (انظر EVM أعلاه)
         if (!(q > 0)) return toast(have != null && c.sym === nt.native ? 'رصيدك من ' + c.sym + ' أقل من المحجوز لرسوم الشبكة (' + REG.gasKeep(TR.net) + ' ' + c.sym + ')' : 'الكمية أصغر من أقل ما يمكن بيعه', true);
         $('od-amt').value = String(q);
       }

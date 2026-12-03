@@ -513,6 +513,10 @@ i.skeleton{display:block;font-style:normal}
 .tr-row.tr-skel{pointer-events:none}
 
 /* ===== محادثة الطلب (شاشة منفصلة على طريقة Binance P2P) ===== */
+.p2p-active{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:18px;background:var(--s1);border:1.5px solid var(--ac)}
+.p2p-act{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:10px 12px;border-radius:14px;border:1px solid var(--line);background:var(--s2);color:var(--tx);font:inherit;text-align:start;cursor:pointer}
+.p2p-act span:first-child{display:flex;flex-direction:column;gap:2px;min-width:0}.p2p-act small{font-size:12px;color:var(--mu)}
+.p2p-act.need{border-color:var(--warn-bd);background:var(--warn-bg)}.p2p-act.need small{color:var(--warn);font-weight:700}
 .chat-btn{position:relative}
 .chat-btn .dot,.cc-n{background:var(--err);color:#fff}
 .chat-btn .dot{position:absolute;top:6px;inset-inline-end:6px;width:9px;height:9px;border-radius:50%;border:2px solid var(--bg)}

@@ -112,8 +112,8 @@ export function p2pStatusPushes(o: P2POrder, admins: string[]): P2PPush[] {
     case 'paid': return [mk(o.seller, 'المشتري أكّد التحويل', 'يقول إنه حوّل ' + sdg + '. تأكد من وصولها في تطبيق بنكك قبل التحرير.')];
     case 'disputed': return [mk(o.buyer, 'فُتح نزاع على طلبك', 'المشرف يراجع الطلب. USDT محفوظة في الضمان حتى القرار.'), mk(o.seller, 'فُتح نزاع على طلبك', 'المشرف يراجع الطلب. USDT محفوظة في الضمان حتى القرار.'),
       ...admins.map((a) => mk(a, 'نزاع جديد يحتاج مراجعة', 'طلب ' + u + ' / ' + sdg))];
-    case 'released': return [mk(o.buyer, 'وصلتك ' + u, 'اكتملت صفقة P2P، والعملة في محفظتك.'), mk(o.seller, 'اكتملت الصفقة', 'أُرسلت ' + u + ' للمشتري.')];
-    case 'refunded': return [mk(o.seller, 'أُعيدت USDT إليك', 'أُعيد مبلغ الضمان إلى محفظتك (بعد رسوم الشبكة).')];
+    case 'released': return [mk(o.buyer, 'أُرسلت إليك ' + u, 'اكتملت صفقة P2P. تصل محفظتك عادة خلال دقائق، وقد تتأخر حتى 30 دقيقة حسب الشبكة.'), mk(o.seller, 'اكتملت الصفقة', 'أُرسلت ' + u + ' للمشتري.')];
+    case 'refunded': return [mk(o.seller, 'أُعيدت USDT إليك', 'أُرسل مبلغ الضمان إلى محفظتك (بعد رسوم الشبكة)، ويصل عادة خلال دقائق.')];
     case 'cancelled': return [mk(o.buyer, 'أُلغي الطلب', 'أُلغي طلب ' + u + '.'), mk(o.seller, 'أُلغي الطلب', 'أُلغي طلب ' + u + '.')];
     case 'release_failed': case 'refund_failed': return admins.map((a) => mk(a, 'دفعة فاشلة تحتاج تدخلاً', 'طلب ' + u + ': ' + (o.status === 'release_failed' ? 'تعذّر التحرير' : 'تعذّر الاسترداد')));
     default: return [];
