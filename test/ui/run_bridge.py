@@ -152,6 +152,7 @@ async def main():
     assert 'تبديل USDT إلى BNB' in txt and 'نقل إلى' in txt, txt
     await pg.locator('#history-full button.tx', has_text='تبديل').first.click(); await pg.wait_for_timeout(400)
     d=await pg.inner_text('#txd-sheet'); assert 'دفعت' in d and '5 USDT' in d and 'استلمت' in d and 'LI.FI' in d, d
+    assert 'تبديل USDT إلى BNB' in await pg.inner_text('#txd-title') and not await pg.locator('#txd-share').is_visible(); print('✓ التبديل: العنوان كالسجل وبلا إيصال')
     if len(sys.argv)>2: await pg.screenshot(path=sys.argv[2]+'/txd-swap.png')
     await pg.click('#txd-close'); await pg.wait_for_timeout(300)
     await pg.locator('#history-full button.tx', has_text='نقل').first.click(); await pg.wait_for_timeout(400)

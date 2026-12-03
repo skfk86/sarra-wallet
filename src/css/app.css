@@ -927,3 +927,9 @@ body.chart-fs .pr-bar{display:none}
 .adq-sum div{flex:1;background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:10px;text-align:center}
 .adq-sum b{display:block;font-size:20px}
 .adq-sum span{font-size:11.5px;color:var(--mu)}
+
+/* القائمة الجانبية تُمرَّر وحدها، والشاشة خلفها ثابتة */
+.drawer{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.drawer>*{flex-shrink:0}
+html.drawer-open,html.drawer-open body{overflow:hidden;overscroll-behavior:none}
+.drawer-bg{touch-action:none}

@@ -99,6 +99,7 @@
   $('upd-card').onclick = function () { window.open(UPDATE_PAGE, '_blank'); };
   setTimeout(checkUpdate, 4000);
   function openDrawer(on) {
+    document.documentElement.classList.toggle('drawer-open', on); // لا تتحرك الشاشة خلف القائمة
     $('drawer').classList.toggle('show', on); $('drawer-bg').classList.toggle('show', on);
     $('drawer').setAttribute('aria-hidden', on ? 'false' : 'true'); $('menu-btn').setAttribute('aria-expanded', on ? 'true' : 'false');
   }

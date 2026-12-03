@@ -231,6 +231,9 @@ async def main():
     await pg.click('#tr-pf-hist'); assert 'شراء' in await pg.inner_text('#th-list'); await pg.click('#th-close'); print('✓ سجل الصفقات')
     await pg.click('.tab[data-tab=history]'); await pg.wait_for_timeout(1500)
     h=await pg.inner_text('#s-history'); assert 'شراء BTC' in h and 'تبديل USDT' not in h, h; print('✓ الصفقة في سجل المعاملات')
+    await pg.locator('#s-history button.tx', has_text='شراء BTC').first.click(); await pg.wait_for_timeout(400)
+    assert 'شراء BTC' in await pg.inner_text('#txd-title') and 'circle' in await pg.inner_html('#txd-ic'); print('✓ تفاصيل الصفقة: «شراء BTC» بأيقونة الشراء لا التبديل')
+    await pg.click('#txd-close'); await pg.wait_for_timeout(300)
     if SHOTS:
       await pg.emulate_media(color_scheme='dark'); await pg.evaluate("document.documentElement.removeAttribute('data-theme')")
       await pg.click('.tab[data-tab=trade]'); await pg.wait_for_timeout(600); await pg.screenshot(path=SHOTS+'/trade-dark.png')
