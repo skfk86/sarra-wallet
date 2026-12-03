@@ -275,7 +275,7 @@ async function profilesMap(addresses: string[]) {
   return Object.fromEntries((data || []).map((p) => [p.address, {
     nickname: p.nickname, trades_completed: p.trades_completed, disputes_lost: p.disputes_lost,
     verified: p.verify_status === 'approved', completion: L.completionRate(p.trades_completed, p.cancels),
-    presence: L.presence(p.last_seen_at)
+    presence: L.presence(p.last_seen_at), last_seen: p.last_seen_at || null
   }]));
 }
 

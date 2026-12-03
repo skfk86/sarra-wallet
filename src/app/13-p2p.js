@@ -271,6 +271,15 @@
       renderOffers();
     } catch (e) { emptyMsg(box, p2pErr(e)); }
   }
+  function seenLabel(ts, pres) {
+    var t = ts ? Date.parse(ts) : NaN;
+    if (!isFinite(t)) return pres ? { online: ['متصل الآن', 'on'], recent: ['ظهر خلال ساعة', 'rc'], today: ['ظهر اليوم', 'td'], away: ['غير متصل', 'aw'] }[pres] : null;
+    var m = Math.max(0, (Date.now() - t) / 60000);
+    if (m < 2) return ['متصل الآن', 'on'];
+    if (m < 60) return ['آخر ظهور قبل ' + Math.round(m) + ' د', 'rc'];
+    if (m < 1440) return ['آخر ظهور قبل ' + Math.round(m / 60) + ' س', 'td'];
+    var d = Math.round(m / 1440); return ['آخر ظهور قبل ' + (d === 1 ? 'يوم' : d === 2 ? 'يومين' : d + ' أيام'), 'aw'];
+  }
   function renderOffers() {
     var box = $('p2p-list'), want = Number($('p2p-amt').value) || 0;
     var list = (state.p2p.offers || []).filter(function (o) { return !want || (want >= Number(o.min_usdt) && want <= Math.min(Number(o.max_usdt), Number(o.available_usdt))); });
@@ -281,8 +290,8 @@
         var c = el('div'); c.className = 'ad' + (isBuyAd ? ' ad-b' : '');
         var top = el('div'); top.className = 'ad-top';
         var av = top.appendChild(el('span', null, (sp.nickname || '؟').charAt(0))); av.className = 'ad-av';
-        // حالة النشاط: نقطة على الصورة + نص قصير. «الآن» = خلال 5 دقائق (الخادم يعطي درجة تقريبية فقط)
-        var PR = { online: ['نشط الآن', 'on'], recent: ['نشط خلال ساعة', 'rc'], today: ['نشط اليوم', 'td'], away: ['غير نشط', 'aw'] }[sp.presence];
+        // آخر ظهور (قرار المالك: الوقت الفعلي): متصل = خلال دقيقتين، فالتطبيق المفتوح يسجّل ظهوره كل 30 ثانية لمن له إعلان
+        var PR = seenLabel(sp.last_seen, sp.presence);
         if (PR) { var dot = el('i'); dot.className = 'pdot ' + PR[1]; dot.title = PR[0]; av.appendChild(dot); }
         var wi = el('div', 'display:flex;flex-direction:column;gap:2px;min-width:0;flex-grow:1');
         var nm = el('div', 'display:flex;align-items:center;gap:6px;min-width:0');
