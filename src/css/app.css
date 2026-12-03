@@ -933,3 +933,17 @@ body.chart-fs .pr-bar{display:none}
 .drawer>*{flex-shrink:0}
 html.drawer-open,html.drawer-open body{overflow:hidden;overscroll-behavior:none}
 .drawer-bg{touch-action:none}
+/* لوحة الأدمن: ما ينتظر قرارك + بطاقات قابلة للضغط */
+.adm-todo{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:16px;background:var(--ok-bg);border:1px solid var(--ok-bd);color:var(--ok-tx);font-weight:700;font-size:14px}
+.adm-todo.on{background:var(--err-bg);border-color:var(--err-bd);color:var(--err);padding:8px}
+.adm-todo button{display:flex;align-items:center;gap:10px;width:100%;text-align:start;background:var(--s1);border:1px solid var(--err-bd);border-radius:12px;padding:10px 12px;color:var(--tx);font:inherit;cursor:pointer}
+.adm-todo button b{font-size:22px;color:var(--danger);min-width:28px;text-align:center}
+.adm-todo button span{flex:1;font-weight:700}
+.adm-todo button i,.adm-stat i{font-style:normal;font-size:12px;color:var(--ac);font-weight:700}
+.adm-stat{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:2px;text-align:start;color:inherit;font:inherit}
+.adm-stat span{font-size:12px;color:var(--mu)}
+.adm-stat b{font-size:20px}
+.adm-stat.tap{cursor:pointer}
+.adm-stat.tap:active{transform:scale(.98)}
+.adq.ok{border-inline-start-color:var(--ac)}
+.adq.ok .adq-tag{background:color-mix(in srgb,var(--ac) 14%,transparent);color:var(--ac)}

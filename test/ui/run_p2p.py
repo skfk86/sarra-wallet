@@ -1,3 +1,4 @@
+import os
 # سيناريو سوق P2P بخادم وهمي يحاكي قواعد الخادم الحقيقي
 import struct, zlib
 import asyncio, sys, json
@@ -47,6 +48,8 @@ async def handler(route):
   if a=='admin.verify.list': return await ok({'pending':[{'address':ME,'nickname':'x','full_name':st['kyc']['full_name'],'phone':st['kyc']['phone'],'bankak_account':st['kyc']['bankak_account'],'image_url':None,'dups':[{'address':'T'+'Z'*33,'banned':True,'verified':False}]}] if st['profile']['verify_status']=='pending' else []})
   if a=='admin.verify.decide': st['profile']['verify_status']='approved' if p['approve'] else 'rejected'; return await ok({'ok':True})
   if a=='balance.check': st['bal_net']=p.get('network'); return await ok({**st['bal'],'network':p.get('network'),'bnb':'0.01','min_bnb':'0.0003'})
+  if a=='admin.offers': return await ok({'range':{'min':11640,'max':12360},'offers':[o for o in [{'id':'of1','side':'sell','nickname':'سامي','price_sdg':12000,'available_usdt':'50','min_usdt':'5','max_usdt':'50','network':'BEP20','hidden':None},{'id':'of2','side':'sell','nickname':'قديم','price_sdg':10000,'available_usdt':'20','min_usdt':'5','max_usdt':'20','network':'BEP20','hidden':'PRICE_OUT_OF_RANGE'}] if o['id'] not in st.setdefault('stopped',[])]})
+  if a=='admin.offer.stop': st.setdefault('stopped',[]).append(p['id']); return await ok({'ok':True})
   if a=='admin.queue': return await ok({'orders':[]})
   if a=='offer.create':
     if st['profile']['verify_status']!='approved': return await err('VERIFY_REQUIRED')
@@ -284,6 +287,16 @@ async def main():
     await pg.click('[data-minef=act]'); await pg.wait_for_timeout(600)
     await pg.click('#p2p-admin-btn'); await pg.wait_for_timeout(1000)
     assert '7' in await pg.inner_text('#adm-stats'); step('لوحة الأدمن: الإحصائيات')
+    assert 'نزاع' in await pg.inner_text('#adm-todo'); step('لوحة الأدمن: شريط يحتاج إجراءً')
+    await pg.screenshot(path=os.environ.get('SHOT_DIR','/tmp')+'/adm-top.png')
+    await pg.click('.adm-stat.tap:has-text("إعلانات نشطة")'); await pg.wait_for_selector('.adq-reason')
+    t=await pg.inner_text('#orders-list'); assert 'السعر خارج نطاق' in t and 'ظاهر' in t; step('الإعلانات النشطة: سبب الإخفاء')
+    await pg.screenshot(path=os.environ.get('SHOT_DIR','/tmp')+'/adm-offers.png')
+
+    await pg.click('.adq:has-text("قديم") button'); await pg.wait_for_timeout(300)
+    await pg.click("#ask-yes")
+    await pg.wait_for_timeout(800); assert 'قديم' not in await pg.inner_text('#orders-list'); step('الإعلانات النشطة: إيقاف')
+    await pg.click("#s-p2p-orders [data-back]"); await pg.wait_for_timeout(300); assert await vis("s-p2p-admin"); step("الرجوع إلى لوحة الأدمن بضغطة واحدة")
     # إيقاف الطوارئ من اللوحة: التشغيل بتأكيد، والإعادة بلا سؤال، والبطاقة حمراء أثناء الإيقاف
     assert await pg.get_attribute('#adm-pause-p2p','aria-checked')=='false' and await pg.get_attribute('#adm-pause-pay','aria-checked')=='false'
     await pg.click('#adm-pause-p2p'); await pg.wait_for_timeout(300); assert 'إيقاف سوق P2P' in await pg.inner_text('#ask-text'); await pg.click('#ask-yes'); await pg.wait_for_timeout(500)

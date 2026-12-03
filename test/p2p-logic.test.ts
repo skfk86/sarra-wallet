@@ -389,3 +389,13 @@ await (async () => {
   pass++; console.log('✓ سجل الدفعات: يمرّ على كل الصفحات، وأي فشل أو رد غير مفهوم يمنع الدفع');
 })();
 console.log(`\n${pass} اختبارات P2P نجحت`);
+
+{
+  const rg = { min: 11640, max: 12360 }, ok = { network: 'BEP20', available_usdt: 50, min_usdt: 10, price_sdg: 12000 };
+  assert.equal(L.offerHiddenReason(ok, false, rg), null);
+  assert.equal(L.offerHiddenReason({ ...ok, price_sdg: 2700 }, false, rg), 'PRICE_OUT_OF_RANGE');
+  assert.equal(L.offerHiddenReason({ ...ok, network: 'TRC20' }, false, rg), 'NETWORK_TRC20');
+  assert.equal(L.offerHiddenReason({ ...ok, available_usdt: 5 }, false, rg), 'BELOW_MIN');
+  assert.equal(L.offerHiddenReason(ok, true, rg), 'SELLER_BANNED');
+  console.log('✓ سبب اختفاء الإعلان من السوق');
+}
