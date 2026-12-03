@@ -273,7 +273,8 @@
   }
   function seenLabel(ts, pres) {
     var t = ts ? Date.parse(ts) : NaN;
-    if (!isFinite(t)) return pres ? { online: ['متصل الآن', 'on'], recent: ['ظهر خلال ساعة', 'rc'], today: ['ظهر اليوم', 'td'], away: ['غير متصل', 'aw'] }[pres] : null;
+    // بلا وقت مسجّل (لم يفتح التطبيق منذ تفعيل الميزة): غير متصل، لا فراغ يُربك المشتري
+    if (!isFinite(t)) return { online: ['متصل الآن', 'on'], recent: ['ظهر خلال ساعة', 'rc'], today: ['ظهر اليوم', 'td'] }[pres] || ['غير متصل', 'aw'];
     var m = Math.max(0, (Date.now() - t) / 60000);
     if (m < 2) return ['متصل الآن', 'on'];
     if (m < 60) return ['آخر ظهور قبل ' + Math.round(m) + ' د', 'rc'];

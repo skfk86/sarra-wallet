@@ -253,6 +253,7 @@ async def main():
     # تبويب البيع (إعلانات الشراء)
     await pg.click('[data-p2ptab=sell]'); await pg.wait_for_timeout(800)
     t=await pg.inner_text('#p2p-list'); assert 'مشتري_جاد' in t and 'يريد أن يشتري منك حتى' in t and '100 USDT' in t, t; step('تبويب "بيع": إعلانات من يريد الشراء')
+    assert 'غير متصل' in t, t; step('بلا آخر ظهور مسجّل: «غير متصل» لا فراغ')
     await no_overflow('تبويب البيع')
     await pg.click('#p2p-list button:text-is("بيع له")'); await pg.wait_for_timeout(600)
     assert await pg.inner_text('#buy-title')=='بيع USDT' and 'ستستلم على حسابك الموثّق' in await pg.inner_text('#buy-sellnote'); step('شاشة البيع تعرض حسابك الموثّق')
