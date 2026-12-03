@@ -273,7 +273,8 @@
   }
   function seenLabel(ts, pres) {
     var t = ts ? Date.parse(ts) : NaN;
-    if (!isFinite(t)) return pres ? { online: ['متصل الآن', 'on'], recent: ['ظهر خلال ساعة', 'rc'], today: ['ظهر اليوم', 'td'], away: ['غير متصل', 'aw'] }[pres] : null;
+    // بلا وقت مسجّل (لم يفتح التطبيق منذ تفعيل الميزة): غير متصل، لا فراغ يُربك المشتري
+    if (!isFinite(t)) return { online: ['متصل الآن', 'on'], recent: ['ظهر خلال ساعة', 'rc'], today: ['ظهر اليوم', 'td'] }[pres] || ['غير متصل', 'aw'];
     var m = Math.max(0, (Date.now() - t) / 60000);
     if (m < 2) return ['متصل الآن', 'on'];
     if (m < 60) return ['آخر ظهور قبل ' + Math.round(m) + ' د', 'rc'];
@@ -547,11 +548,12 @@
   };
   // نترك 1.5% لرسوم بوابة الضمان التي يدفعها البائع عند الإيداع
   function sellable(u) { return String(Math.floor(Number(u) / 1.025 * 100) / 100); } // نفس هامش الخادم (ESCROW_FEE_BUFFER_BPS = 2.5%)
-  $('new-all').onclick = function () { if (state.p2p.bal) { var v = sellable(state.p2p.bal.usdt); $('new-amount').value = v; if (!$('new-max').value) $('new-max').value = v; } };
+  $('new-all').onclick = function () { if (state.p2p.bal) { var v = sellable(state.p2p.bal.usdt); $('new-amount').value = v; } };
   $('new-go').onclick = async function () {
     var btn = this; $('new-err').hidden = true; btn.disabled = true;
     var bad = null, num = function (id) { if (!$(id).value.trim()) return '0'; try { return WalletCore.fromUnits(WalletCore.toUnitsFloor($(id).value, 6), 6); } catch (e) { bad = bad || e; return '0'; } };
-    var vals = { price_sdg: num('new-price'), amount_usdt: num('new-amount'), min_usdt: num('new-min'), max_usdt: num('new-max') };
+    var vals = { price_sdg: num('new-price'), amount_usdt: num('new-amount'), min_usdt: num('new-min')};
+    vals.max_usdt = vals.amount_usdt; // لا حقل «أكبر صفقة»: الطرف الآخر يأخذ ما بين أقل صفقة والكمية كلها
     // رقم ملتبس مثل «2,5»: نشرح السبب بدل إرسال 0 للخادم فيرفضه برسالة عامة
     if (bad) { $('new-err').textContent = WalletCore.errorText(bad); $('new-err').hidden = false; btn.disabled = false; return; }
     try {
