@@ -6,6 +6,8 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { TronWeb } from 'npm:tronweb@6.0.4';
 import { verifyMessage } from 'npm:ethers@6.13.4';
 import * as L from '../_shared/logic.ts';
+import { sa, fcm } from '../_shared/fcm.ts';
+import { p2pStatusPushes } from '../push-watch/logic.ts';
 
 // نزيل المسافات والحروف المخفية التي تلتصق عند نسخ المفاتيح من الجوال (مثل U+200B)
 const env = (k: string, d = '') => (Deno.env.get(k) ?? d).replace(/[\s\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, '');
@@ -19,6 +21,20 @@ function provenEvm(p: Record<string, unknown>, me: string): string | null {
   return null; // بلا إثبات: نتجاهل العنوان ولا نحفظه (النسخ القديمة من التطبيق تُكمل بلا ربط)
 }
 const ADMINS = env('ADMIN_ADDRESSES').split(',').map((s) => s.trim()).filter(Boolean);
+// إشعار فوري عند تغيّر حالة الطلب (نزاع، دفع، تحرير...) بدل انتظار مسح push-watch (حتى ~30 ث).
+// نسجّل الحالة في p2p_push_seen قبل الإرسال كي لا يكررها push-watch. أي فشل هنا لا يؤثر على الطلب: يلتقطه المسح التالي
+async function pushNow(o: L.Order & { amount_usdt: unknown; total_sdg: unknown }) {
+  try {
+    if (!sa || !sa.private_key) return;
+    const list = p2pStatusPushes(o as any, ADMINS); if (!list.length) return;
+    const { error } = await db.from('p2p_push_seen').upsert({ order_id: o.id, status: o.status, at: new Date().toISOString() });
+    if (error) return;
+    const { data: toks } = await db.from('push_tokens').select('token,address').in('address', [...new Set(list.map((x) => x.to))]);
+    const res = await Promise.all(list.flatMap((x) => (toks || []).filter((t) => t.address === x.to)
+      .map((t) => fcm(t.token, { title: x.title, body: x.body }, { kind: 'p2p', order: x.order }, x.tag).catch(() => 'err'))));
+    console.log('p2p-push-now', o.status, 'sent=' + res.filter((r) => r === 'ok').length + '/' + res.length);
+  } catch (e) { console.log('p2p-push-now error', String((e as Error)?.message || e).slice(0, 120)); }
+}
 const FEE_BPS = Number(env('P2P_FEE_BPS', '50'));
 const MIN_TRADE = Number(env('P2P_MIN_USDT', '10'));
 const NET_FEE = env('P2P_NETWORK_FEE_USDT', '1');
@@ -569,7 +585,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       if (!L.canUploadReceipt(o as L.Order, role)) throw new Error('NOT_ALLOWED');
       const r = L.validateReceipt(attachment);
       if (await sha256Hex(attachment) !== String(p.sha256)) throw new Error('BAD_RECEIPT_TYPE');
-      const { count } = await db.from('order_receipts').select('id', { count: 'exact', head: true }).eq('order_id', o.id);
+      const { count } = await db.from('order_receipts').select('id', { count: 'exact', head: true }).eq('order_id', o.id).eq('uploader', me);
       if ((count || 0) >= L.MAX_RECEIPTS) throw new Error('MAX_RECEIPTS');
       await limit(me, 'receipt');
       const ext = r.mime === 'image/png' ? 'png' : r.mime === 'image/webp' ? 'webp' : 'jpg';
@@ -578,20 +594,23 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       if (upErr) throw new Error('UPLOAD_FAILED');
       const hash = await sha256Hex(attachment);
       const { error: insErr } = await db.from('order_receipts').insert({ order_id: o.id, uploader: me, path, mime: r.mime, size_bytes: r.bytes.length, sha256: hash });
-      if (insErr) { await db.storage.from('receipts').remove([path]); throw new Error('DB_ERROR'); }
+      if (insErr) { await db.storage.from('receipts').remove([path]); throw new Error(/MAX_RECEIPTS/.test(insErr.message || '') ? 'MAX_RECEIPTS' : 'DB_ERROR'); }
       await audit(o.id, me, 'receipt_upload', { size: r.bytes.length, mime: r.mime, sha256: hash.slice(0, 16) });
-      await db.from('messages').insert({ order_id: o.id, sender: me, body: '📎 رفع المشتري إيصال تحويل بنكك' });
+      await db.from('messages').insert({ order_id: o.id, sender: me, body: role === 'seller' ? '📎 رفع البائع دليلاً (كشف حساب بنكك)' : '📎 رفع المشتري إيصال تحويل بنكك' });
     }
     if (action === 'receipt.list') {
       if (!L.canViewReceipts(role)) throw new Error('NOT_ALLOWED');
-      const { data: rs } = await db.from('order_receipts').select('id,path,mime,size_bytes,created_at').eq('order_id', o.id).order('id');
-      const out = await Promise.all((rs || []).map(async (x) => {
+      const { data: rs0 } = await db.from('order_receipts').select('id,path,mime,size_bytes,created_at,uploader').eq('order_id', o.id).order('id');
+      const rs = (rs0 || []).filter((x) => L.visibleReceipt(role, x.uploader, o as L.Order, me));
+      const out = await Promise.all(rs.map(async (x) => {
         const { data: su } = await db.storage.from('receipts').createSignedUrl(x.path, 300);
-        return { id: x.id, created_at: x.created_at, size: x.size_bytes, url: su?.signedUrl || null };
+        return { id: x.id, created_at: x.created_at, size: x.size_bytes, by: x.uploader === o.buyer ? 'buyer' : 'seller', url: su?.signedUrl || null };
       }));
       await audit(o.id, me, 'receipt_view', { count: out.length, as: role });
       return { receipts: out };
     }
+
+    if (o.status !== o0.status) await pushNow(o as any);
 
     if (action === 'message.send') {
       const body = L.cleanChatBody(p.body);
@@ -606,8 +625,11 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const msgs = (msgsDesc || []).slice().reverse();
     // رسائل النظام تُعرَّف بالخادم: المرسل هو المشتري ونصها يبدأ بالبادئة (والمستخدم لا يستطيع كتابتها بعد cleanChatBody)
     const profs = await profilesMap([o.buyer, o.seller]);
-    const { count: rcount } = await db.from('order_receipts').select('id', { count: 'exact', head: true }).eq('order_id', o.id);
-    return { order: { ...publicOrder(o, offer, me), buyer_profile: profs[o.buyer], seller_profile: profs[o.seller], receipts: rcount || 0 }, role, messages: msgs.map((m: any) => ({ ...m, sys: m.sender === o.buyer && String(m.body).startsWith(L.SYS_PREFIX) })) };
+    // عدد الأدلة لكل طرف (receipts = ما يراه هذا المستخدم، للتوافق مع النسخ السابقة من التطبيق)
+    const { data: rup } = await db.from('order_receipts').select('uploader').eq('order_id', o.id);
+    const rb = (rup || []).filter((x) => x.uploader === o.buyer).length, rsl = (rup || []).filter((x) => x.uploader === o.seller).length;
+    const rmine = role === 'admin' ? rb + rsl : role === 'seller' ? rb + rsl : rb;
+    return { order: { ...publicOrder(o, offer, me), buyer_profile: profs[o.buyer], seller_profile: profs[o.seller], receipts: rmine, receipts_by: { buyer: rb, seller: rsl } }, role, messages: msgs.map((m: any) => ({ ...m, sys: (m.sender === o.buyer || m.sender === o.seller) && String(m.body).startsWith(L.SYS_PREFIX) })) };
   }
 
   if (action === 'admin.queue') {
@@ -617,7 +639,11 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const { data: q2 } = await db.from('orders').select('*').in('status', ['releasing', 'refunding']).lt('updated_at', new Date(Date.now() - 600000).toISOString()).order('updated_at').limit(50);
     const data = [...(q2 || []), ...(q1 || [])];
     const profs = await profilesMap((data || []).flatMap((o) => [o.buyer, o.seller]));
-    return { orders: (data || []).map((o) => ({ ...o, buyer_profile: profs[o.buyer], seller_profile: profs[o.seller] })) };
+    // عدد أدلة كل طرف في كل نزاع: يرى المشرف من القائمة من أرسل دليله ومن لم يرسل بعد
+    const ids = data.map((o) => o.id);
+    const { data: rcs } = ids.length ? await db.from('order_receipts').select('order_id,uploader').in('order_id', ids) : { data: [] as any[] };
+    const cnt = (o: any, who: string) => (rcs || []).filter((x: any) => x.order_id === o.id && x.uploader === who).length;
+    return { orders: data.map((o) => ({ ...o, buyer_profile: profs[o.buyer], seller_profile: profs[o.seller], receipts_by: { buyer: cnt(o, o.buyer), seller: cnt(o, o.seller) } })) };
   }
 
   // ===== لوحة المشرف =====
