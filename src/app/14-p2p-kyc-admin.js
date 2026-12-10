@@ -394,10 +394,15 @@
     if (kind === 'danger') b.style.cssText = 'color:var(--err)';
     b.onclick = fn; $('ord-actions').appendChild(b); return b;
   }
-  async function doAction(act, confirmText, needAuth, extra) {
-    var run = function () { refreshOrder('order.action', Object.assign({ action: act, reason: state.p2p.reason || '' }, extra || {})); };
+  // sign: لطلبات عقد الضمان، دالة تُرجع توقيع المحفظة على هذا الإجراء (بعد الرمز أو البصمة)
+  async function doAction(act, confirmText, needAuth, extra, sign) {
+    var run = async function () {
+      var ex = Object.assign({ action: act, reason: state.p2p.reason || '' }, extra || {});
+      if (sign) { try { ex.sig = await sign(); } catch (e) { return toast(WalletCore.errorText(e), true); } }
+      refreshOrder('order.action', ex);
+    };
     if (confirmText && !(await askConfirm(confirmText))) return;
-    if (needAuth) authorize('تأكيد العملية', run); else run();
+    if (needAuth || sign) authorize('تأكيد العملية', run); else run();
   }
   // ===== لوحة النزاع: زَرُوق يشرح لكل طرف ما المطلوب منه، وعدّاد أدلة الطرفين (3 لكل طرف) =====
   function agoText(t) {
@@ -470,6 +475,8 @@
     if (o.pay_deadline && o.status === 'funded') kv(dl, 'آخر موعد للدفع', new Date(o.pay_deadline).toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' }));
     // ضمان بعقد ذكي: المال في العقد لا لدى أي جهة، ولا رسوم بوابة ولا رسوم إرجاع
     var ec = !!(o.escrow && o.escrow.kind === 'contract');
+    // عقد الضمان: كل إجراء يحرّك المال أو يغيّره يحتاج توقيع صاحبه (بلا رسوم، والخادم يدفع الغاز)
+    var esSign = function (kind) { return ec ? function () { return core.escrowSign(o.escrow, kind); } : null; };
     if (ec) kv(dl, 'الضمان', 'عقد ذكي على BNB Chain' + (o.escrow.chain_id === 97 ? ' (الشبكة التجريبية)' : '') + ' · لا يُحرَّك إلا للمشتري أو لك');
     if (ec && o.status === 'awaiting_deposit') {
       kv(dl, 'المبلغ الكامل للإيداع', fmt(o.amount_usdt, 6) + ' USDT', true);
@@ -543,30 +550,24 @@
     var rc = o.receipts || 0;
     if (role === 'buyer' && ['funded', 'paid'].indexOf(s) >= 0 && rc < 3) actionBtn(rc ? 'رفع إيصال آخر (' + rc + '/3)' : 'رفع إيصال تحويل بنكك', s === 'funded' ? 'ghost' : 'primary', pickReceipt, 'clip');
     if ((role === 'seller' || role === 'admin') && rc && s !== 'disputed') actionBtn('عرض إيصال الدفع (' + rc + ')', 'ghost', showReceipts, 'receipt');
-    if (role === 'buyer' && s === 'funded') actionBtn('حوّلت المبلغ عبر بنكك', 'primary', function () { doAction('mark_paid', 'هل حوّلت ' + fmt(o.total_sdg) + ' ج.س فعلاً إلى حساب البائع؟ الادعاء الكاذب يؤدي لحظر حسابك.'); });
-    if (role === 'seller' && (s === 'funded' || s === 'paid')) actionBtn('استلمت المبلغ · حرّر USDT', 'primary', async function () {
-      var msg = 'تأكد أن ' + fmt(o.total_sdg) + ' ج.س وصلت فعلاً إلى حسابك في بنكك. لا يمكن التراجع بعد التحرير.';
-      if (!ec) return doAction('release', msg, true);
-      // العقد لا يحرّر إلا بتوقيعك أنت على هذه الصفقة؛ التوقيع بلا رسوم والخادم يدفع الغاز
-      if (!(await askConfirm(msg))) return;
-      authorize('تأكيد العملية', async function () {
-        try { var sig = await core.escrowSignRelease(o.escrow); refreshOrder('order.action', { action: 'release', sig: sig }); }
-        catch (e) { toast(WalletCore.errorText(e), true); }
-      });
-    });
+    if (role === 'buyer' && s === 'funded') actionBtn('حوّلت المبلغ عبر بنكك', 'primary', function () { doAction('mark_paid', 'هل حوّلت ' + fmt(o.total_sdg) + ' ج.س فعلاً إلى حساب البائع؟ الادعاء الكاذب يؤدي لحظر حسابك.', false, null, esSign('Paid')); });
+    if (role === 'seller' && (s === 'funded' || s === 'paid')) actionBtn('استلمت المبلغ · حرّر USDT', 'primary', function () { doAction('release', 'تأكد أن ' + fmt(o.total_sdg) + ' ج.س وصلت فعلاً إلى حسابك في بنكك. لا يمكن التراجع بعد التحرير.', true, null, esSign('Release')); });
     if ((role === 'buyer' || role === 'seller') && s === 'paid') actionBtn('فتح نزاع', 'danger', async function () {
       var reason = await askConfirm('اكتب سبب النزاع باختصار. سيراجع المشرف المحادثة وإيصال بنكك.', true);
       if (!reason) return; state.p2p.reason = reason; doAction('dispute');
     });
     if (s === 'awaiting_deposit' && role !== 'admin') actionBtn('إلغاء الطلب', 'danger', function () { doAction('cancel', 'إلغاء الطلب؟'); });
-    if (role === 'buyer' && s === 'funded') actionBtn('إلغاء الطلب (يعود USDT للبائع)', 'danger', function () { doAction('cancel', 'إلغاء الطلب؟ لا تلغِ إن كنت قد حوّلت المبلغ. يُعاد USDT للبائع بعد خصم ' + netFeeOf(o) + ' USDT رسوم الشبكة.'); });
-    if (role === 'seller' && s === 'funded' && o.pay_deadline && Date.now() > Date.parse(o.pay_deadline)) actionBtn('انتهت المهلة · استرد USDT', 'danger', function () { doAction('cancel', 'استرداد USDT وإلغاء الطلب؟ يُخصم ' + netFeeOf(o) + ' USDT رسوم شبكة الإرسال من المبلغ المُعاد.', true); });
+    if (role === 'buyer' && s === 'funded') actionBtn('إلغاء الطلب (يعود USDT للبائع)', 'danger', function () { doAction('cancel', 'إلغاء الطلب؟ لا تلغِ إن كنت قد حوّلت المبلغ. ' + (ec ? 'يعود USDT كاملاً للبائع.' : 'يُعاد USDT للبائع بعد خصم ' + netFeeOf(o) + ' USDT رسوم الشبكة.'), false, null, esSign('Cancel')); });
+    if (role === 'seller' && s === 'funded' && o.pay_deadline && Date.now() > Date.parse(o.pay_deadline)) actionBtn('انتهت المهلة · استرد USDT', 'danger', function () { doAction('cancel', 'استرداد USDT وإلغاء الطلب؟ ' + (ec ? 'يعود المبلغ كاملاً من العقد.' : 'يُخصم ' + netFeeOf(o) + ' USDT رسوم شبكة الإرسال من المبلغ المُعاد.'), true); });
     if (role === 'admin') {
       // فشل سابق مجهول النتيجة: قد يكون OxaPay أرسل المال فعلاً، فإعادة المحاولة قد تدفع مرتين
       var unk = /^UNKNOWN_RESULT/.test(o.payout_error || ''), warnTxt = unk ? '⚠️ المحاولة السابقة انقطعت ولا نعرف نتيجتها. افتح لوحة OxaPay ← Payouts وتأكد أنه لا توجد دفعة لهذا الطلب قبل المتابعة، وإلا سيُدفع المبلغ مرتين. ' : '';
       if (o.payout_error) kv(dl, 'خطأ الإرسال', o.payout_error);
       // نتيجة مجهولة: تأكيد ثانٍ صريح يُرسل للخادم (الخادم يرفض بدونه)
       var adminDo = async function (act, q) {
+        // عقد الضمان: الحكم توقيع من محفظة المشرف المسجّلة في العقد، وإعادة المحاولة آمنة (الخادم يقرأ حالة الصفقة أولاً)
+        if (ec) return doAction(act, q + ' يُنفَّذ بتوقيع محفظتك كمشرف، ولا يقبله العقد قبل مرور 24 ساعة على إعلان الدفع.', true, { confirmed_unpaid: true },
+          function () { return core.escrowSignResolve(o.escrow, act === 'admin_release'); });
         if (unk && !(await askConfirm('هل فتحت OxaPay ← Payouts وتأكدت بنفسك أنه لا توجد أي دفعة بالوصف «Sarra P2P … ' + o.id + '»؟ إن لم تتأكد فاضغط إلغاء.'))) return;
         doAction(act, warnTxt + q, true, unk ? { confirmed_unpaid: true } : null);
       };

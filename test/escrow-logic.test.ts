@@ -4,7 +4,7 @@ import { Wallet, verifyTypedData, keccak256, AbiCoder } from 'ethers';
 import * as E from '../supabase/functions/_shared/escrow-logic.ts';
 
 const seller = Wallet.createRandom(), buyer = Wallet.createRandom();
-const o = { id: '7f1c0c1e-0000-4000-8000-000000000001', amount_usdt: '100', fee_usdt: '0.5', seller_payout: seller.address.toLowerCase(), buyer_payout: buyer.address };
+const o = { id: '7f1c0c1e-0000-4000-8000-000000000001', amount_usdt: '100', fee_usdt: '0.5', seller_payout: seller.address.toLowerCase(), buyer_payout: buyer.address, escrow_pay_window: E.payWindowFor(15) };
 const t = E.dealTerms(o);
 
 assert.equal(t.amount, 99500000000000000000n); assert.equal(t.fee, 500000000000000000n);
@@ -15,12 +15,33 @@ assert.equal(t.dealId, keccak256(AbiCoder.defaultAbiCoder().encode(['bytes32', '
 assert.notEqual(E.dealIdOf(o.id, buyer.address), t.dealId);
 console.log('✓ معرّف الصفقة = نفس معادلة العقد (رقم الطلب + البائع)');
 
-const ok = { seller: seller.address, buyer: buyer.address, amount: t.amount, fee: t.fee, state: E.STATE.Open };
-assert.ok(E.dealMatches(ok, t)); assert.ok(E.dealMatches({ ...ok, state: E.STATE.Disputed }, t));
-for (const bad of [{ amount: t.amount - 1n }, { fee: 0n }, { buyer: seller.address }, { seller: buyer.address }, { state: E.STATE.Released }, { state: E.STATE.None }])
+const ok = { seller: seller.address, buyer: buyer.address, amount: t.amount, fee: t.fee, openedAt: 1000, paidAt: 0, payWindow: 1500, state: E.STATE.Open };
+assert.equal(E.payWindowFor(15), 1500); assert.equal(E.payWindowFor(0), 1500); assert.equal(E.payWindowFor(5000), 86400);
+assert.ok(E.dealMatches(ok, t)); assert.ok(E.dealMatches({ ...ok, state: E.STATE.Paid }, t));
+for (const bad of [{ amount: t.amount - 1n }, { fee: 0n }, { buyer: seller.address }, { seller: buyer.address }, { state: E.STATE.Released }, { state: E.STATE.None }, { payWindow: 600 }])
   assert.ok(!E.dealMatches({ ...ok, ...bad }, t), JSON.stringify(Object.keys(bad)));
 assert.ok(!E.dealMatches(null, t));
-console.log('✓ لا يُعتبر الطلب مموَّلاً إلا إن طابقت الصفقة على السلسلة المبلغ والرسوم والطرفين');
+console.log('✓ لا يُعتبر الطلب مموَّلاً إلا إن طابقت الصفقة على السلسلة المبلغ والرسوم والطرفين ومهلة الدفع');
+
+// خطة كل إجراء على السلسلة
+const P = (role: string, action: string, status: string, d: any, now: number) => E.planFor(role, action, status, d, now, '0xsig');
+assert.deepEqual(P('seller', 'release', 'paid', ok, 0), { when: 'settle', fn: 'releaseBySig', sig: '0xsig', signer: 'seller' });
+assert.deepEqual(P('buyer', 'mark_paid', 'funded', ok, 0), { when: 'pre', fn: 'markPaidBySig', sig: '0xsig', signer: 'buyer' });
+assert.equal((P('buyer', 'cancel', 'funded', ok, 0) as any).fn, 'cancelBySig');
+assert.equal(P('buyer', 'cancel', 'awaiting_deposit', null, 0).when, 'none');
+assert.throws(() => P('seller', 'cancel', 'funded', ok, 2499), /PAY_WINDOW_OPEN/);
+assert.equal((P('seller', 'cancel', 'funded', ok, 2500) as any).fn, 'refundExpired');
+assert.throws(() => P('seller', 'cancel', 'funded', { ...ok, state: E.STATE.Paid, paidAt: 1100 }, 99999), /BUYER_MARKED_PAID/);
+assert.equal((P('admin', 'admin_refund', 'funded', ok, 2500) as any).fn, 'refundExpired');
+const pd = { ...ok, state: E.STATE.Paid, paidAt: 2000 };
+assert.throws(() => P('admin', 'admin_release', 'disputed', pd, 2000 + 86399), /RESOLVE_TOO_EARLY/);
+assert.deepEqual(P('admin', 'admin_release', 'disputed', pd, 2000 + 86400), { when: 'settle', fn: 'resolveBySig', sig: '0xsig', signer: 'arbiter', toBuyer: true });
+assert.equal((P('admin', 'admin_refund', 'refund_failed', pd, 2000 + 86400) as any).toBuyer, false);
+assert.throws(() => P('admin', 'admin_release', 'disputed', ok, 99999), /ESCROW_NOT_DISPUTED/);
+assert.equal((P('admin', 'admin_refund', 'refund_failed', ok, 2500) as any).fn, 'refundExpired');
+assert.equal((P('admin', 'admin_release', 'release_failed', { ...ok, state: E.STATE.Released }, 0) as any).fn, 'noop');
+assert.equal(P('seller', 'dispute', 'paid', pd, 0).when, 'none');
+console.log('✓ كل إجراء يعرف ما يلزمه على السلسلة: توقيع صاحبه، أو مهلة الدفع، أو حكم المشرف بعد 24 ساعة');
 
 const C = '0x000000000000000000000000000000000000dEaD';
 const sig = await seller.signTypedData(E.domain(97, C), E.RELEASE_TYPES, { dealId: t.dealId });

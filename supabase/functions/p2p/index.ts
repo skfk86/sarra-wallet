@@ -132,8 +132,8 @@ async function stopIfSoldOut(offerId: string | null | undefined) {
 const OPEN_ORDER = ['awaiting_deposit', 'paying', 'funded', 'paid', 'disputed', 'releasing', 'refunding', 'release_failed', 'refund_failed'];
 
 // ===== تنفيذ التحرير/الإرجاع بعد قفل الحالة =====
-async function settle(order: Record<string, any>, kind: 'release' | 'refund', actor: string, sig?: string) {
-  if (order.escrow_kind === 'contract') return await settleContract(order, kind, actor, sig);
+async function settle(order: Record<string, any>, kind: 'release' | 'refund', actor: string, ePlan?: any) {
+  if (order.escrow_kind === 'contract') return await settleContract(order, kind, actor, ePlan);
   const net = order.network || 'TRC20';
   const amount = kind === 'release' ? L.buyerReceives(order.amount_usdt, order.fee_usdt) : L.refundAmount(order.amount_usdt, netFeeOf(net));
   const busy = kind === 'release' ? 'releasing' : 'refunding';
@@ -180,13 +180,13 @@ async function settle(order: Record<string, any>, kind: 'release' | 'refund', ac
 }
 
 // عقد الضمان: المال يتحرك على السلسلة فقط إلى المشتري أو البائع. النتيجة المجهولة (انقطاع) تُعاد بأمان:
-// settleOnChain يقرأ حالة الصفقة أولاً ولا يكرر ما تم
-async function settleContract(order: Record<string, any>, kind: 'release' | 'refund', actor: string, sig?: string) {
+// ESC.exec يقرأ حالة الصفقة أولاً ولا يكرر ما تم
+async function settleContract(order: Record<string, any>, kind: 'release' | 'refund', actor: string, ePlan?: any) {
   const busy = kind === 'release' ? 'releasing' : 'refunding';
   const done = kind === 'release' ? 'released' : 'refunded';
   const failed = kind === 'release' ? 'release_failed' : 'refund_failed';
   let hash: string | null;
-  try { hash = await ESC.settleOnChain(order, kind, sig); }
+  try { if (!ePlan || ePlan.when !== 'settle') throw new Error('CHAIN: NO_PLAN'); hash = await ESC.exec(order, ePlan); }
   catch (e) {
     const m = String((e as Error).message);
     await db.from('orders').update({ status: failed, payout_error: ((m.startsWith('CHAIN:') ? '' : 'UNKNOWN_RESULT: ') + m).slice(0, 300) }).eq('id', order.id).eq('status', busy);
@@ -565,7 +565,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     if (error) { await db.rpc('p2p_unreserve', { p_offer: offer.id, p_amount: amount }); throw new Error('DB_ERROR'); }
     if (viaContract) {
       const expires = new Date(Date.now() + DEPOSIT_LIFETIME * 60000).toISOString();
-      const { data: upd } = await db.from('orders').update({ escrow_kind: 'contract', deposit_address: ESC.CFG.contract, deposit_amount: amount, deposit_expires_at: expires })
+      const { data: upd } = await db.from('orders').update({ escrow_kind: 'contract', escrow_pay_window: EL.payWindowFor(offer.pay_window_min), deposit_address: ESC.CFG.contract, deposit_amount: amount, deposit_expires_at: expires })
         .eq('id', order.id).select().single();
       await audit(order.id, me, 'order_create', { amount, escrow: 'contract' });
       return { order: publicOrder(upd, offer, me) };
@@ -615,8 +615,15 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       if (role === 'admin' && L.payoutRetryBlocked(o as any, String(p.action), p.confirmed_unpaid)) throw new Error('PAYOUT_UNKNOWN_CONFIRM');
       if (role === 'admin') { const mb = L.markSettledBlocked(o as any, String(p.action), p.confirmed_paid, Date.now()); if (mb) throw new Error(mb); }
       const tr = L.transitionFor(o as L.Order, role, String(p.action), Date.now());
-      // عقد الضمان: تحرير البائع لا يتم إلا بتوقيعه هو على هذه الصفقة (الخادم لا يستطيع التحرير عنه)
-      if (o.escrow_kind === 'contract' && role === 'seller' && tr.release && !ESC.releaseSigValid(o, String(p.sig || ''))) throw new Error('ESCROW_SIG_INVALID');
+      // عقد الضمان: كل حركة على السلسلة تحتاج توقيع صاحبها (البائع، المشتري، أو المشرف) أو انتهاء مهلة في العقد.
+      // نتحقق قبل تغيير أي شيء عندنا؛ إعلان «دفعت» يُسجَّل على السلسلة أولاً (يمنع استرداد البائع التلقائي)
+      let ePlan: any = null;
+      if (o.escrow_kind === 'contract') {
+        ePlan = await ESC.plan(o, role, String(p.action), String(p.sig || ''));
+        if (ePlan.when === 'pre') {
+          try { await ESC.exec(o, ePlan); } catch (e) { console.log('escrow pre failed', o.id, String((e as Error)?.message || e).slice(0, 160)); throw new Error('CHAIN_BUSY'); }
+        }
+      }
       if (p.action === 'cancel') await limit(me, 'order_cancel');
       const patch: Record<string, any> = { status: tr.to };
       if (tr.to === 'paid') patch.paid_at = new Date().toISOString();
@@ -644,8 +651,8 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
         if (tr.to === 'released') { for (const a of [o.buyer, o.seller]) { const { data: pr } = await db.from('profiles').select('trades_completed').eq('address', a).single(); if (pr) await db.from('profiles').update({ trades_completed: pr.trades_completed + 1 }).eq('address', a); } await stopIfSoldOut(o.offer_id); }
         else await db.rpc('p2p_unreserve_order', { p_order: o.id });
       }
-      if (tr.release) locked.status = await settle(locked, 'release', me, role === 'seller' ? String(p.sig || '') : undefined);
-      if (tr.refund) locked.status = await settle(locked, 'refund', me);
+      if (tr.release) locked.status = await settle(locked, 'release', me, ePlan);
+      if (tr.refund) locked.status = await settle(locked, 'refund', me, ePlan);
       o = locked;
     }
 

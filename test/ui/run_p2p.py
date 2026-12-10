@@ -208,7 +208,7 @@ async def main():
     assert st['orders']['sell1']['status']=='released' and 'اكتملت' in await pg.inner_text('#ord-status'); step('التحرير بعد التأكيد والرمز ← اكتملت الصفقة')
     # ضمان بعقد ذكي: لا رسوم بوابة، والتحرير بتوقيع البائع نفسه (يُرسل للخادم مع الطلب)
     esc=await pg.evaluate('''()=>{const E=window.ethers,v=JSON.parse(localStorage.getItem('sarra.vault.v1')),me=v.evmAddress,k=E.id('sarra-order:esc1');
-      return {kind:'contract',chain_id:97,contract:'0x'+'11'.repeat(20),token:'0x'+'22'.repeat(20),order_key:k,buyer:'0x'+'33'.repeat(20),amount:'11940000000000000000',fee:'60000000000000000',total:'12000000000000000000',
+      return {kind:'contract',chain_id:97,contract:'0x'+'11'.repeat(20),token:'0x'+'22'.repeat(20),order_key:k,seller:me,buyer:'0x'+'33'.repeat(20),amount:'11940000000000000000',fee:'60000000000000000',total:'12000000000000000000',pay_window:1500,
         deal_id:E.keccak256(E.AbiCoder.defaultAbiCoder().encode(['bytes32','address'],[k,me]))}}''')
     st['orders']['esc1']=dict(st['orders']['sell1'],id='esc1',amount_usdt=12,total_sdg=32400,fee_usdt=0.06,status='awaiting_deposit',deposit_amount=12,escrow=esc,created_at='2026-10-24T09:30:00Z')
     async def open_esc():  # إعادة فتح «طلباتي» لتحميل القائمة من جديد ثم فتح طلب العقد
@@ -221,7 +221,7 @@ async def main():
     assert '12' in await pg.inner_text('#ord-actions button.btn-primary:has-text("إيداع")'); step('ضمان العقد: بلا رسوم بوابة، والإلغاء يعيد المبلغ كاملاً')
     st['orders']['esc1']['status']='paid'; await open_esc()
     await pg.click('#ord-actions button:has-text("حرّر USDT")'); await pg.click('#ask-yes'); await pin('123456'); await pg.wait_for_timeout(1500)
-    sig=st.get('last_sig') or ''; ok_sig=await pg.evaluate('([e,s])=>{const E=window.ethers;return E.verifyTypedData({name:"SarraEscrow",version:"1",chainId:97,verifyingContract:E.getAddress(e.contract)},{Release:[{name:"dealId",type:"bytes32"}]},{dealId:e.deal_id},s)===JSON.parse(localStorage.getItem("sarra.vault.v1")).evmAddress}',[esc,sig])
+    sig=st.get('last_sig') or ''; ok_sig=await pg.evaluate('([e,s])=>{const E=window.ethers;return E.verifyTypedData({name:"SarraEscrow",version:"2",chainId:97,verifyingContract:E.getAddress(e.contract)},{Release:[{name:"dealId",type:"bytes32"}]},{dealId:e.deal_id},s)===JSON.parse(localStorage.getItem("sarra.vault.v1")).evmAddress}',[esc,sig])
     assert ok_sig and st['orders']['esc1']['status']=='released', (sig, st['orders']['esc1']['status']); step('ضمان العقد: التحرير يرسل توقيع البائع على هذه الصفقة')
     st['orders']['buy1']['status']='released'
     await pg.click('#s-order [data-back]'); await pg.click('#orders-list button:has-text("شراء 50")') if await vis('s-p2p-orders') else None; await pg.wait_for_timeout(1000)
