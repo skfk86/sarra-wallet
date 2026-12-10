@@ -64,6 +64,13 @@
   function admGoVerify() { $('adm-verify').click(); setTimeout(function () { $('adm-verify').scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50); }
   // الإعلانات النشطة: كل إعلان مع حالته في السوق، وسبب اختفائه إن لم يظهر، وزر إيقاف
   var HIDDEN = { PRICE_OUT_OF_RANGE: 'مخفي: السعر خارج نطاق سعر الصرف الحالي', NETWORK_TRC20: 'مخفي: شبكة TRC20 (السوق يعرض BEP20 فقط)', BELOW_MIN: 'مخفي: الكمية المتبقية أقل من الحد الأدنى', SELLER_BANNED: 'مخفي: البائع محظور' };
+  // نص مقترح للسبب يعدّله المشرف قبل الإرسال
+  var STOP_PRESET = {
+    IDLE: 'أُوقف إعلانك لأنك لم تظهر في السوق منذ فترة طويلة، حتى لا يفتح أحد طلباً لا يجد من يردّ عليه. يمكنك نشر إعلان جديد متى عدت.',
+    PRICE_OUT_OF_RANGE: 'أُوقف إعلانك لأن سعره خارج نطاق سعر الصرف الحالي. انشر إعلاناً جديداً بسعر قريب من السوق.',
+    NETWORK_TRC20: 'أُوقف إعلانك لأنه على شبكة TRC20، والسوق يعمل الآن على BNB Chain (BEP20) فقط. انشر إعلاناً جديداً عليها.',
+    BELOW_MIN: 'أُوقف إعلانك لأن الكمية المتبقية أقل من الحد الأدنى للطلب. انشر إعلاناً جديداً بكمية مناسبة.'
+  };
   async function admOpenOffers(reload) {
     $('orders-title').textContent = 'الإعلانات النشطة'; if (reload !== true) show('p2p-orders');
     var box = $('orders-list'); emptyMsg(box, 'جارٍ التحميل…');
@@ -81,11 +88,13 @@
         top.appendChild(el('b', null, (o.side === 'buy' ? 'شراء ' : 'بيع ') + fmt(o.available_usdt) + ' USDT · ' + fmt(o.price_sdg) + ' ج.س'));
         var tag = el('span', null, o.hidden ? 'مخفي' : 'ظاهر'); tag.className = 'adq-tag'; top.appendChild(tag); c.appendChild(top);
         c.appendChild(el('span', 'font-size:13px', (o.nickname || '—') + ' · ' + (o.network || 'TRC20') + ' · الحد ' + fmt(o.min_usdt) + '–' + fmt(o.max_usdt)));
+        c.appendChild(el('span', 'font-size:12.5px;color:var(--mu)', seenLabel(o.last_seen)[0]));
         if (o.hidden) { var w = el('span', null, HIDDEN[o.hidden] || o.hidden); w.className = 'adq-reason'; c.appendChild(w); }
         var b = el('button', null, 'إيقاف الإعلان'); b.type = 'button'; b.className = 'btn btn-ghost'; b.style.cssText = 'color:var(--err);margin-top:4px';
         b.onclick = async function () {
-          if (!(await askConfirm('إيقاف هذا الإعلان؟ يختفي من السوق ولا تتأثر الطلبات القائمة. يستطيع صاحبه نشر إعلان جديد.'))) return;
-          try { await p2p('admin.offer.stop', { id: o.id }); toast('أُوقف الإعلان'); admOpenOffers(true); } catch (e) { toast(p2pErr(e), true); }
+          var reason = await askConfirm('اكتب سبب الإيقاف. يراه صاحب الإعلان ويصله إشعار به. الطلبات القائمة لا تتأثر.', true, 'إيقاف الإعلان', 'رجوع', STOP_PRESET[o.hidden] || STOP_PRESET.IDLE);
+          if (!reason) return;
+          try { await p2p('admin.offer.stop', { id: o.id, reason: reason }); toast('أُوقف الإعلان وأُبلغ صاحبه'); admOpenOffers(true); } catch (e) { toast(p2pErr(e), true); }
         };
         c.appendChild(b); box.appendChild(c);
       });

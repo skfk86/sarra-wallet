@@ -93,10 +93,10 @@
   state.p2p = { tab: 'market', me: null, offer: null, orderId: null, poll: 0 };
 
   // نافذة تأكيد من تصميم التطبيق (بدل confirm/prompt)؛ withInput يطلب نصاً
-  function askConfirm(text, withInput, yesLbl, noLbl) {
+  function askConfirm(text, withInput, yesLbl, noLbl, preset) {
     return new Promise(function (resolve) {
       $('ask-text').textContent = text; $('ask-yes').textContent = yesLbl || 'تأكيد'; $('ask-no').textContent = noLbl || 'رجوع';
-      $('ask-field').hidden = !withInput; $('ask-in').value = '';
+      $('ask-field').hidden = !withInput; $('ask-in').value = preset || '';
       $('ask-sheet').classList.add('show');
       var done = function (v) { $('ask-sheet').classList.remove('show'); resolve(v); };
       $('ask-yes').onclick = function () {
@@ -206,7 +206,7 @@
         if (!mine.length) return emptyMsg(box, 'لا توجد إعلانات. اضغط "+ إعلان بيع"');
         // حالة كل إعلان من منظور صاحبه: نشط (يظهر في السوق)، نفدت كميته، متوقف، أو على شبكة قديمة لا تظهر في السوق
         var stOf = function (o) {
-          if (!o.active) return { k: 'off', t: 'متوقف', c: 'var(--mu)', bg: 'var(--s2)' };
+          if (!o.active) return { k: 'off', t: o.stop_reason ? 'أوقفته الإدارة' : 'متوقف', c: 'var(--mu)', bg: 'var(--s2)' };
           if (o.network !== 'BEP20') return { k: 'old', t: 'شبكة قديمة · لا يظهر في السوق', c: 'var(--warn)', bg: 'var(--warn-bg)' };
           if (!(Number(o.available_usdt) > 0)) return { k: 'out', t: 'نفدت الكمية', c: 'var(--warn)', bg: 'var(--warn-bg)' };
           return { k: 'on', t: 'نشط · يظهر في السوق', c: 'var(--ac)', bg: 'var(--ok-bg)' };
@@ -229,7 +229,7 @@
         var shown = mine.filter(function (x) { return f === 'all' || (f === 'act' ? x.st.k !== 'off' : x.st.k === 'off'); });
         if (!shown.length) emptyMsg(box, f === 'off' ? 'لا توجد إعلانات متوقفة' : 'لا توجد إعلانات نشطة');
         shown.forEach(function (x) {
-          var o = x.o, st = x.st, dim = st.k === 'off';
+          var o = x.o, st = x.st, dim = st.k === 'off' && !o.stop_reason;
           var c = el('div', 'background:var(--s1);border:1px solid ' + (st.k === 'on' ? 'var(--ac)' : 'var(--line)') + ';border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:6px;margin-bottom:10px' + (dim ? ';opacity:.55' : ''));
           c.dataset.mine = st.k;
           var top = el('div', 'display:flex;align-items:center;justify-content:space-between;gap:8px');
@@ -238,6 +238,7 @@
           c.appendChild(top);
           c.appendChild(el('b', 'font-size:17px', fmt(o.price_sdg) + ' ج.س / USDT · ' + netLabel(o.network)));
           c.appendChild(el('span', 'font-size:13px;color:var(--mu)', (o.side === 'buy' ? 'المطلوب ' : 'المتاح ') + fmt(o.available_usdt) + ' USDT · الحدود ' + fmt(o.min_usdt) + '–' + fmt(o.max_usdt)));
+          if (!o.active && o.stop_reason) c.appendChild(el('span', 'font-size:13px;line-height:1.7;color:var(--tx);background:var(--warn-bg);border-radius:10px;padding:8px 10px', 'سبب الإيقاف: ' + o.stop_reason));
           if (o.active) {
             var b = el('button', 'height:40px;border-radius:12px;background:var(--s2);border:0;color:var(--err);font:inherit;font-weight:600;cursor:pointer', 'إيقاف الإعلان');
             b.type = 'button';
