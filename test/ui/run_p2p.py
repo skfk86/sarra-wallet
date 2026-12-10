@@ -281,11 +281,13 @@ async def main():
     # إعلاناتي: المتوقفة لا تختلط بالنشطة (فلتر + شارة حالة + ترتيب)، وإعلان TRON القديم مميَّز بأنه لا يظهر في السوق
     st['mine'].insert(0,{'id':'x1','network':'BEP20','side':'sell','price_sdg':12000,'available_usdt':0,'min_usdt':10,'max_usdt':10,'active':False,'created_at':'2026-11-01T00:00:00Z','stop_reason':'لم تظهر منذ فترة طويلة'})
     st['mine'].insert(0,{'id':'x2','network':'TRC20','side':'buy','price_sdg':9000,'available_usdt':300,'min_usdt':20,'max_usdt':300,'active':False,'created_at':'2026-10-01T00:00:00Z'})
+    st['mine'].insert(0,{'id':'x4','network':'BEP20','side':'buy','price_sdg':9000,'available_usdt':6,'min_usdt':5,'max_usdt':6,'active':True,'created_at':'2026-10-03T00:00:00Z'})
     st['mine'].insert(0,{'id':'x3','network':'TRC20','side':'sell','price_sdg':9500,'available_usdt':50,'min_usdt':10,'max_usdt':50,'active':True,'created_at':'2026-10-02T00:00:00Z'})
     await pg.evaluate("document.querySelector('[data-p2ptab=mine]') ? document.querySelector('[data-p2ptab=mine]').click() : null"); await pg.wait_for_timeout(900)
     cards=await pg.eval_on_selector_all('#p2p-list [data-mine]','e=>e.map(x=>x.dataset.mine)')
     assert 'off' not in cards and cards[0]=='on' and 'old' in cards, cards; step('إعلاناتي: الافتراضي «النشطة»، النشط أولاً، والمتوقفة مخفية')
     t=await pg.inner_text('#p2p-list'); na=sum(1 for m in st['mine'] if m['active']); assert ('النشطة (%d)'%na) in t and ('المتوقفة (%d)'%(len(st['mine'])-na)) in t and 'شبكة قديمة' in t and 'نشط · يظهر في السوق' in t, t; step('إعلاناتي: عدّاد لكل فلتر، وشارة «شبكة قديمة» لإعلان TRON')
+    assert 'hid' in cards and 'مخفي · السعر خارج النطاق' in t, (cards,t); step('إعلاناتي: الإعلان النشط بسعر خارج النطاق يظهر لصاحبه «مخفي»، لا «يظهر في السوق»')
     await pg.click('[data-minef=off]'); await pg.wait_for_timeout(900)
     cards=await pg.eval_on_selector_all('#p2p-list [data-mine]','e=>e.map(x=>x.dataset.mine)'); t=await pg.inner_text('#p2p-list')
     assert cards==['off','off'] and 'متوقف' in t and 'إيقاف الإعلان' not in t, cards; step('إعلاناتي: فلتر «المتوقفة» يعرضها وحدها، بلا زر إيقاف')
