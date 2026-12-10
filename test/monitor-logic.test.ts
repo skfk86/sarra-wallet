@@ -27,4 +27,17 @@ t('التنظيف اليومي: مرة كل 24 ساعة، والحالات ال�
   for (const s of [...L.OPEN, ...L.FAILED]) assert.ok(!L.CLOSED.includes(s), s); // لا يُمسّ مفتوح أو نزاع أو فاشل
   assert.equal(L.RETAIN_DAYS, 180); assert.equal(L.DONE_DAYS, 3);
 });
+t('النزاع: رسالة خاصة كل 6 ساعات، ولا يُحسب ضمن العالق', () => {
+  const a = L.alerts(now, [], [{ id: '6413d88fxx', status: 'disputed', updated_at: ago(15 * 60) }]);
+  assert.deepEqual(a, ['⚖️ نزاع ينتظر حكمك: 6413d88f منذ 15 ساعة']);
+  const sent = { [L.keyOf(a[0])]: now };
+  assert.equal(L.due('⚖️ نزاع ينتظر حكمك: 6413d88f منذ 16 ساعة', sent, now + 3600000), false);
+  assert.equal(L.due('⚖️ نزاع ينتظر حكمك: 6413d88f منذ 21 ساعة', sent, now + 6 * 3600000), true);
+  assert.deepEqual(L.alerts(now, [], [{ id: 'x', status: 'disputed', updated_at: ago(60) }]), []);
+});
+t('ماسح eth: لا تنبيه قبل 10 دقائق، والشبكات الأخرى بعد 3', () => {
+  assert.deepEqual(L.alerts(now, [{ chain: 'eth', updated_at: ago(5) }], []), []);
+  assert.match(L.alerts(now, [{ chain: 'eth', updated_at: ago(10) }], [])[0], /eth منذ 10/);
+  assert.match(L.alerts(now, [{ chain: 'bsc', updated_at: ago(3) }], [])[0], /bsc منذ 3/);
+});
 console.log('\n' + n + ' اختبارات التنبيه نجحت');

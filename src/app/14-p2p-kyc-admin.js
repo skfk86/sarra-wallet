@@ -108,15 +108,35 @@
       if (!list.length) return emptyMsg(box, 'لا توجد طلبات توثيق');
       list.forEach(function (v) {
         var c = el('div'); c.className = 'ad';
-        c.appendChild(el('b', 'font-size:15px', v.full_name));
-        if (v.change_from) c.appendChild(el('span', 'font-size:12px;font-weight:700;color:var(--warn)', 'طلب تغيير حساب: من ' + v.change_from + ' إلى ' + v.bankak_account + ' (الرفض يعيد الحساب القديم)'));
-        c.appendChild(el('span', 'font-size:13px;color:var(--mu);direction:ltr;text-align:right', v.phone + ' · بنكك ' + v.bankak_account));
-        c.appendChild(el('span', 'font-size:11px;color:var(--mu);direction:ltr;word-break:break-all', v.address));
+        // بطاقة مراجعة: كل بيان في سطر باسمه، بخط كبير وزر نسخ، والهوية تُكبَّر بلمسة للمقارنة
+        c.appendChild(el('div', 'font-size:12px;color:var(--mu)', v.change_from ? 'طلب تغيير بيانات' : 'طلب توثيق جديد'));
+        if (v.change_from) c.appendChild(el('span', 'font-size:12px;font-weight:700;color:var(--warn)', 'حساب بنكك يتغيّر من ' + v.change_from + ' إلى ' + v.bankak_account + ' (الرفض يعيد الحساب القديم)'));
+        var tbl = el('div', 'display:grid;gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden');
+        [['الاسم الكامل', v.full_name, false], ['رقم الهاتف', v.phone, true], ['حساب بنكك', v.bankak_account, true], ['اسم السوق', v.nickname || '—', false], ['المحفظة', v.address, true]].forEach(function (r, i) {
+          var row = el('div', 'display:flex;align-items:center;gap:8px;padding:10px 12px' + (i ? ';border-top:1px solid var(--line)' : ''));
+          var col = el('div', 'flex:1;min-width:0;display:grid;gap:2px');
+          col.appendChild(el('span', 'font-size:11px;color:var(--mu)', r[0]));
+          col.appendChild(el('span', 'font-size:' + (r[0] === 'المحفظة' ? '12px' : '16px') + ';font-weight:700;word-break:break-all' + (r[2] ? ';direction:ltr;text-align:right;font-variant-numeric:tabular-nums' : ''), r[1] || '—'));
+          row.appendChild(col);
+          if (r[2] && r[1]) { var cp = el('button', 'height:32px;padding:0 12px;font-size:12px;width:auto;flex:none', 'نسخ'); cp.type = 'button'; cp.className = 'btn btn-ghost'; cp.dataset.copy = r[0]; cp.onclick = function () { copyText(r[1]); }; row.appendChild(cp); }
+          tbl.appendChild(row);
+        });
+        c.appendChild(tbl);
         if (v.dups && v.dups.length) {
           var banned = v.dups.some(function (d) { return d.banned; });
           c.appendChild(el('span', 'font-size:12px;font-weight:700;color:var(--err)', '⚠️ نفس رقم الهاتف أو حساب بنكك مستخدم في ' + v.dups.length + ' محفظة أخرى' + (banned ? '، منها محفظة محظورة' : '') + '. قد يكون شخصاً يفتح حسابات متعددة أو ينتحل هوية غيره: ' + v.dups.map(function (d) { return d.address.slice(0, 6) + '…' + d.address.slice(-4) + (d.banned ? ' (محظورة)' : d.verified ? ' (موثّقة)' : ''); }).join('، ')));
         }
-        if (v.image_url) { var im = el('img', 'width:100%;border-radius:12px'); im.src = v.image_url; im.alt = 'صورة الهوية'; c.appendChild(im); }
+        if (v.image_url) {
+          c.appendChild(el('span', 'font-size:12px;color:var(--mu)', 'صورة الهوية: قارن الاسم فيها بالاسم أعلاه. المس الصورة لتكبيرها'));
+          var im = el('img', 'width:100%;border-radius:12px;cursor:zoom-in'); im.src = v.image_url; im.alt = 'صورة الهوية';
+          im.onclick = function () {
+            var ov = el('div', 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;overflow:auto;touch-action:pinch-zoom');
+            var big = el('img', 'max-width:none;width:200%;height:auto'); big.src = v.image_url; big.alt = 'صورة الهوية مكبّرة';
+            var x = el('button', 'position:fixed;top:16px;left:16px;height:40px;padding:0 16px', 'إغلاق'); x.type = 'button'; x.className = 'btn btn-primary';
+            ov.appendChild(big); ov.appendChild(x); x.onclick = function () { ov.remove(); }; document.body.appendChild(ov);
+          };
+          c.appendChild(im);
+        } else c.appendChild(el('span', 'font-size:12px;color:var(--err)', 'لا توجد صورة هوية'));
         var row = el('div', 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px');
         var ok = el('button', null, 'قبول'); ok.type = 'button'; ok.className = 'btn btn-primary'; ok.style.height = '44px';
         var no = el('button', 'color:var(--err)', 'رفض'); no.type = 'button'; no.className = 'btn btn-ghost'; no.style.height = '44px';

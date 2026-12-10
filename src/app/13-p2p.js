@@ -209,9 +209,12 @@
           if (!o.active) return { k: 'off', t: o.stop_reason ? 'أوقفته الإدارة' : 'متوقف', c: 'var(--mu)', bg: 'var(--s2)' };
           if (o.network !== 'BEP20') return { k: 'old', t: 'شبكة قديمة · لا يظهر في السوق', c: 'var(--warn)', bg: 'var(--warn-bg)' };
           if (!(Number(o.available_usdt) > 0)) return { k: 'out', t: 'نفدت الكمية', c: 'var(--warn)', bg: 'var(--warn-bg)' };
+          // نفس شرط السوق (offerHiddenReason): السعر خارج نطاق سعر الصرف الحالي = لا يراه أحد
+          var rg = state.p2p.range, pr = Number(o.price_sdg);
+          if (rg && (pr < rg.min || pr > rg.max)) return { k: 'hid', t: 'مخفي · السعر خارج النطاق (' + fmt(rg.min) + '–' + fmt(rg.max) + ')', c: 'var(--warn)', bg: 'var(--warn-bg)' };
           return { k: 'on', t: 'نشط · يظهر في السوق', c: 'var(--ac)', bg: 'var(--ok-bg)' };
         };
-        var rank = { on: 0, out: 1, old: 2, off: 3 };
+        var rank = { on: 0, hid: 1, out: 2, old: 3, off: 4 };
         mine = mine.map(function (o) { return { o: o, st: stOf(o) }; }).sort(function (x, y) {
           return (rank[x.st.k] - rank[y.st.k]) || (Date.parse(y.o.created_at || 0) - Date.parse(x.o.created_at || 0));
         });

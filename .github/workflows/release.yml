@@ -101,9 +101,11 @@ jobs:
           rm -f release.jks aligned.apk
 
       - uses: actions/upload-artifact@v4
+        continue-on-error: true   # امتلاء مساحة Artifacts لا يوقف البناء ولا نشر الإصدار
         with:
           name: sarra-release-${{ env.VERSION }}
           path: out/
+          retention-days: 7   # مساحة الـ Artifacts محدودة؛ الإصدار المنشور محفوظ في Releases
 
       # صفحة التنزيل: يُنشر APK مرة واحدة لكل رقم إصدار جديد (في package.json).
       # لا يُستبدل الإصدار المنشور تلقائياً مع كل تعديل، كي لا يصل للمستخدمين كود لم يُختبر؛ ارفع الرقم لنشر تحديث.
