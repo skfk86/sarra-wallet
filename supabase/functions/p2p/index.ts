@@ -742,16 +742,20 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     if (!ADMINS.includes(me)) throw new Error('NOT_ALLOWED');
     const { data: offs } = await db.from('offers').select('id,seller,side,network,price_sdg,min_usdt,max_usdt,available_usdt,created_at').eq('active', true).order('created_at', { ascending: false }).limit(100);
     const list = offs || [];
-    const { data: ps } = list.length ? await db.from('profiles').select('address,nickname,banned').in('address', [...new Set(list.map((o) => o.seller))]) : { data: [] as any[] };
+    const { data: ps } = list.length ? await db.from('profiles').select('address,nickname,banned,last_seen_at').in('address', [...new Set(list.map((o) => o.seller))]) : { data: [] as any[] };
     const pm = Object.fromEntries((ps || []).map((x: any) => [x.address, x]));
     const range = L.priceRange(await getRate());
-    return { range, offers: list.map((o) => ({ ...o, nickname: pm[o.seller]?.nickname || '—', hidden: L.offerHiddenReason(o, !!pm[o.seller]?.banned, range) })) };
+    return { range, offers: list.map((o) => ({ ...o, nickname: pm[o.seller]?.nickname || '—', last_seen: pm[o.seller]?.last_seen_at || null, hidden: L.offerHiddenReason(o, !!pm[o.seller]?.banned, range) })) };
   }
   if (action === 'admin.offer.stop') {
     if (!ADMINS.includes(me)) throw new Error('NOT_ALLOWED');
-    const { data: off } = await db.from('offers').update({ active: false }).eq('id', String(p.id)).eq('active', true).select('id').maybeSingle();
+    // السبب إلزامي: صاحب الإعلان يراه في «إعلاناتي» ويصله إشعار به
+    const reason = String(p.reason || '').trim().slice(0, 300);
+    if (!reason) throw new Error('BAD_INPUT');
+    const { data: off } = await db.from('offers').update({ active: false, stop_reason: reason }).eq('id', String(p.id)).eq('active', true).select('id,seller').maybeSingle();
     if (!off) throw new Error('NOT_FOUND');
-    await audit(null, me, 'admin_offer_stop', { offer: p.id });
+    await audit(null, me, 'admin_offer_stop', { offer: p.id, reason });
+    pushTo([off.seller], 'أوقفت الإدارة إعلانك', reason, 'offer_stopped', 'offer-' + off.id);
     return { ok: true };
   }
   if (action === 'admin.stats') {

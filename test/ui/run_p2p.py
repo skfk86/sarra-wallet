@@ -50,8 +50,8 @@ async def handler(route):
   if a=='admin.verify.list': return await ok({'pending':[{'address':ME,'nickname':'x','full_name':st['kyc']['full_name'],'phone':st['kyc']['phone'],'bankak_account':st['kyc']['bankak_account'],'image_url':None,'dups':[{'address':'T'+'Z'*33,'banned':True,'verified':False}]}] if st['profile']['verify_status']=='pending' else []})
   if a=='admin.verify.decide': st['profile']['verify_status']='approved' if p['approve'] else 'rejected'; return await ok({'ok':True})
   if a=='balance.check': st['bal_net']=p.get('network'); return await ok({**st['bal'],'network':p.get('network'),'bnb':'0.01','min_bnb':'0.0003'})
-  if a=='admin.offers': return await ok({'range':{'min':11640,'max':12360},'offers':[o for o in [{'id':'of1','side':'sell','nickname':'سامي','price_sdg':12000,'available_usdt':'50','min_usdt':'5','max_usdt':'50','network':'BEP20','hidden':None},{'id':'of2','side':'sell','nickname':'قديم','price_sdg':10000,'available_usdt':'20','min_usdt':'5','max_usdt':'20','network':'BEP20','hidden':'PRICE_OUT_OF_RANGE'}] if o['id'] not in st.setdefault('stopped',[])]})
-  if a=='admin.offer.stop': st.setdefault('stopped',[]).append(p['id']); return await ok({'ok':True})
+  if a=='admin.offers': return await ok({'range':{'min':11640,'max':12360},'offers':[o for o in [{'id':'of1','side':'sell','nickname':'سامي','price_sdg':12000,'available_usdt':'50','min_usdt':'5','max_usdt':'50','network':'BEP20','hidden':None},{'id':'of2','side':'sell','nickname':'قديم','price_sdg':10000,'available_usdt':'20','min_usdt':'5','max_usdt':'20','network':'BEP20','hidden':'PRICE_OUT_OF_RANGE','last_seen':None}] if o['id'] not in st.setdefault('stopped',[])]})
+  if a=='admin.offer.stop': st.setdefault('stopped',[]).append(p['id']); st['stop_reason']=p.get('reason'); return await ok({'ok':True})
   if a=='admin.queue': return await ok({'orders':[]})
   if a=='offer.create':
     st['last_offer']=dict(p)
@@ -279,7 +279,7 @@ async def main():
     assert st['mine'][-1]['side']=='buy' and 'إعلان شراء' in await pg.inner_text('#p2p-list'); step('نشر إعلان شراء وظهوره في "إعلاناتي"')
     assert st['last_offer']['max_usdt']==st['last_offer']['amount_usdt']=='50' and await pg.locator('#new-max').count()==0, st['last_offer']; step('لا حقل «أكبر صفقة»: الحد الأعلى = الكمية كلها')
     # إعلاناتي: المتوقفة لا تختلط بالنشطة (فلتر + شارة حالة + ترتيب)، وإعلان TRON القديم مميَّز بأنه لا يظهر في السوق
-    st['mine'].insert(0,{'id':'x1','network':'BEP20','side':'sell','price_sdg':12000,'available_usdt':0,'min_usdt':10,'max_usdt':10,'active':False,'created_at':'2026-11-01T00:00:00Z'})
+    st['mine'].insert(0,{'id':'x1','network':'BEP20','side':'sell','price_sdg':12000,'available_usdt':0,'min_usdt':10,'max_usdt':10,'active':False,'created_at':'2026-11-01T00:00:00Z','stop_reason':'لم تظهر منذ فترة طويلة'})
     st['mine'].insert(0,{'id':'x2','network':'TRC20','side':'buy','price_sdg':9000,'available_usdt':300,'min_usdt':20,'max_usdt':300,'active':False,'created_at':'2026-10-01T00:00:00Z'})
     st['mine'].insert(0,{'id':'x3','network':'TRC20','side':'sell','price_sdg':9500,'available_usdt':50,'min_usdt':10,'max_usdt':50,'active':True,'created_at':'2026-10-02T00:00:00Z'})
     await pg.evaluate("document.querySelector('[data-p2ptab=mine]') ? document.querySelector('[data-p2ptab=mine]').click() : null"); await pg.wait_for_timeout(900)
@@ -289,6 +289,7 @@ async def main():
     await pg.click('[data-minef=off]'); await pg.wait_for_timeout(900)
     cards=await pg.eval_on_selector_all('#p2p-list [data-mine]','e=>e.map(x=>x.dataset.mine)'); t=await pg.inner_text('#p2p-list')
     assert cards==['off','off'] and 'متوقف' in t and 'إيقاف الإعلان' not in t, cards; step('إعلاناتي: فلتر «المتوقفة» يعرضها وحدها، بلا زر إيقاف')
+    assert 'أوقفته الإدارة' in t and 'سبب الإيقاف: لم تظهر منذ فترة طويلة' in t, t; step('إعلاناتي: سبب إيقاف الإدارة ظاهر لصاحب الإعلان')
     await no_overflow('إعلاناتي مع الفلتر')
     await pg.click('[data-minef=act]'); await pg.wait_for_timeout(600)
     await pg.click('#p2p-admin-btn'); await pg.wait_for_timeout(1000)
@@ -299,9 +300,11 @@ async def main():
     t=await pg.inner_text('#orders-list'); assert 'السعر خارج نطاق' in t and 'ظاهر' in t; step('الإعلانات النشطة: سبب الإخفاء')
     await pg.screenshot(path=os.environ.get('SHOT_DIR','/tmp')+'/adm-offers.png')
 
+    assert 'غير متصل' in t; step('الإعلانات النشطة: آخر ظهور صاحب الإعلان')
     await pg.click('.adq:has-text("قديم") button'); await pg.wait_for_timeout(300)
-    await pg.click("#ask-yes")
-    await pg.wait_for_timeout(800); assert 'قديم' not in await pg.inner_text('#orders-list'); step('الإعلانات النشطة: إيقاف')
+    assert 'سعره خارج نطاق' in await pg.input_value('#ask-in'); step('إيقاف الإعلان: سبب مقترح حسب سبب الإخفاء')
+    await pg.fill('#ask-in','غير نشط منذ مدة'); await pg.click("#ask-yes")
+    await pg.wait_for_timeout(800); assert 'قديم' not in await pg.inner_text('#orders-list') and st['stop_reason']=='غير نشط منذ مدة'; step('الإعلانات النشطة: إيقاف مع إرسال السبب')
     await pg.click("#s-p2p-orders [data-back]"); await pg.wait_for_timeout(300); assert await vis("s-p2p-admin"); step("الرجوع إلى لوحة الأدمن بضغطة واحدة")
     # إيقاف الطوارئ من اللوحة: التشغيل بتأكيد، والإعادة بلا سؤال، والبطاقة حمراء أثناء الإيقاف
     assert await pg.get_attribute('#adm-pause-p2p','aria-checked')=='false' and await pg.get_attribute('#adm-pause-pay','aria-checked')=='false'
