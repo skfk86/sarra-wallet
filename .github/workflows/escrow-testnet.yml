@@ -1,0 +1,39 @@
+# نشر عقد ضمان P2P على شبكة BNB التجريبية (لا أموال حقيقية).
+# الأسرار المطلوبة:
+#   ESCROW_DEPLOYER_KEY   : مفتاح محفظة تجريبية فيها tBNB (من صنبور BNB testnet). لا تستخدم محفظة فيها أموال حقيقية.
+#   SUPABASE_ACCESS_TOKEN : موجود أصلاً
+name: Escrow contract (testnet)
+on:
+  workflow_dispatch:
+    inputs:
+      testers_tron:
+        description: 'عناوين TRON للمجرّبين في صُرّة، مفصولة بفواصل (هم فقط يستخدمون العقد)'
+        required: true
+      testers_evm:
+        description: 'عناوين BNB Chain (0x) لنفس المجرّبين، لتصلهم USDT تجريبية وtBNB للغاز'
+        required: true
+      fee_recipient:
+        description: 'عنوان استلام الرسوم (اختياري، الافتراضي = الناشر)'
+        required: false
+permissions: { contents: read }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Test contract
+        working-directory: contracts
+        run: npm install --no-audit --no-fund && npm test
+      - name: Deploy to BNB testnet
+        working-directory: contracts
+        env:
+          ESCROW_DEPLOYER_KEY: ${{ secrets.ESCROW_DEPLOYER_KEY }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          TESTERS_TRON: ${{ inputs.testers_tron }}
+          TESTERS_EVM: ${{ inputs.testers_evm }}
+          FEE_RECIPIENT: ${{ inputs.fee_recipient }}
+        run: |
+          if [ -z "$ESCROW_DEPLOYER_KEY" ]; then echo "::error::أضف ESCROW_DEPLOYER_KEY في أسرار المستودع أولاً"; exit 1; fi
+          node deploy.mjs

@@ -468,7 +468,18 @@
     kv(dl, 'رقم الطلب', String(o.id).slice(0, 8).toUpperCase());
     if (o.created_at) kv(dl, 'وقت الإنشاء', new Date(o.created_at).toLocaleString('ar', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }));
     if (o.pay_deadline && o.status === 'funded') kv(dl, 'آخر موعد للدفع', new Date(o.pay_deadline).toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' }));
-    if (o.deposit_address && o.status === 'awaiting_deposit') {
+    // ضمان بعقد ذكي: المال في العقد لا لدى أي جهة، ولا رسوم بوابة ولا رسوم إرجاع
+    var ec = !!(o.escrow && o.escrow.kind === 'contract');
+    if (ec) kv(dl, 'الضمان', 'عقد ذكي على BNB Chain' + (o.escrow.chain_id === 97 ? ' (الشبكة التجريبية)' : '') + ' · لا يُحرَّك إلا للمشتري أو لك');
+    if (ec && o.status === 'awaiting_deposit') {
+      kv(dl, 'المبلغ الكامل للإيداع', fmt(o.amount_usdt, 6) + ' USDT', true);
+      if (role === 'seller') {
+        kv(dl, 'إن أُلغيت الصفقة', 'تعود ' + fmt(o.amount_usdt, 6) + ' USDT كاملة');
+        var wc = el('div', 'margin-top:4px;line-height:1.8;font-size:13px'); wc.className = 'note';
+        wc.textContent = 'الإيداع معاملتان من محفظتك: موافقة ثم إيداع في العقد. رسوم الشبكة بعملة BNB (نحو 0.05$)، ولا تُخصم من USDT.';
+        dl.appendChild(wc);
+      }
+    } else if (o.deposit_address && o.status === 'awaiting_deposit') {
       var gw = Math.max(0, Math.round((Number(o.deposit_amount) - Number(o.amount_usdt)) * 1e6) / 1e6);
       kv(dl, 'كمية البيع', fmt(o.amount_usdt, 6) + ' USDT');
       kv(dl, 'رسوم بوابة الضمان', fmt(gw, 6) + ' USDT');
@@ -508,7 +519,7 @@
         try { localStorage.removeItem(depKey); } catch (e) {} refreshOrder('order.get');
       });
     } else if (role === 'seller' && s === 'awaiting_deposit' && o.deposit_address) {
-      actionBtn('إيداع ' + fmt(o.deposit_amount, 6) + ' USDT في الضمان', 'primary', function () {
+      actionBtn('إيداع ' + fmt(ec ? o.amount_usdt : o.deposit_amount, 6) + ' USDT في الضمان', 'primary', function () {
         var b = this;
         authorize('إيداع في الضمان', async function () {
           busyBtn(b, true, 'جارٍ الإيداع…');
@@ -517,10 +528,11 @@
           if (o.deposit_expires_at && Date.now() > Date.parse(o.deposit_expires_at) - 120000) { busyBtn(b, false); return toast('مهلة الإيداع على وشك الانتهاء. ألغِ هذا الطلب وافتح طلباً جديداً حتى لا يصل الإيداع متأخراً', true); }
           // نسجّل المحاولة قبل الإرسال: خطأ شبكة بعد خروج المعاملة لا يجوز أن يسمح بإيداع ثانٍ بضغطة واحدة
           try { localStorage.setItem(depKey, String(Date.now())); } catch (e) {}
-          try { var dr = o.network === 'BEP20' ? await core.evmSend('bsc', 'USDT', o.deposit_address, String(o.deposit_amount)) : await core.sendUSDT(o.deposit_address, String(o.deposit_amount)); lhAdd({ kind: 'send', net: o.network === 'BEP20' ? 'bsc' : 'tron', coin: 'USDT', amount: String(o.deposit_amount), to: o.deposit_address, via: 'إيداع في ضمان P2P', txid: dr && dr.txid, url: dr && dr.url, status: (dr && dr.status) || 'SUCCESS' }); try { localStorage.setItem(depKey, String(Date.now())); } catch (e) {} state.balances = null; state.historyCache = null; toast('تم الإيداع، بانتظار تأكيد الضمان'); }
+          try { var dr = ec ? await core.escrowDeposit(o.escrow) : o.network === 'BEP20' ? await core.evmSend('bsc', 'USDT', o.deposit_address, String(o.deposit_amount)) : await core.sendUSDT(o.deposit_address, String(o.deposit_amount)); lhAdd({ kind: 'send', net: o.network === 'BEP20' ? 'bsc' : 'tron', coin: 'USDT', amount: String(o.deposit_amount), to: o.deposit_address, via: 'إيداع في ضمان P2P', txid: dr && dr.txid, url: dr && dr.url, status: (dr && dr.status) || 'SUCCESS' }); try { localStorage.setItem(depKey, String(Date.now())); } catch (e) {} state.balances = null; state.historyCache = null; toast('تم الإيداع، بانتظار تأكيد الضمان'); }
           catch (e) {
             // خطأ قبل الإرسال مؤكد (رصيد، رسوم، قفل…): لم يخرج شيء، فنسمح بالمحاولة مباشرة
-            if (e && /^(INSUFFICIENT|LOW_|LOCKED|INVALID|BAD_|SELF_SEND)/.test(e.message || '')) { try { localStorage.removeItem(depKey); } catch (e2) {} }
+            // العقد يرفض فتح نفس الصفقة مرتين، فلا خطر إيداع مزدوج: إعادة المحاولة متاحة دائماً
+            if (ec || (e && /^(INSUFFICIENT|LOW_|LOCKED|INVALID|BAD_|SELF_SEND)/.test(e.message || ''))) { try { localStorage.removeItem(depKey); } catch (e2) {} }
             toast(WalletCore.errorText(e), true);
           }
           busyBtn(b, false); refreshOrder('order.refresh');
@@ -532,7 +544,16 @@
     if (role === 'buyer' && ['funded', 'paid'].indexOf(s) >= 0 && rc < 3) actionBtn(rc ? 'رفع إيصال آخر (' + rc + '/3)' : 'رفع إيصال تحويل بنكك', s === 'funded' ? 'ghost' : 'primary', pickReceipt, 'clip');
     if ((role === 'seller' || role === 'admin') && rc && s !== 'disputed') actionBtn('عرض إيصال الدفع (' + rc + ')', 'ghost', showReceipts, 'receipt');
     if (role === 'buyer' && s === 'funded') actionBtn('حوّلت المبلغ عبر بنكك', 'primary', function () { doAction('mark_paid', 'هل حوّلت ' + fmt(o.total_sdg) + ' ج.س فعلاً إلى حساب البائع؟ الادعاء الكاذب يؤدي لحظر حسابك.'); });
-    if (role === 'seller' && (s === 'funded' || s === 'paid')) actionBtn('استلمت المبلغ · حرّر USDT', 'primary', function () { doAction('release', 'تأكد أن ' + fmt(o.total_sdg) + ' ج.س وصلت فعلاً إلى حسابك في بنكك. لا يمكن التراجع بعد التحرير.', true); });
+    if (role === 'seller' && (s === 'funded' || s === 'paid')) actionBtn('استلمت المبلغ · حرّر USDT', 'primary', async function () {
+      var msg = 'تأكد أن ' + fmt(o.total_sdg) + ' ج.س وصلت فعلاً إلى حسابك في بنكك. لا يمكن التراجع بعد التحرير.';
+      if (!ec) return doAction('release', msg, true);
+      // العقد لا يحرّر إلا بتوقيعك أنت على هذه الصفقة؛ التوقيع بلا رسوم والخادم يدفع الغاز
+      if (!(await askConfirm(msg))) return;
+      authorize('تأكيد العملية', async function () {
+        try { var sig = await core.escrowSignRelease(o.escrow); refreshOrder('order.action', { action: 'release', sig: sig }); }
+        catch (e) { toast(WalletCore.errorText(e), true); }
+      });
+    });
     if ((role === 'buyer' || role === 'seller') && s === 'paid') actionBtn('فتح نزاع', 'danger', async function () {
       var reason = await askConfirm('اكتب سبب النزاع باختصار. سيراجع المشرف المحادثة وإيصال بنكك.', true);
       if (!reason) return; state.p2p.reason = reason; doAction('dispute');

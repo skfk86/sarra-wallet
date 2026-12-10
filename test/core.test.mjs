@@ -347,4 +347,26 @@ await t('رسوم EVM: خادم يعيد null لا يُفشل العملية (Ca
   await assert.rejects(() => W.evmFees({ getFeeData: async () => { throw new Error('down'); }, send: async () => { throw new Error('down'); } }, chain));
 });
 
+await t('عقد الضمان: التوقيع لهذه الصفقة فقط، والشبكة الحقيقية لا تقبل إلا عقداً مثبّتاً', async () => {
+  const ethers = globalThis.ethers; if (!ethers) return;
+  const core = W.createCore({ network: 'nile' });
+  const m = 'test test test test test test test test test test test junk';
+  await core.saveWallet(m, '246810'); await core.unlock('246810');
+  const me = W.evmFromMnemonic(m).address, buyer = ethers.Wallet.createRandom().address, C = '0x' + '11'.repeat(20);
+  const orderKey = ethers.id('sarra-order:abc');
+  const dealId = ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(['bytes32', 'address'], [orderKey, me]));
+  const esc = { kind: 'contract', chain_id: 97, contract: C, token: '0x' + '22'.repeat(20), order_key: orderKey, deal_id: dealId, buyer, amount: '99', fee: '1', total: '100' };
+  const sig = await core.escrowSignRelease(esc);
+  const dom = { name: 'SarraEscrow', version: '1', chainId: 97, verifyingContract: ethers.getAddress(C) };
+  assert.equal(ethers.verifyTypedData(dom, { Release: [{ name: 'dealId', type: 'bytes32' }] }, { dealId }, sig), me);
+  // خادم يرسل معرّف صفقة شخص آخر: التطبيق يرفض التوقيع
+  await assert.rejects(core.escrowSignRelease({ ...esc, deal_id: ethers.id('other') }), /BAD_ESCROW/);
+  await assert.rejects(core.escrowDeposit({ ...esc, deal_id: ethers.id('other') }), /BAD_ESCROW/);
+  // الشبكة الحقيقية: لا عقد مثبّت بعد، فلا إيداع ولا توقيع مهما أرسل الخادم
+  await assert.rejects(core.escrowSignRelease({ ...esc, chain_id: 56 }), /BAD_ESCROW/);
+  await assert.rejects(core.escrowSignRelease({ ...esc, chain_id: 1 }), /BAD_ESCROW/);
+  // مجموع لا يساوي المبلغ + الرسوم: رفض قبل أي معاملة
+  await assert.rejects(core.escrowDeposit({ ...esc, total: '101' }), /BAD_ESCROW/);
+});
+
 console.log(`\n${pass} اختبارات نجحت`);

@@ -6,6 +6,8 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { TronWeb } from 'npm:tronweb@6.0.4';
 import { verifyMessage } from 'npm:ethers@6.13.4';
 import * as L from '../_shared/logic.ts';
+import * as ESC from '../_shared/escrow.ts';
+import * as EL from '../_shared/escrow-logic.ts';
 import { sa, fcm } from '../_shared/fcm.ts';
 import { p2pStatusPushes } from '../push-watch/logic.ts';
 
@@ -130,7 +132,8 @@ async function stopIfSoldOut(offerId: string | null | undefined) {
 const OPEN_ORDER = ['awaiting_deposit', 'paying', 'funded', 'paid', 'disputed', 'releasing', 'refunding', 'release_failed', 'refund_failed'];
 
 // ===== تنفيذ التحرير/الإرجاع بعد قفل الحالة =====
-async function settle(order: Record<string, any>, kind: 'release' | 'refund', actor: string) {
+async function settle(order: Record<string, any>, kind: 'release' | 'refund', actor: string, sig?: string) {
+  if (order.escrow_kind === 'contract') return await settleContract(order, kind, actor, sig);
   const net = order.network || 'TRC20';
   const amount = kind === 'release' ? L.buyerReceives(order.amount_usdt, order.fee_usdt) : L.refundAmount(order.amount_usdt, netFeeOf(net));
   const busy = kind === 'release' ? 'releasing' : 'refunding';
@@ -176,6 +179,38 @@ async function settle(order: Record<string, any>, kind: 'release' | 'refund', ac
   return done;
 }
 
+// عقد الضمان: المال يتحرك على السلسلة فقط إلى المشتري أو البائع. النتيجة المجهولة (انقطاع) تُعاد بأمان:
+// settleOnChain يقرأ حالة الصفقة أولاً ولا يكرر ما تم
+async function settleContract(order: Record<string, any>, kind: 'release' | 'refund', actor: string, sig?: string) {
+  const busy = kind === 'release' ? 'releasing' : 'refunding';
+  const done = kind === 'release' ? 'released' : 'refunded';
+  const failed = kind === 'release' ? 'release_failed' : 'refund_failed';
+  let hash: string | null;
+  try { hash = await ESC.settleOnChain(order, kind, sig); }
+  catch (e) {
+    const m = String((e as Error).message);
+    await db.from('orders').update({ status: failed, payout_error: ((m.startsWith('CHAIN:') ? '' : 'UNKNOWN_RESULT: ') + m).slice(0, 300) }).eq('id', order.id).eq('status', busy);
+    await audit(order.id, actor, kind + '_failed', { error: m, escrow: 'contract' });
+    return failed;
+  }
+  await db.from('orders').update({ status: done, escrow_tx: hash, payout_error: null }).eq('id', order.id).eq('status', busy);
+  await audit(order.id, actor, kind + '_chain', { tx: hash }).catch(() => {});
+  try {
+    if (kind === 'release') {
+      for (const a of [order.buyer, order.seller]) {
+        const { data: p } = await db.from('profiles').select('trades_completed').eq('address', a).single();
+        if (p) await db.from('profiles').update({ trades_completed: p.trades_completed + 1 }).eq('address', a);
+      }
+      await stopIfSoldOut(order.offer_id);
+    } else await db.rpc('p2p_unreserve_order', { p_order: order.id });
+  } catch (e) { console.error('settleContract bookkeeping', order.id, String(e)); }
+  return done;
+}
+async function contractFunded(o: Record<string, any>) {
+  try { return EL.dealMatches(await ESC.readDeal(EL.dealIdOf(o.id, o.seller_payout)), EL.dealTerms(o as any)); }
+  catch (e) { console.log('escrow read failed', o.id, String((e as Error)?.message || e).slice(0, 120)); return false; }
+}
+
 async function bumpCancel(addr: string) {
   const { data: c } = await db.from('profiles').select('cancels').eq('address', addr).single();
   if (c) await db.from('profiles').update({ cancels: c.cancels + 1 }).eq('address', addr);
@@ -184,6 +219,8 @@ async function bumpCancel(addr: string) {
 // إلغاء الطلبات التي لم يودع فيها البائع خلال المهلة
 async function expireStale(o: Record<string, any>) {
   if (o.status === 'awaiting_deposit' && o.deposit_expires_at && Date.now() > Date.parse(o.deposit_expires_at) + 60000) {
+    // إيداع متأخر في العقد: الصفقة مموّلة فعلاً، لا نلغيها (المال لا يعود إلا بقرار على السلسلة)
+    if (o.escrow_kind === 'contract' && await contractFunded(o)) return (await markFunded(o, 'chain')) || o;
     const { data } = await db.from('orders').update({ status: 'cancelled' }).eq('id', o.id).eq('status', 'awaiting_deposit').select().maybeSingle();
     if (data) { await db.rpc('p2p_unreserve_order', { p_order: o.id }); await bumpCancel(o.seller); await audit(o.id, null, 'deposit_expired'); o.status = 'cancelled'; }
   }
@@ -194,6 +231,7 @@ function publicOrder(o: Record<string, any>, offer: Record<string, any> | null, 
   const out: Record<string, any> = { ...o };
   if (!ADMINS.includes(viewer)) delete out.payout_error;
   out.buyer_receives = L.buyerReceives(o.amount_usdt, o.fee_usdt);
+  if (o.escrow_kind === 'contract') try { out.escrow = ESC.publicInfo(o); } catch { /* عنوان غير صالح: لا نعرض بيانات العقد */ }
   if (L.canSeeBankDetails(o as L.Order, viewer, ADMINS)) {
     out.bankak_name = o.pay_name || offer?.bankak_name; out.bankak_account = o.pay_account || offer?.bankak_account;
   }
@@ -515,7 +553,9 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     }
     const { data: ok } = await db.rpc('p2p_reserve', { p_offer: offer.id, p_amount: amount });
     if (!ok) throw new Error('AMOUNT_UNAVAILABLE');
-    const fee = L.tradeFee(amount, FEE_BPS, netFeeOf(network));
+    // عقد الضمان: لا رسوم شبكة على الطرفين (الغاز علينا)، فقط رسوم المنصة
+    const viaContract = EL.useContract(ESC.CFG, network, [seller, buyer]);
+    const fee = L.tradeFee(amount, FEE_BPS, viaContract ? '0' : netFeeOf(network));
     const total = Math.round(Number(amount) * Number(offer.price_sdg) * 100) / 100;
     const { data: order, error } = await db.from('orders').insert({
       offer_id: offer.id, seller, buyer, amount_usdt: amount, side, network,
@@ -523,6 +563,13 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       price_sdg: offer.price_sdg, total_sdg: total, fee_usdt: fee, pay_name: payName, pay_account: payAccount
     }).select().single();
     if (error) { await db.rpc('p2p_unreserve', { p_offer: offer.id, p_amount: amount }); throw new Error('DB_ERROR'); }
+    if (viaContract) {
+      const expires = new Date(Date.now() + DEPOSIT_LIFETIME * 60000).toISOString();
+      const { data: upd } = await db.from('orders').update({ escrow_kind: 'contract', deposit_address: ESC.CFG.contract, deposit_amount: amount, deposit_expires_at: expires })
+        .eq('id', order.id).select().single();
+      await audit(order.id, me, 'order_create', { amount, escrow: 'contract' });
+      return { order: publicOrder(upd, offer, me) };
+    }
     try {
       const d = await createDeposit(order.id, amount, network);
       const expires = new Date(d.expired_at ? Number(d.expired_at) * 1000 : Date.now() + DEPOSIT_LIFETIME * 60000).toISOString();
@@ -555,6 +602,9 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     if (!role) throw new Error('NOT_FOUND');
     let o = await expireStale(o0);
 
+    if (action === 'order.refresh' && o.status === 'awaiting_deposit' && o.escrow_kind === 'contract') {
+      if (await contractFunded(o)) o = (await markFunded(o, 'chain')) || o;
+    }
     if (action === 'order.refresh' && o.status === 'awaiting_deposit' && o.deposit_track_id) {
       // احتياط إن تأخر إشعار OxaPay: نسأل عن حالة الإيداع مباشرة
       const info = await paymentInfo(o.deposit_track_id).catch(() => null);
@@ -565,6 +615,8 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       if (role === 'admin' && L.payoutRetryBlocked(o as any, String(p.action), p.confirmed_unpaid)) throw new Error('PAYOUT_UNKNOWN_CONFIRM');
       if (role === 'admin') { const mb = L.markSettledBlocked(o as any, String(p.action), p.confirmed_paid, Date.now()); if (mb) throw new Error(mb); }
       const tr = L.transitionFor(o as L.Order, role, String(p.action), Date.now());
+      // عقد الضمان: تحرير البائع لا يتم إلا بتوقيعه هو على هذه الصفقة (الخادم لا يستطيع التحرير عنه)
+      if (o.escrow_kind === 'contract' && role === 'seller' && tr.release && !ESC.releaseSigValid(o, String(p.sig || ''))) throw new Error('ESCROW_SIG_INVALID');
       if (p.action === 'cancel') await limit(me, 'order_cancel');
       const patch: Record<string, any> = { status: tr.to };
       if (tr.to === 'paid') patch.paid_at = new Date().toISOString();
@@ -592,7 +644,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
         if (tr.to === 'released') { for (const a of [o.buyer, o.seller]) { const { data: pr } = await db.from('profiles').select('trades_completed').eq('address', a).single(); if (pr) await db.from('profiles').update({ trades_completed: pr.trades_completed + 1 }).eq('address', a); } await stopIfSoldOut(o.offer_id); }
         else await db.rpc('p2p_unreserve_order', { p_order: o.id });
       }
-      if (tr.release) locked.status = await settle(locked, 'release', me);
+      if (tr.release) locked.status = await settle(locked, 'release', me, role === 'seller' ? String(p.sig || '') : undefined);
       if (tr.refund) locked.status = await settle(locked, 'refund', me);
       o = locked;
     }
@@ -790,12 +842,12 @@ async function gatewayStats() {
 }
 
 // يُستدعى من هنا ومن oxapay-webhook عبر order.refresh
-async function markFunded(o: Record<string, any>) {
+async function markFunded(o: Record<string, any>, by = 'oxapay') {
   const { data: off } = await db.from('offers').select('pay_window_min').eq('id', o.offer_id).single();
   const deadline = new Date(Date.now() + (off?.pay_window_min || 15) * 60000).toISOString();
   const { data } = await db.from('orders').update({ status: 'funded', funded_at: new Date().toISOString(), pay_deadline: deadline })
     .eq('id', o.id).eq('status', 'awaiting_deposit').select().maybeSingle();
-  if (data) await audit(o.id, 'oxapay', 'funded_by_poll');
+  if (data) await audit(o.id, by, 'funded_by_poll');
   return data;
 }
 
