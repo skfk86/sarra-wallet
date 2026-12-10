@@ -341,6 +341,92 @@
     try { renderOrderList($('orders-list'), (await p2p('admin.queue')).orders, true); } catch (e) { emptyMsg($('orders-list'), p2pErr(e)); }
   };
 
+  // ===== أدوات المشرف: بحث المستخدمين والسجل =====
+  function shortA(a) { return a ? a.slice(0, 6) + '…' + a.slice(-4) : ''; }
+  var VST = { none: 'غير موثّق', pending: 'قيد المراجعة', approved: 'موثّق', rejected: 'مرفوض' };
+  function kv(box, k, v, copy) {
+    var r = el('div', 'display:flex;gap:8px;align-items:center;font-size:13px');
+    r.appendChild(el('span', 'color:var(--mu);flex:none', k)); r.appendChild(el('b', 'flex:1;min-width:0;overflow-wrap:anywhere', v == null || v === '' ? '—' : String(v)));
+    if (copy && v) { var b = el('button', 'width:auto;flex:none;padding:4px 10px;font-size:12px', 'نسخ'); b.className = 'chip'; b.setAttribute('data-copy', ''); b.onclick = function (e) { e.stopPropagation(); copyText(String(v)); }; r.appendChild(b); }
+    box.appendChild(r);
+  }
+  $('adm-user-go').onclick = async function () {
+    var q = $('adm-user-q').value.trim(), box = $('adm-user-res');
+    if (q.length < 2) return toast('اكتب حرفين على الأقل', true);
+    emptyMsg(box, 'جارٍ البحث…');
+    try {
+      var list = (await p2p('admin.user.find', { q: q })).users; box.textContent = '';
+      if (!list.length) return emptyMsg(box, 'لا توجد نتائج');
+      list.forEach(function (u) {
+        var c = el('button', 'text-align:right;display:flex;flex-direction:column;gap:2px;padding:10px'); c.className = 'card adm-user';
+        c.appendChild(el('b', null, (u.nickname || 'بلا اسم') + (u.banned ? ' · محظور' : '')));
+        c.appendChild(el('small', 'color:var(--mu)', (VST[u.verify_status] || u.verify_status) + ' · ' + (u.trades_completed || 0) + ' صفقة · ' + shortA(u.address)));
+        c.onclick = function () { openUser(u.address); };
+        box.appendChild(c);
+      });
+    } catch (e) { emptyMsg(box, p2pErr(e)); }
+  };
+  async function openUser(addr) {
+    $('orders-title').textContent = 'ملف المستخدم'; if (!$('s-p2p-orders').classList.contains('active')) show('p2p-orders');
+    var box = $('orders-list'); emptyMsg(box, 'جارٍ التحميل…');
+    try {
+      var r = await p2p('admin.user.get', { address: addr }), u = r.user; box.textContent = '';
+      var c = el('div', 'display:flex;flex-direction:column;gap:8px'); c.className = 'card adm-profile';
+      kv(c, 'اسم السوق', u.nickname); kv(c, 'الاسم الكامل', u.full_name, true); kv(c, 'الهاتف', u.phone, true);
+      kv(c, 'حساب بنكك', u.bankak_account, true); kv(c, 'المحفظة', u.address, true); kv(c, 'عنوان BEP20', u.evm_address, true);
+      kv(c, 'التوثيق', (VST[u.verify_status] || u.verify_status) + (u.verify_note ? ' — ' + u.verify_note : ''));
+      kv(c, 'الصفقات المكتملة', u.trades_completed || 0); kv(c, 'نزاعات خسرها', u.disputes_lost || 0); kv(c, 'إلغاءات', u.cancels || 0);
+      kv(c, 'نزاعات مفتوحة', r.open_disputes || 0); kv(c, 'آخر ظهور', u.last_seen_at ? seenLabel(u.last_seen_at) : '—');
+      kv(c, 'الحالة', u.banned ? 'محظور' : 'نشط');
+      var acts = el('div', 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px');
+      if (u.verify_status === 'approved') {
+        var rv = el('button', 'background:var(--danger-bg);color:var(--danger-tx)', 'إلغاء التوثيق'); rv.className = 'btn'; rv.id = 'adm-revoke';
+        rv.onclick = async function () {
+          var why = await askConfirm('سبب إلغاء التوثيق (يصل للمستخدم، وتتوقف إعلاناته):', true, 'إلغاء التوثيق', 'رجوع');
+          if (typeof why !== 'string') return;
+          try { await p2p('admin.verify.revoke', { address: u.address, reason: why }); toast('أُلغي التوثيق'); openUser(u.address); } catch (e) { toast(p2pErr(e), true); }
+        };
+        acts.appendChild(rv);
+      }
+      var bn = el('button', null, u.banned ? 'رفع الحظر' : 'حظر'); bn.className = 'btn btn-ghost';
+      bn.onclick = function () { $('adm-ban-addr').value = u.address; admBan(!u.banned).then(function () { openUser(u.address); }); };
+      acts.appendChild(bn); c.appendChild(acts); box.appendChild(c);
+      box.appendChild(el('h2', 'font-size:15px;margin:14px 0 6px', 'إعلاناته (' + r.offers.length + ')'));
+      if (!r.offers.length) box.appendChild(el('p', 'color:var(--mu);font-size:13px', 'لا توجد إعلانات'));
+      r.offers.forEach(function (o) { box.appendChild(el('div', 'font-size:13px;padding:6px 0;border-bottom:1px solid var(--line)', (o.side === 'sell' ? 'بيع' : 'شراء') + ' · ' + o.price_sdg + ' ج · ' + (o.active ? 'نشط' : 'متوقف' + (o.stop_reason ? ' — ' + o.stop_reason : '')))); });
+      box.appendChild(el('h2', 'font-size:15px;margin:14px 0 6px', 'آخر صفقاته'));
+      var ol = el('div'); box.appendChild(ol); if (r.orders.length) renderOrderList(ol, r.orders, true); else emptyMsg(ol, 'لا توجد صفقات');
+    } catch (e) { emptyMsg(box, p2pErr(e)); }
+  }
+  var LOG_F = [['', 'الكل'], ['released', 'مكتملة'], ['disputed', 'نزاع'], ['cancelled', 'ملغاة'], ['paid', 'مدفوعة']];
+  async function loadLog(status, before, append) {
+    var box = $('orders-list'), list = $('adm-log-list'), more = $('adm-log-more');
+    if (!append) list.textContent = 'جارٍ التحميل…';
+    try {
+      var p = { status: status || undefined, before: before || undefined }, os = (await p2p('admin.orders', p)).orders;
+      if (!append) list.textContent = '';
+      if (!os.length && !append) emptyMsg(list, 'لا توجد صفقات');
+      var tmp = el('div'); if (os.length) renderOrderList(tmp, os, true); while (tmp.firstChild) list.appendChild(tmp.firstChild);
+      more.hidden = os.length < 50;
+      more.onclick = function () { loadLog(status, os[os.length - 1].created_at, true); };
+    } catch (e) { emptyMsg(list, p2pErr(e)); }
+    void box;
+  }
+  $('adm-orders').onclick = function () {
+    $('orders-title').textContent = 'سجل الصفقات'; show('p2p-orders');
+    var box = $('orders-list'); box.textContent = '';
+    var ch = el('div', 'flex-wrap:wrap;margin-bottom:10px'); ch.className = 'chips'; ch.id = 'adm-log-f';
+    LOG_F.forEach(function (f, i) {
+      var b = el('button', null, f[1]); b.type = 'button'; b.className = 'chip' + (i ? '' : ' on'); b.setAttribute('data-st', f[0]);
+      b.onclick = function () { ch.querySelectorAll('.chip').forEach(function (x) { x.classList.remove('on'); }); b.classList.add('on'); loadLog(f[0]); };
+      ch.appendChild(b);
+    });
+    box.appendChild(ch);
+    var l = el('div'); l.id = 'adm-log-list'; box.appendChild(l);
+    var m = el('button', 'margin-top:10px', 'المزيد'); m.className = 'btn btn-ghost'; m.id = 'adm-log-more'; m.hidden = true; box.appendChild(m);
+    loadLog('');
+  };
+
   // ===== شاشة الطلب =====
   function openOrder(id, fresh) {
     state.p2p.orderId = id; state.p2p.order = null; state.p2p.orderSig = null;
