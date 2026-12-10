@@ -1,6 +1,6 @@
 # نشر عقد ضمان P2P على شبكة BNB التجريبية (لا أموال حقيقية).
 # الأسرار المطلوبة:
-#   ESCROW_DEPLOYER_KEY   : مفتاح محفظة تجريبية فيها tBNB (من صنبور BNB testnet). لا تستخدم محفظة فيها أموال حقيقية.
+#   ESCROW_DEPLOYER_KEY   : اختياري. بدونه تُنشأ محفظة ناشرة مؤقتة: انسخ عنوانها من السجل واشحنه من الصنبور خلال 20 دقيقة.
 #   SUPABASE_ACCESS_TOKEN : موجود أصلاً
 name: Escrow contract (testnet)
 on:
@@ -20,12 +20,13 @@ on:
         required: false
         default: '100'
       fee_recipient:
-        description: 'عنوان استلام الرسوم (اختياري، الافتراضي = الناشر)'
+        description: 'عنوان استلام الرسوم (اختياري، الافتراضي = محفظة الأدمن)'
         required: false
 permissions: { contents: read }
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -44,5 +45,4 @@ jobs:
           ARBITER: ${{ inputs.arbiter }}
           MAX_DEAL: ${{ inputs.max_deal }}
         run: |
-          if [ -z "$ESCROW_DEPLOYER_KEY" ]; then echo "::error::أضف ESCROW_DEPLOYER_KEY في أسرار المستودع أولاً"; exit 1; fi
           node deploy.mjs
