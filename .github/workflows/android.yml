@@ -89,3 +89,4 @@ jobs:
         with:
           name: sarra-wallet-${{ inputs.network || vars.SARRA_NETWORK || 'mainnet' }}-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7   # مساحة الـ Artifacts محدودة؛ الإصدار المنشور محفوظ في Releases
