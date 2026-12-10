@@ -222,6 +222,8 @@ async def main():
     await pg.click('#s-p2p-verify [data-back]'); await pg.click('#p2p-admin-btn'); await pg.wait_for_timeout(600)
     await pg.click('#adm-verify'); await pg.wait_for_timeout(800)
     t=await pg.inner_text('#adm-verify-list'); assert 'محمد أحمد علي' in t and 'منها محفظة محظورة' in t, t; step('طلب توثيق ببيانات مكررة في محفظة محظورة: تحذير واضح للمشرف')
+    assert all(k in t for k in ['الاسم الكامل','رقم الهاتف','حساب بنكك','المحفظة']) and await pg.locator('#adm-verify-list [data-copy]').count()==3, t; step('طلب التوثيق: كل بيان في سطر باسمه، مع زر نسخ للهاتف وبنكك والمحفظة')
+    await pg.locator('#adm-verify-list').screenshot(path='/tmp/claude-0/-home-user-sarra-wallet/84c4ba16-f172-50f9-b1e1-02186b48a093/scratchpad/verify-card.png')
     await pg.click('#adm-verify-list button:text-is("قبول")'); await pg.wait_for_timeout(300); assert 'مكررة' in await pg.inner_text('#ask-text'); await pg.click('#ask-yes'); await pg.wait_for_timeout(800)
     assert st['profile']['verify_status']=='approved'; step('الأدمن يقبل طلب التوثيق')
     await pg.click('#s-p2p-admin [data-back]'); await pg.click('#p2p-new-btn'); await pg.wait_for_timeout(1000)
