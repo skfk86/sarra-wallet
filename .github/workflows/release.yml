@@ -101,6 +101,7 @@ jobs:
           rm -f release.jks aligned.apk
 
       - uses: actions/upload-artifact@v4
+        continue-on-error: true   # امتلاء مساحة Artifacts لا يوقف البناء ولا نشر الإصدار
         with:
           name: sarra-release-${{ env.VERSION }}
           path: out/
