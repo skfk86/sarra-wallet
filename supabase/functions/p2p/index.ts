@@ -293,8 +293,11 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     // الإعلانات خارج نطاق سعر الصرف الحالي لا تظهر (مثلاً بعد أن يغيّر المشرف السعر)
     const shown = (data || []).filter((o) => Number(o.available_usdt) >= Number(o.min_usdt) &&
       (!range || (Number(o.price_sdg) >= range.min && Number(o.price_sdg) <= range.max)));
-    const profs = await profilesMap(shown.map((o) => o.seller));
-    return { offers: shown.map((o) => ({ ...o, seller_profile: profs[o.seller] || null })), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range };
+    // الإعلانات القديمة المكررة: أفضل إعلان واحد لكل بائع (القائمة مرتبة بالأفضل سعراً)
+    const seen = new Set();
+    const uniq = shown.filter((o) => (seen.has(o.seller) ? false : (seen.add(o.seller), true)));
+    const profs = await profilesMap(uniq.map((o) => o.seller));
+    return { offers: uniq.map((o) => ({ ...o, seller_profile: profs[o.seller] || null })), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range };
   }
   if (!me) throw new Error('UNAUTHORIZED');
   const { data: prof } = await db.from('profiles').select('*').eq('address', me).maybeSingle();
@@ -457,6 +460,9 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       if (f.usdt - committed < L.withEscrowFee(v.available_usdt)) throw new Error('INSUFFICIENT_SELLER_USDT');
       f.check('0');
     }
+    // إعلان واحد نشط لكل نوع (بيع/شراء): التكرار يملأ السوق بنفس الشخص
+    const { count: same } = await db.from('offers').select('id', { count: 'exact', head: true }).eq('seller', me).eq('side', v.side).eq('network', network).eq('active', true);
+    if ((same || 0) > 0) throw new Error('DUP_OFFER');
     const { count } = await db.from('offers').select('id', { count: 'exact', head: true }).eq('seller', me).eq('active', true);
     if ((count || 0) >= L.MAX_ACTIVE_OFFERS) throw new Error('MAX_OFFERS');
     await limit(me, 'offer_create');
