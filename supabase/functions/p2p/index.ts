@@ -270,6 +270,7 @@ async function sha256Hex(s: string) {
 const b64bytes = (b: string) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
 
 // ===== الإعدادات وحدود الاستخدام =====
+function isRestricted(pr: any) { return !!(pr?.restricted_until && Date.parse(pr.restricted_until) > Date.now()); }
 async function getRate(): Promise<L.RateSetting> {
   const { data } = await db.from('settings').select('value').eq('key', 'rate').maybeSingle();
   return (data?.value as L.RateSetting) || { sdg_per_usdt: null, band_pct: 3 };
@@ -311,6 +312,12 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const uniq = shown.filter((o) => (seen.has(o.seller) ? false : (seen.add(o.seller), true)));
     const profs = await profilesMap(uniq.map((o) => o.seller));
     return { offers: uniq.map((o) => ({ ...o, seller_profile: profs[o.seller] || null })), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range };
+  }
+  // رسالة المشرف العامة: قراءة عامة بلا توقيع (تظهر شريطاً في الرئيسية)
+  if (action === 'broadcast.get') {
+    const { data: bc } = await db.from('settings').select('value').eq('key', 'broadcast').maybeSingle();
+    const bv = bc?.value as { id?: string; text?: string; until?: string } | undefined;
+    return { broadcast: bv?.text && (!bv.until || Date.parse(bv.until) > Date.now()) ? bv : null };
   }
   if (!me) throw new Error('UNAUTHORIZED');
   const { data: prof } = await db.from('profiles').select('*').eq('address', me).maybeSingle();
@@ -459,6 +466,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
 
   if (action === 'offer.create') {
     if (await paused('p2p')) throw new Error('MARKET_PAUSED');
+    if (isRestricted(profile)) throw new Error('RESTRICTED');
     // لا إعلان بيع بدون توثيق، وحساب بنكك هو الحساب الموثّق نفسه
     if (profile.verify_status !== 'approved') throw new Error('VERIFY_REQUIRED');
     const v = L.validateOffer({ ...p, bankak_name: profile.full_name, bankak_account: profile.bankak_account }, MIN_TRADE);
@@ -501,6 +509,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
 
   if (action === 'order.create') {
     if (await paused('p2p')) throw new Error('MARKET_PAUSED');
+    if (isRestricted(profile)) throw new Error('RESTRICTED');
     const amount = L.fromMicro(L.toMicro(String(p.amount)));
     const { data: offer } = await db.from('offers').select('*').eq('id', p.offer_id).single();
     if (!offer || !offer.active || !L.isTradableOffer(offer)) throw new Error('OFFER_UNAVAILABLE');
@@ -722,6 +731,32 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const profs = await profilesMap([...new Set((data || []).map((r: any) => r.actor).filter((a: string) => a && a.length > 20))]);
     return { rows: (data || []).map((r: any) => ({ ...r, actor_nick: profs[r.actor]?.nickname || null })) };
   }
+  if (action === 'admin.restrict') {
+    // days=0 يرفع التقييد. التقييد يوقف إعلاناته، ولا يمس صفقاته القائمة (تكمل للنهاية)
+    const addr = String(p.address || '').trim(), days = Number(p.days), reason = String(p.reason || '').trim().slice(0, 200);
+    if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(addr) || ADMINS.includes(addr)) throw new Error('BAD_ADDRESS');
+    if (![0, 1, 3, 7, 30].includes(days)) throw new Error('BAD_INPUT');
+    if (days > 0 && reason.length < 3) throw new Error('REASON_REQUIRED');
+    const until = days > 0 ? new Date(Date.now() + days * 86400000).toISOString() : null;
+    const { data: ex } = await db.from('profiles').select('address').eq('address', addr).maybeSingle();
+    if (!ex) throw new Error('NOT_FOUND');
+    await db.from('profiles').update({ restricted_until: until, restrict_reason: days > 0 ? reason : null }).eq('address', addr);
+    if (days > 0) await db.from('offers').update({ active: false, stop_reason: 'حسابك مقيّد مؤقتاً: ' + reason }).eq('seller', addr).eq('active', true);
+    await audit(null, me, days > 0 ? 'admin_restrict' : 'admin_unrestrict', { address: addr, days, reason: reason || null });
+    await pushTo([addr], days > 0 ? 'تم تقييد حسابك مؤقتاً' : 'رُفع التقييد عن حسابك', days > 0 ? 'لا يمكنك فتح صفقات أو إعلانات لمدة ' + days + ' يوم. السبب: ' + reason : 'يمكنك التداول من جديد', 'p2p', 'restrict');
+    return { ok: true, restricted_until: until };
+  }
+  if (action === 'admin.broadcast') {
+    // رسالة تظهر لكل المستخدمين في التطبيق (شريط في الرئيسية) حتى تاريخ انتهائها أو حتى يحذفها المشرف
+    const text = String(p.text || '').trim(), hours = Number(p.hours);
+    if (!text) { await db.from('settings').delete().eq('key', 'broadcast'); await audit(null, me, 'admin_broadcast_clear', {}); return { broadcast: null }; }
+    if (text.length > 300) throw new Error('BAD_INPUT');
+    if (![6, 24, 72, 168].includes(hours)) throw new Error('BAD_INPUT');
+    const v = { id: crypto.randomUUID().slice(0, 8), text, until: new Date(Date.now() + hours * 3600000).toISOString() };
+    await db.from('settings').upsert({ key: 'broadcast', value: v, updated_by: me, updated_at: new Date().toISOString() });
+    await audit(null, me, 'admin_broadcast', { text, hours });
+    return { broadcast: v };
+  }
   if (action === 'admin.rate.set') {
     const v = L.validateRateSetting(p);
     await db.from('settings').upsert({ key: 'rate', value: v, updated_by: me, updated_at: new Date().toISOString() });
@@ -782,7 +817,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
   }
   if (action === 'admin.user.get') {
     const addr = String(p.address || '');
-    const { data: u } = await db.from('profiles').select('address,nickname,full_name,phone,bankak_account,verify_status,verify_note,verified_at,banned,trades_completed,disputes_lost,cancels,last_seen_at,sarra_id,evm_address,phone_link').eq('address', addr).maybeSingle();
+    const { data: u } = await db.from('profiles').select('address,nickname,full_name,phone,bankak_account,verify_status,verify_note,verified_at,banned,restricted_until,restrict_reason,trades_completed,disputes_lost,cancels,last_seen_at,sarra_id,evm_address,phone_link').eq('address', addr).maybeSingle();
     if (!u) throw new Error('NOT_FOUND');
     const [{ data: offs }, { data: ords }] = await Promise.all([
       db.from('offers').select('id,side,network,price_sdg,available_usdt,min_usdt,active,stop_reason,created_at').eq('seller', addr).order('created_at', { ascending: false }).limit(20),
@@ -912,6 +947,7 @@ Deno.serve(async (req) => {
     const body = JSON.parse(raw);
     // قراءة عامة
     if (body && body.action === 'offers.list') return json(await handle('offers.list', { side: body.side }, null));
+    if (body && body.action === 'broadcast.get') return json(await handle('broadcast.get', {}, null));
     // طلب موقّع
     const { message, signature } = body || {};
     if (typeof message !== 'string' || typeof signature !== 'string') return fail('UNAUTHORIZED', 401);

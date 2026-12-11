@@ -2,7 +2,7 @@
   // كل طلب يُوقَّع بمفتاح المحفظة على الجهاز؛ الخادم يتحقق من التوقيع ولا يرى المفتاح أبداً
   var P2P_URL = CFG.p2pUrl || '';
   var P2P_ERRORS = {
-    BAD_AMOUNT: 'المبلغ غير صحيح', BAD_MESSAGE: 'طلب غير صالح. حدّث التطبيق', BAD_NONCE: 'طلب غير صالح. حاول مرة أخرى', BAD_WINDOW: 'اختر مهلة الدفع', BAD_FEE: 'العمولة بين 0% و2%', BAD_MIN: 'الحد الأدنى بين 1 و1000 USDT',
+    BAD_AMOUNT: 'المبلغ غير صحيح', BAD_MESSAGE: 'طلب غير صالح. حدّث التطبيق', BAD_NONCE: 'طلب غير صالح. حاول مرة أخرى', BAD_WINDOW: 'اختر مهلة الدفع', RESTRICTED: 'حسابك مقيّد مؤقتاً، لا يمكنك فتح صفقات أو إعلانات الآن', REASON_REQUIRED: 'اكتب السبب', BAD_FEE: 'العمولة بين 0% و2%', BAD_MIN: 'الحد الأدنى بين 1 و1000 USDT',
     LOCKED: 'أُقفلت المحفظة. اضغط مرة أخرى وأدخل رمزك', DB_ERROR: 'خطأ مؤقت في الخادم. حاول بعد قليل', SERVER_ERROR: 'خطأ مؤقت في الخادم. حاول بعد قليل', SERVER: 'تعذّر الاتصال بالخادم. حاول بعد قليل',
     FEE_TOO_HIGH: 'المبلغ صغير جداً مقارنة بالرسوم', NETWORK: 'لا يوجد اتصال بالإنترنت أو الخادم لا يرد', UNAUTHORIZED: 'تعذّر التحقق من المحفظة. أعد فتح التطبيق',
     UNKNOWN_ACTION: 'هذه الميزة تحتاج تحديث التطبيق', OPEN_ORDERS: 'لديك صفقات مفتوحة. أكملها أولاً', CANCELLED: 'أُلغيت العملية', REPLAY: 'أُرسل الطلب مرتين. حاول مرة أخرى',
@@ -116,6 +116,18 @@
   // الملف يُنشأ تلقائياً على الخادم باسم افتراضي؛ لا نسأل المستخدم عن اسمه
   // بيانات حسابك في السوق تُحفظ على الجهاز 6 ساعات: فتح التطبيق لا يكلّف الخادم شيئاً.
   // تُحدَّث فوراً بعد أي تغيير (الاسم، التوثيق، نشر إعلان) لأن تلك المواضع تطلبها من جديد.
+  // رسالة المشرف العامة في الرئيسية: تُجلب كل 10 دقائق على الأكثر، وتختفي لمن أخفاها
+  var bcAt = 0;
+  function bcShow(b) {
+    var hid = null; try { hid = localStorage.getItem('sarra.bc.x'); } catch (e) {}
+    var on = !!(b && b.text && b.id !== hid);
+    $('bc-card').hidden = !on; if (on) { $('bc-text').textContent = b.text; $('bc-x').onclick = function () { try { localStorage.setItem('sarra.bc.x', b.id); } catch (e) {} $('bc-card').hidden = true; }; }
+  }
+  async function bcCheck(force) {
+    if (!P2P_URL || (!force && Date.now() - bcAt < 600000)) return;
+    bcAt = Date.now();
+    try { var r = await p2p('broadcast.get', {}, true); state.broadcast = r.broadcast; bcShow(r.broadcast); } catch (e) {}
+  }
   var ME_TTL = 6 * 3600 * 1000;
   async function fetchMe(force) {
     var key = 'sarra.me.' + (await core.getAddress());

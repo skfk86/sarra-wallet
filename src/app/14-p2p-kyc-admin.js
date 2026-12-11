@@ -388,6 +388,17 @@
         };
         acts.appendChild(rv);
       }
+      var rOn = u.restricted_until && Date.parse(u.restricted_until) > Date.now();
+      if (rOn) kv(c, 'مقيّد حتى', new Date(u.restricted_until).toLocaleString('ar', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + (u.restrict_reason ? ' — ' + u.restrict_reason : ''));
+      var rs = el('button', null, rOn ? 'رفع التقييد' : 'تقييد مؤقت'); rs.className = 'btn btn-ghost'; rs.id = 'adm-restrict';
+      rs.onclick = async function () {
+        if (rOn) { if (!(await askConfirm('رفع التقييد عن هذا المستخدم؟'))) return; try { await p2p('admin.restrict', { address: u.address, days: 0 }); toast('رُفع التقييد'); openUser(u.address); } catch (e) { toast(p2pErr(e), true); } return; }
+        var d = await pickDays(); if (!d) return;
+        var why = await askConfirm('سبب التقييد لمدة ' + d + ' يوم (يصل للمستخدم، وتتوقف إعلاناته، وصفقاته القائمة تكمل):', true, 'تقييد', 'رجوع');
+        if (typeof why !== 'string') return;
+        try { await p2p('admin.restrict', { address: u.address, days: d, reason: why }); toast('تم التقييد ' + d + ' يوم'); openUser(u.address); } catch (e) { toast(p2pErr(e), true); }
+      };
+      acts.appendChild(rs);
       var bn = el('button', null, u.banned ? 'رفع الحظر' : 'حظر'); bn.className = 'btn btn-ghost';
       bn.onclick = function () { $('adm-ban-addr').value = u.address; admBan(!u.banned).then(function () { openUser(u.address); }); };
       acts.appendChild(bn); c.appendChild(acts); box.appendChild(c);
@@ -398,6 +409,29 @@
       var ol = el('div'); box.appendChild(ol); if (r.orders.length) renderOrderList(ol, r.orders, true); else emptyMsg(ol, 'لا توجد صفقات');
     } catch (e) { emptyMsg(box, p2pErr(e)); }
   }
+  function pickDays() {
+    return new Promise(function (res) {
+      var bg = el('div', 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:90;display:flex;align-items:flex-end'); bg.id = 'adm-days';
+      var sh = el('div', 'background:var(--bg);width:100%;padding:18px 16px 24px;border-radius:20px 20px 0 0;display:flex;flex-direction:column;gap:10px');
+      sh.appendChild(el('b', 'font-size:16px', 'مدة التقييد'));
+      var g = el('div', 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px');
+      [[1, 'يوم'], [3, '3 أيام'], [7, 'أسبوع'], [30, 'شهر']].forEach(function (x) { var b = el('button', null, x[1]); b.className = 'btn btn-ghost'; b.setAttribute('data-days', x[0]); b.onclick = function () { bg.remove(); res(x[0]); }; g.appendChild(b); });
+      sh.appendChild(g); var cn = el('button', null, 'رجوع'); cn.className = 'btn'; cn.onclick = function () { bg.remove(); res(0); }; sh.appendChild(cn);
+      bg.appendChild(sh); bg.onclick = function (e) { if (e.target === bg) { bg.remove(); res(0); } }; document.body.appendChild(bg);
+    });
+  }
+  // ===== رسالة لكل المستخدمين =====
+  var bcH = 24;
+  document.querySelectorAll('[data-bch]').forEach(function (b) { b.onclick = function () { bcH = Number(b.dataset.bch); document.querySelectorAll('[data-bch]').forEach(function (x) { x.classList.toggle('on', x === b); }); }; });
+  $('adm-bc-go').onclick = async function () {
+    var t = $('adm-bc-text').value.trim(); if (t.length < 3) return toast('اكتب الرسالة', true);
+    if (!(await askConfirm('نشر هذه الرسالة لكل المستخدمين؟\n\n' + t))) return;
+    try { var r = await p2p('admin.broadcast', { text: t, hours: bcH }); toast('نُشرت الرسالة'); $('adm-bc-now').textContent = 'المنشورة الآن: ' + r.broadcast.text; bcCheck(true); } catch (e) { toast(p2pErr(e), true); }
+  };
+  $('adm-bc-clear').onclick = async function () {
+    if (!(await askConfirm('حذف الرسالة الحالية من عند كل المستخدمين؟'))) return;
+    try { await p2p('admin.broadcast', { text: '' }); toast('حُذفت الرسالة'); $('adm-bc-now').textContent = 'لا توجد رسالة منشورة.'; bcCheck(true); } catch (e) { toast(p2pErr(e), true); }
+  };
   var LOG_F = [['', 'الكل'], ['released', 'مكتملة'], ['disputed', 'نزاع'], ['cancelled', 'ملغاة'], ['paid', 'مدفوعة']];
   async function loadLog(status, before, append) {
     var box = $('orders-list'), list = $('adm-log-list'), more = $('adm-log-more');
@@ -436,6 +470,7 @@
       $('adm-fee').value = String(c.fee_bps / 100); $('adm-min').value = String(c.min_usdt); admWin = c.max_window;
       document.querySelectorAll('[data-mw]').forEach(function (x) { x.classList.toggle('on', Number(x.dataset.mw) === admWin); });
       state.p2p.cfg = c;
+      $('adm-bc-now').textContent = state.broadcast ? 'المنشورة الآن: ' + state.broadcast.text : 'لا توجد رسالة منشورة.';
     } catch (e) { /* الخادم القديم بلا هذه الميزة */ }
   }
   state.p2p.loadCfgForm = loadCfgForm;
@@ -451,11 +486,13 @@
   };
   // ===== سجل إجراءات المشرف =====
   var AUD = { rate_set: 'تغيير سعر الصرف', admin_cfg_set: 'تغيير إعدادات السوق', ban: 'حظر', unban: 'رفع حظر', verify_approve: 'قبول توثيق', verify_reject: 'رفض توثيق',
-    admin_verify_revoke: 'إلغاء توثيق', admin_offer_stop: 'إيقاف إعلان', pause_set: 'إيقاف/تشغيل', admin_marked_released: 'حكم: تحرير للمشتري', admin_marked_refunded: 'حكم: إرجاع للبائع' };
+    admin_verify_revoke: 'إلغاء توثيق', admin_restrict: 'تقييد مؤقت', admin_unrestrict: 'رفع تقييد', admin_broadcast: 'رسالة عامة', admin_broadcast_clear: 'حذف الرسالة العامة', admin_offer_stop: 'إيقاف إعلان', pause_set: 'إيقاف/تشغيل', admin_marked_released: 'حكم: تحرير للمشتري', admin_marked_refunded: 'حكم: إرجاع للبائع' };
   function audText(r) {
     var d = r.detail || {}, t = AUD[r.event] || r.event;
     if (r.event === 'rate_set' && d.sdg_per_usdt) t += ': ' + d.sdg_per_usdt + ' ج ±' + d.band_pct + '%';
     if (r.event === 'admin_cfg_set' && d.after) t += ': عمولة ' + d.after.fee_bps / 100 + '%، أقل ' + d.after.min_usdt + '، مهلة ' + d.after.max_window + 'د';
+    if (r.event === 'admin_restrict' && d.days) t += ' ' + d.days + ' يوم';
+    if (r.event === 'admin_broadcast' && d.text) t += ': ' + String(d.text).slice(0, 60);
     if (d.reason) t += ' — ' + d.reason;
     if (d.address) t += ' · ' + shortA(d.address);
     if (r.order_id) t += ' · طلب ' + String(r.order_id).slice(0, 8);

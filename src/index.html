@@ -91,6 +91,7 @@
     </div>
     <button class="icon-btn" id="refresh" aria-label="تحديث الرصيد"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
   </header>
+  <div class="card" id="bc-card" hidden role="status" style="display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-color:var(--ac)"><span aria-hidden="true">📢</span><span id="bc-text" style="flex:1;font-size:14px;line-height:1.7;white-space:pre-wrap"></span><button type="button" class="icon-btn flat" id="bc-x" aria-label="إخفاء الرسالة" style="width:32px;height:32px;flex:none">✕</button></div>
   <button type="button" class="upd-card" id="upd-card" hidden><b>تحديث جديد متاح</b><span id="upd-ver"></span><em>تنزيل</em></button>
   <div class="card hero-card">
     <div class="row between"><span class="muted" style="font-size:14px" id="bal-label">رصيد الدولار الرقمي</span>
@@ -609,6 +610,15 @@
     <small class="muted" style="font-size:11.5px;line-height:1.7">تسري على الصفقات والإعلانات الجديدة فقط. الصفقات القائمة تكمل بعمولتها الأصلية.</small>
   </div>
   <button class="btn btn-ghost" id="adm-audit">سجل إجراءات المشرف</button>
+  <div class="card" style="display:flex;flex-direction:column;gap:10px">
+    <h2 style="font-size:16px">رسالة لكل المستخدمين</h2>
+    <div class="field"><textarea id="adm-bc-text" maxlength="300" rows="3" placeholder="مثال: صيانة الليلة من 12 إلى 1، السوق متوقف مؤقتاً" style="width:100%;resize:vertical;border:0;background:none;font:inherit;color:inherit"></textarea></div>
+    <div class="chips" id="adm-bc-h"><button type="button" class="chip" data-bch="6">6 ساعات</button><button type="button" class="chip on" data-bch="24">يوم</button><button type="button" class="chip" data-bch="72">3 أيام</button><button type="button" class="chip" data-bch="168">أسبوع</button></div>
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+      <button class="btn btn-primary" id="adm-bc-go">نشر الرسالة</button><button class="btn btn-ghost" id="adm-bc-clear">حذف الرسالة</button>
+    </div>
+    <small class="muted" id="adm-bc-now" style="font-size:11.5px;line-height:1.7">تظهر شريطاً أعلى الرئيسية، ويستطيع المستخدم إخفاءها.</small>
+  </div>
   <button class="btn btn-ghost" id="adm-queue">النزاعات والمعاملات المتأخرة</button>
   <button class="btn btn-ghost" id="adm-verify">طلبات التوثيق</button>
   <div id="adm-verify-list" style="display:flex;flex-direction:column;gap:10px"></div>
