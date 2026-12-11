@@ -597,6 +597,18 @@
     <div id="adm-user-res" style="display:flex;flex-direction:column;gap:8px"></div>
   </div>
   <button class="btn btn-ghost" id="adm-orders">سجل الصفقات</button>
+  <div class="card" style="display:flex;flex-direction:column;gap:10px">
+    <h2 style="font-size:16px">إعدادات السوق</h2>
+    <label class="lbl" for="adm-fee">عمولة الصفقة % (0 – 2)</label>
+    <div class="field"><input id="adm-fee" inputmode="decimal" dir="ltr" placeholder="0.5"></div>
+    <label class="lbl" for="adm-min">أقل مبلغ للصفقة USDT (1 – 1000)</label>
+    <div class="field"><input id="adm-min" inputmode="decimal" dir="ltr" placeholder="10"></div>
+    <span class="lbl">أطول مهلة دفع يختارها البائع</span>
+    <div class="chips" id="adm-win"><button type="button" class="chip" data-mw="15">15 د</button><button type="button" class="chip" data-mw="30">30 د</button><button type="button" class="chip on" data-mw="60">60 د</button></div>
+    <button class="btn btn-primary" id="adm-cfg-go">حفظ الإعدادات</button>
+    <small class="muted" style="font-size:11.5px;line-height:1.7">تسري على الصفقات والإعلانات الجديدة فقط. الصفقات القائمة تكمل بعمولتها الأصلية.</small>
+  </div>
+  <button class="btn btn-ghost" id="adm-audit">سجل إجراءات المشرف</button>
   <button class="btn btn-ghost" id="adm-queue">النزاعات والمعاملات المتأخرة</button>
   <button class="btn btn-ghost" id="adm-verify">طلبات التوثيق</button>
   <div id="adm-verify-list" style="display:flex;flex-direction:column;gap:10px"></div>

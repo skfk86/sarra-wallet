@@ -44,8 +44,20 @@ async function pushNow(o: L.Order & { amount_usdt: unknown; total_sdg: unknown }
     console.log('p2p-push-now', o.status, 'sent=' + res.filter((r) => r === 'ok').length + '/' + res.length);
   } catch (e) { console.log('p2p-push-now error', String((e as Error)?.message || e).slice(0, 120)); }
 }
-const FEE_BPS = Number(env('P2P_FEE_BPS', '50'));
-const MIN_TRADE = Number(env('P2P_MIN_USDT', '10'));
+// الافتراضي من متغيرات البيئة، ويستطيع المشرف تغييره من اللوحة (settings.p2p_cfg) ضمن حدود آمنة
+const ENV_FEE_BPS = Number(env('P2P_FEE_BPS', '50'));
+const ENV_MIN_TRADE = Number(env('P2P_MIN_USDT', '10'));
+let FEE_BPS = ENV_FEE_BPS, MIN_TRADE = ENV_MIN_TRADE, MAX_WINDOW = 60, cfgAt = 0;
+const CFG_LIMITS = { fee_bps: [0, 200], min_usdt: [1, 1000], windows: [15, 30, 60] };
+async function loadCfg(force = false) {
+  if (!force && Date.now() - cfgAt < 30000) return;
+  const { data } = await db.from('settings').select('value').eq('key', 'p2p_cfg').maybeSingle();
+  const v = (data?.value || {}) as Record<string, number>;
+  FEE_BPS = Number.isFinite(v.fee_bps) ? v.fee_bps : ENV_FEE_BPS;
+  MIN_TRADE = Number.isFinite(v.min_usdt) ? v.min_usdt : ENV_MIN_TRADE;
+  MAX_WINDOW = CFG_LIMITS.windows.includes(v.max_window) ? v.max_window : 60;
+  cfgAt = Date.now();
+}
 const NET_FEE = env('P2P_NETWORK_FEE_USDT', '1');
 const NET_FEE_BEP = env('P2P_NETWORK_FEE_BEP20', '0.3');
 const netFeeOf = (n: string) => n === 'BEP20' ? NET_FEE_BEP : NET_FEE;
@@ -281,6 +293,7 @@ async function profilesMap(addresses: string[]) {
 
 // ===== الإجراءات =====
 async function handle(action: string, p: Record<string, any>, me: string | null, attachment = '') {
+  await loadCfg();
   // قراءة عامة بدون توقيع
   if (action === 'offers.list') {
     // sell = إعلانات بيع (تبويب "شراء")، buy = إعلانات شراء (تبويب "بيع")
@@ -324,7 +337,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const pub = { ...profile, bankak_account: L.maskAccount(profile.bankak_account), completion: L.completionRate(profile.trades_completed, profile.cancels) };
     pub.phone_masked = L.maskPhone(profile.phone);
     delete pub.id_doc_path; delete pub.phone; delete pub.prev_kyc;
-    return { profile: pub, is_admin: ADMINS.includes(me), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range: L.priceRange(rate), max_offers: L.MAX_ACTIVE_OFFERS };
+    return { profile: pub, is_admin: ADMINS.includes(me), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range: L.priceRange(rate), max_offers: L.MAX_ACTIVE_OFFERS, max_window: MAX_WINDOW };
   }
 
   // إشعارات Firebase: الجهاز يسجّل رمزه، والعناوين تؤخذ من الطلب الموقّع وملفك (لا يمكن تسجيل محفظة غيرك)
@@ -449,6 +462,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     // لا إعلان بيع بدون توثيق، وحساب بنكك هو الحساب الموثّق نفسه
     if (profile.verify_status !== 'approved') throw new Error('VERIFY_REQUIRED');
     const v = L.validateOffer({ ...p, bankak_name: profile.full_name, bankak_account: profile.bankak_account }, MIN_TRADE);
+    if (v.pay_window_min > MAX_WINDOW) throw new Error('BAD_WINDOW');
     L.checkPrice(v.price_sdg, await getRate());
     // إعلان البيع: لا يمكن عرض مبلغ غير موجود في المحفظة فعلاً
     const network = L.requireP2pNetwork(p.network);
@@ -682,6 +696,31 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     pauseAt = 0; // هذه النسخة تقرأ الحالة الجديدة فوراً، والبقية خلال 15 ث
     await audit(null, me, 'pause_set', v);
     return v;
+  }
+  if (action === 'admin.cfg.get') {
+    return { fee_bps: FEE_BPS, min_usdt: MIN_TRADE, max_window: MAX_WINDOW, limits: CFG_LIMITS, env: { fee_bps: ENV_FEE_BPS, min_usdt: ENV_MIN_TRADE } };
+  }
+  if (action === 'admin.cfg.set') {
+    const fee = Number(p.fee_bps), min = Number(p.min_usdt), win = Number(p.max_window);
+    if (!Number.isInteger(fee) || fee < CFG_LIMITS.fee_bps[0] || fee > CFG_LIMITS.fee_bps[1]) throw new Error('BAD_FEE');
+    if (!Number.isFinite(min) || min < CFG_LIMITS.min_usdt[0] || min > CFG_LIMITS.min_usdt[1]) throw new Error('BAD_MIN');
+    if (!CFG_LIMITS.windows.includes(win)) throw new Error('BAD_WINDOW');
+    const before = { fee_bps: FEE_BPS, min_usdt: MIN_TRADE, max_window: MAX_WINDOW };
+    const v = { fee_bps: fee, min_usdt: Math.round(min * 100) / 100, max_window: win };
+    await db.from('settings').upsert({ key: 'p2p_cfg', value: v, updated_by: me, updated_at: new Date().toISOString() });
+    await audit(null, me, 'admin_cfg_set', { before, after: v });
+    await loadCfg(true);
+    return v;
+  }
+  if (action === 'admin.audit') {
+    // سجل إجراءات المشرفين (وأحداث النظام المهمة إن طُلبت)
+    let q = db.from('audit_log').select('*').order('created_at', { ascending: false }).limit(50);
+    if (p.scope !== 'all') q = q.in('actor', ADMINS);
+    if (typeof p.before === 'string' && !isNaN(Date.parse(p.before))) q = q.lt('created_at', p.before);
+    const { data, error } = await q;
+    if (error) throw new Error('DB_ERROR');
+    const profs = await profilesMap([...new Set((data || []).map((r: any) => r.actor).filter((a: string) => a && a.length > 20))]);
+    return { rows: (data || []).map((r: any) => ({ ...r, actor_nick: profs[r.actor]?.nickname || null })) };
   }
   if (action === 'admin.rate.set') {
     const v = L.validateRateSetting(p);

@@ -427,6 +427,65 @@
     loadLog('');
   };
 
+  // ===== إعدادات السوق =====
+  var admWin = 60;
+  document.querySelectorAll('[data-mw]').forEach(function (b) { b.onclick = function () { admWin = Number(b.dataset.mw); document.querySelectorAll('[data-mw]').forEach(function (x) { x.classList.toggle('on', x === b); }); }; });
+  async function loadCfgForm() {
+    try {
+      var c = await p2p('admin.cfg.get');
+      $('adm-fee').value = String(c.fee_bps / 100); $('adm-min').value = String(c.min_usdt); admWin = c.max_window;
+      document.querySelectorAll('[data-mw]').forEach(function (x) { x.classList.toggle('on', Number(x.dataset.mw) === admWin); });
+      state.p2p.cfg = c;
+    } catch (e) { /* الخادم القديم بلا هذه الميزة */ }
+  }
+  state.p2p.loadCfgForm = loadCfgForm;
+  $('adm-cfg-go').onclick = async function () {
+    var fee = Number(String($('adm-fee').value).replace(',', '.')), min = Number(String($('adm-min').value).replace(',', '.'));
+    if (!isFinite(fee) || fee < 0 || fee > 2 || $('adm-fee').value.trim() === '') return toast('العمولة بين 0% و2%', true);
+    if (!isFinite(min) || min < 1 || min > 1000) return toast('الحد الأدنى بين 1 و1000 USDT', true);
+    var old = state.p2p.cfg, bps = Math.round(fee * 100);
+    var msg = 'حفظ إعدادات السوق؟\nالعمولة: ' + fee + '%\nأقل مبلغ: ' + min + ' USDT\nأطول مهلة: ' + admWin + ' دقيقة';
+    if (old && bps > old.fee_bps * 2 && bps > 50) msg += '\n\n⚠️ العمولة أكثر من ضعف الحالية (' + old.fee_bps / 100 + '%). تأكد أنها ليست خطأ كتابة.';
+    if (!(await askConfirm(msg))) return;
+    try { await p2p('admin.cfg.set', { fee_bps: bps, min_usdt: min, max_window: admWin }); toast('تم حفظ الإعدادات'); loadCfgForm(); } catch (e) { toast(p2pErr(e), true); }
+  };
+  // ===== سجل إجراءات المشرف =====
+  var AUD = { rate_set: 'تغيير سعر الصرف', admin_cfg_set: 'تغيير إعدادات السوق', ban: 'حظر', unban: 'رفع حظر', verify_approve: 'قبول توثيق', verify_reject: 'رفض توثيق',
+    admin_verify_revoke: 'إلغاء توثيق', admin_offer_stop: 'إيقاف إعلان', pause_set: 'إيقاف/تشغيل', admin_marked_released: 'حكم: تحرير للمشتري', admin_marked_refunded: 'حكم: إرجاع للبائع' };
+  function audText(r) {
+    var d = r.detail || {}, t = AUD[r.event] || r.event;
+    if (r.event === 'rate_set' && d.sdg_per_usdt) t += ': ' + d.sdg_per_usdt + ' ج ±' + d.band_pct + '%';
+    if (r.event === 'admin_cfg_set' && d.after) t += ': عمولة ' + d.after.fee_bps / 100 + '%، أقل ' + d.after.min_usdt + '، مهلة ' + d.after.max_window + 'د';
+    if (d.reason) t += ' — ' + d.reason;
+    if (d.address) t += ' · ' + shortA(d.address);
+    if (r.order_id) t += ' · طلب ' + String(r.order_id).slice(0, 8);
+    return t;
+  }
+  async function loadAudit(before, append) {
+    var list = $('adm-aud-list'), more = $('adm-aud-more');
+    if (!append) list.textContent = 'جارٍ التحميل…';
+    try {
+      var rows = (await p2p('admin.audit', before ? { before: before } : {})).rows;
+      if (!append) list.textContent = '';
+      if (!rows.length && !append) emptyMsg(list, 'لا توجد إجراءات بعد');
+      rows.forEach(function (r) {
+        var c = el('div', 'padding:10px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:2px'); c.className = 'aud-row';
+        c.appendChild(el('b', 'font-size:13.5px', audText(r)));
+        c.appendChild(el('small', 'color:var(--mu)', (r.actor_nick || shortA(r.actor)) + ' · ' + new Date(r.created_at).toLocaleString('ar', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })));
+        list.appendChild(c);
+      });
+      more.hidden = rows.length < 50;
+      more.onclick = function () { loadAudit(rows[rows.length - 1].created_at, true); };
+    } catch (e) { emptyMsg(list, p2pErr(e)); }
+  }
+  $('adm-audit').onclick = function () {
+    $('orders-title').textContent = 'سجل إجراءات المشرف'; show('p2p-orders');
+    var box = $('orders-list'); box.textContent = '';
+    var l = el('div'); l.id = 'adm-aud-list'; box.appendChild(l);
+    var m = el('button', 'margin-top:10px', 'المزيد'); m.className = 'btn btn-ghost'; m.id = 'adm-aud-more'; m.hidden = true; box.appendChild(m);
+    loadAudit();
+  };
+
   // ===== شاشة الطلب =====
   function openOrder(id, fresh) {
     state.p2p.orderId = id; state.p2p.order = null; state.p2p.orderSig = null;
@@ -888,6 +947,7 @@
   }
   async function admPauseLoad() {
     try { var r = await p2p('admin.pause.get'); ADM_PAUSE = { p2p: !!r.p2p, pay: !!r.pay }; admPauseShow(); } catch (e) {}
+    if (state.p2p.loadCfgForm) state.p2p.loadCfgForm();
   }
   ['p2p', 'pay'].forEach(function (k) {
     $('adm-pause-' + k).onclick = async function () {
