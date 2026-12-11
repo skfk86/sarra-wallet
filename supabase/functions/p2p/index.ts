@@ -293,8 +293,11 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     // الإعلانات خارج نطاق سعر الصرف الحالي لا تظهر (مثلاً بعد أن يغيّر المشرف السعر)
     const shown = (data || []).filter((o) => Number(o.available_usdt) >= Number(o.min_usdt) &&
       (!range || (Number(o.price_sdg) >= range.min && Number(o.price_sdg) <= range.max)));
-    const profs = await profilesMap(shown.map((o) => o.seller));
-    return { offers: shown.map((o) => ({ ...o, seller_profile: profs[o.seller] || null })), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range };
+    // الإعلانات القديمة المكررة: أفضل إعلان واحد لكل بائع (القائمة مرتبة بالأفضل سعراً)
+    const seen = new Set();
+    const uniq = shown.filter((o) => (seen.has(o.seller) ? false : (seen.add(o.seller), true)));
+    const profs = await profilesMap(uniq.map((o) => o.seller));
+    return { offers: uniq.map((o) => ({ ...o, seller_profile: profs[o.seller] || null })), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range };
   }
   if (!me) throw new Error('UNAUTHORIZED');
   const { data: prof } = await db.from('profiles').select('*').eq('address', me).maybeSingle();
@@ -457,6 +460,9 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       if (f.usdt - committed < L.withEscrowFee(v.available_usdt)) throw new Error('INSUFFICIENT_SELLER_USDT');
       f.check('0');
     }
+    // إعلان واحد نشط لكل نوع (بيع/شراء): التكرار يملأ السوق بنفس الشخص
+    const { count: same } = await db.from('offers').select('id', { count: 'exact', head: true }).eq('seller', me).eq('side', v.side).eq('network', network).eq('active', true);
+    if ((same || 0) > 0) throw new Error('DUP_OFFER');
     const { count } = await db.from('offers').select('id', { count: 'exact', head: true }).eq('seller', me).eq('active', true);
     if ((count || 0) >= L.MAX_ACTIVE_OFFERS) throw new Error('MAX_OFFERS');
     await limit(me, 'offer_create');
@@ -715,6 +721,60 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     await audit(null, me, approve ? 'verify_approve' : 'verify_reject', { address: p.address });
     await pushTo([String(p.address)], approve ? 'تم توثيق حسابك ✓' : (r.prev_kyc ? 'لم يُقبل تغيير الحساب' : 'لم يُقبل طلب التوثيق'),
       approve ? 'يمكنك الآن نشر إعلانات البيع في سوق P2P.' : 'افتح صُرّة ← P2P لمعرفة السبب وإعادة الطلب.', 'verify', 'verify');
+    return { ok: true };
+  }
+  // ===== أدوات المشرف: البحث عن مستخدم وملفه، وسجل الصفقات، وإلغاء التوثيق =====
+  if (action === 'admin.user.find') {
+    const q = String(p.q || '').trim().slice(0, 80);
+    if (q.length < 2) throw new Error('BAD_INPUT');
+    const cols = 'address,nickname,full_name,phone,verify_status,banned,trades_completed,last_seen_at,sarra_id';
+    let rows: any[] = [];
+    if (/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(q)) rows = (await db.from('profiles').select(cols).eq('address', q).limit(1)).data || [];
+    else if (/^0x[0-9a-fA-F]{40}$/.test(q)) rows = (await db.from('profiles').select(cols).ilike('evm_address', q).limit(1)).data || [];
+    else if (/^[0-9 +]{4,20}$/.test(q)) {
+      const d = q.replace(/[^0-9]/g, '');
+      const or = [`phone.eq.${d}`, `bankak_account.eq.${d}`, ...(d.length <= 12 ? [`sarra_id.eq.${d}`] : [])].join(',');
+      rows = (await db.from('profiles').select(cols).or(or).limit(10)).data || [];
+    } else {
+      const t = q.replace(/[%_,()*\\]/g, '');
+      rows = (await db.from('profiles').select(cols).or(`nickname.ilike.%${t}%,full_name.ilike.%${t}%`).limit(10)).data || [];
+    }
+    return { users: rows };
+  }
+  if (action === 'admin.user.get') {
+    const addr = String(p.address || '');
+    const { data: u } = await db.from('profiles').select('address,nickname,full_name,phone,bankak_account,verify_status,verify_note,verified_at,banned,trades_completed,disputes_lost,cancels,last_seen_at,sarra_id,evm_address,phone_link').eq('address', addr).maybeSingle();
+    if (!u) throw new Error('NOT_FOUND');
+    const [{ data: offs }, { data: ords }] = await Promise.all([
+      db.from('offers').select('id,side,network,price_sdg,available_usdt,min_usdt,active,stop_reason,created_at').eq('seller', addr).order('created_at', { ascending: false }).limit(20),
+      db.from('orders').select('id,status,amount_usdt,total_sdg,buyer,seller,network,created_at,updated_at').or(`buyer.eq.${addr},seller.eq.${addr}`).order('created_at', { ascending: false }).limit(30)
+    ]);
+    const disputes = (ords || []).filter((o) => o.status === 'disputed').length;
+    return { user: u, offers: offs || [], orders: (ords || []).map((o) => ({ ...o, role: o.seller === addr ? 'seller' : 'buyer' })), open_disputes: disputes };
+  }
+  if (action === 'admin.orders') {
+    const ST = ['awaiting_deposit', 'paying', 'funded', 'paid', 'disputed', 'releasing', 'refunding', 'released', 'cancelled', 'refunded', 'release_failed', 'refund_failed', 'late_deposit_refund_failed'];
+    let q = db.from('orders').select('id,status,amount_usdt,total_sdg,buyer,seller,network,created_at,updated_at').order('created_at', { ascending: false }).limit(50);
+    if (p.status && ST.includes(String(p.status))) q = q.eq('status', String(p.status));
+    if (/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(String(p.address || ''))) q = q.or(`buyer.eq.${p.address},seller.eq.${p.address}`);
+    if (p.from && !isNaN(Date.parse(String(p.from)))) q = q.gte('created_at', new Date(String(p.from)).toISOString());
+    if (p.to && !isNaN(Date.parse(String(p.to)))) q = q.lt('created_at', new Date(Date.parse(String(p.to)) + 864e5).toISOString());
+    if (p.before && !isNaN(Date.parse(String(p.before)))) q = q.lt('created_at', new Date(String(p.before)).toISOString());
+    const { data } = await q;
+    const profs = await profilesMap((data || []).flatMap((o) => [o.buyer, o.seller]));
+    return { orders: (data || []).map((o) => ({ ...o, buyer_nick: profs[o.buyer]?.nickname || '—', seller_nick: profs[o.seller]?.nickname || '—' })) };
+  }
+  if (action === 'admin.verify.revoke') {
+    // إلغاء توثيق مستخدم موثّق (بيانات مزوّرة اكتُشفت لاحقاً): يعود «مرفوض» بالسبب، وتتوقف إعلاناته والإرسال برقم هاتفه
+    const addr = String(p.address || '');
+    const reason = String(p.reason || '').trim().slice(0, 300);
+    if (!reason || ADMINS.includes(addr)) throw new Error('BAD_INPUT');
+    const { data: u } = await db.from('profiles').update({ verify_status: 'rejected', verify_note: reason, verified_at: null, phone_link: false, prev_kyc: null })
+      .eq('address', addr).eq('verify_status', 'approved').select('address').maybeSingle();
+    if (!u) throw new Error('NOT_FOUND');
+    await db.from('offers').update({ active: false, stop_reason: 'أُلغي توثيق حسابك: ' + reason }).eq('seller', addr).eq('active', true);
+    await audit(null, me, 'admin_verify_revoke', { address: addr, reason });
+    pushTo([addr], 'أُلغي توثيق حسابك', reason, 'verify_revoked', 'verify-' + addr);
     return { ok: true };
   }
   if (action === 'admin.ban') {

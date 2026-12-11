@@ -76,7 +76,15 @@
     $('net-label').textContent = Object.keys(EVM).length ? 'محفظتك الرقمية' : netName();
     renderBalances();
     loadPrices();
-    var evmFetch = function () { if (Object.keys(EVM).length) core.evmBalances().then(function (eb) { if (eb) { state.evmBal = eb; state.evmBalCached = false; renderBalances(); saveBalCache(); } }).catch(function () {}); };
+    var evmFetch = function (retry) { if (Object.keys(EVM).length) core.evmBalances().then(function (eb) {
+      if (!eb) return;
+      // شبكة فشلت كل خوادمها: نُبقي آخر رصيد معروف لها بدل مسحه، ونعيد المحاولة مرة بعد قليل
+      var miss = Object.keys(EVM).filter(function (k) { return !eb[k]; });
+      var old = state.evmBal || {}; miss.forEach(function (k) { if (old[k]) eb[k] = old[k]; });
+      state.evmBal = eb; state.evmBalCached = false; state.evmMiss = miss.filter(function (k) { return !eb[k]; }); renderBalances(); saveBalCache();
+      if (miss.length && !retry) setTimeout(function () { evmFetch(true); }, 8000);
+    }).catch(function () {}); };
+    state.evmRetry = function () { evmFetch(true); };
     if (force !== true && state.balances && !state.balances.cached && Date.now() - state.fetchedAt.home < FRESH_MS) { if (!state.evmBal || state.evmBalCached) evmFetch(); return; }
     state.fetchedAt.home = Date.now();
     evmFetch();
@@ -215,17 +223,24 @@
   }
   function openCoin(c) {
     var t = coinTotal(c), p = priceOf(c);
+    var oldRb = $('cs-retry'); if (oldRb) oldRb.remove();
     $('cs-logo').removeAttribute('data-fb'); $('cs-logo').dataset.sym = c.sym; $('cs-logo').src = coinImg(c); $('cs-name').textContent = c.name === c.sym ? c.sym : c.name + ' · ' + c.sym;
     var cp = $('cs-price'); cp.textContent = '';
     if (p && NETWORK === 'mainnet') { var pb = el('bdi', null, unitUsd(p.usd)); pb.style.direction = 'ltr'; cp.appendChild(pb); }
     if (c.nets.length > 1) cp.appendChild(document.createTextNode(' · على ' + c.nets.length + ' شبكات'));
-    $('cs-total').textContent = state.hidden ? '••••' : (t == null ? '—' : fmt(t, 6)) + ' ' + c.sym;
+    $('cs-total').textContent = state.hidden ? '••••' : (t == null ? 'تعذّر جلب الرصيد' : fmt(t, 6) + ' ' + c.sym);
+    $('cs-total').style.fontSize = t == null && !state.hidden ? '18px' : '';
+    if (t == null && !state.hidden && state.evmRetry) {
+      var rb = el('button', 'width:auto;margin-top:6px;padding:6px 14px;font-size:13px', 'إعادة المحاولة'); rb.className = 'chip'; rb.id = 'cs-retry';
+      rb.onclick = function () { rb.textContent = 'جارٍ التحميل…'; state.evmRetry(); setTimeout(function () { if ($('coin-sheet').classList.contains('show') && document.body.contains(rb)) openCoin(c); }, 6000); };
+      $('cs-total').after(rb);
+    }
     $('cs-usd').textContent = !state.hidden && t != null && p && NETWORK === 'mainnet' ? '≈ ' + usd(t * p.usd) : '';
     var box = $('cs-nets'); box.textContent = '';
     c.nets.forEach(function (n) {
       var nn = netOf(n), v = balOn(c.sym, n), row = el('div'); row.className = 'li'; row.style.cursor = 'default';
       var im = el('img'); im.src = netLogo(n); im.alt = ''; im.className = 'net-mini'; row.appendChild(im);
-      var t2 = el('span'); t2.className = 't'; t2.appendChild(document.createTextNode(nn.name)); t2.appendChild(el('small', null, state.hidden ? '••••' : (v == null ? '—' : fmt(v, 6)) + ' ' + c.sym));
+      var t2 = el('span'); t2.className = 't'; t2.appendChild(document.createTextNode(nn.name)); t2.appendChild(el('small', null, state.hidden ? '••••' : (v == null ? 'تعذّر الجلب' : fmt(v, 6) + ' ' + c.sym)));
       row.appendChild(t2);
       var bs = el('div', 'display:flex;gap:6px;flex-shrink:0');
       var sb = el('button', 'height:34px;padding:0 12px', 'إرسال'); sb.type = 'button'; sb.className = 'chip';
