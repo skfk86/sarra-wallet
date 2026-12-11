@@ -77,15 +77,17 @@
     $('net-label').textContent = Object.keys(EVM).length ? 'محفظتك الرقمية' : netName();
     renderBalances();
     loadPrices();
-    var evmFetch = function (retry) { if (Object.keys(EVM).length) core.evmBalances().then(function (eb) {
-      if (!eb) return;
+    // إعادة المحاولة بتباعد متزايد (3، 8، 20، 45 ثانية) عند فشل الجلب كلياً أو جزئياً، خصوصاً عند أول فتح
+    var evmLater = function (n) { if (n >= 4 || state.evmTimer) return; state.evmTimer = setTimeout(function () { state.evmTimer = 0; evmFetch(n + 1); }, [3000, 8000, 20000, 45000][n]); };
+    var evmFetch = function (retry) { retry = retry | 0; if (Object.keys(EVM).length) core.evmBalances().then(function (eb) {
+      if (!eb) return evmLater(retry);
       // شبكة فشلت كل خوادمها: نُبقي آخر رصيد معروف لها بدل مسحه، ونعيد المحاولة مرة بعد قليل
       var miss = Object.keys(EVM).filter(function (k) { return !eb[k]; });
       var old = state.evmBal || {}; miss.forEach(function (k) { if (old[k]) eb[k] = old[k]; });
       state.evmBal = eb; state.evmBalCached = false; state.evmMiss = miss.filter(function (k) { return !eb[k]; }); renderBalances(); saveBalCache();
-      if (miss.length && !retry) setTimeout(function () { evmFetch(true); }, 8000);
-    }).catch(function () {}); };
-    state.evmRetry = function () { evmFetch(true); };
+      if (miss.length) evmLater(retry);
+    }).catch(function () { evmLater(retry); }); };
+    state.evmRetry = function () { evmFetch(0); };
     if (force !== true && state.balances && !state.balances.cached && Date.now() - state.fetchedAt.home < FRESH_MS) { if (!state.evmBal || state.evmBalCached) evmFetch(); return; }
     state.fetchedAt.home = Date.now();
     evmFetch();
