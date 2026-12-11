@@ -277,6 +277,16 @@ async function sellerFunds(network: string, tronAddr: string, evm: string | null
   const b = await onchainBalances(tronAddr);
   return { usdt: b.usdt, check: (need: string) => L.checkSellerFunds(b.usdt, b.trx, need) };
 }
+// رصيد USDT للبائع على BNB Chain، مخزّن دقيقة واحدة لكل بائع (السوق يُفتح كثيراً). null = تعذّر الفحص
+const fundsCache = new Map<string, { at: number; usdt: bigint }>();
+async function sellerUsdtCached(addr: string, evm: string | null | undefined): Promise<bigint | null> {
+  if (!L.isEvmAddr(evm)) return null;
+  const c = fundsCache.get(addr); if (c && Date.now() - c.at < 60000) return c.usdt;
+  try {
+    const b = await Promise.race([bscBalances(String(evm)), new Promise<never>((_, j) => setTimeout(() => j(new Error('TIMEOUT')), 4000))]);
+    fundsCache.set(addr, { at: Date.now(), usdt: b.usdt }); return b.usdt;
+  } catch { return null; }
+}
 async function sha256Hex(s: string) {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -323,7 +333,27 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       (!range || (Number(o.price_sdg) >= range.min && Number(o.price_sdg) <= range.max)));
     // الإعلانات القديمة المكررة: أفضل إعلان واحد لكل بائع (القائمة مرتبة بالأفضل سعراً)
     const seen = new Set();
-    const uniq = shown.filter((o) => (seen.has(o.seller) ? false : (seen.add(o.seller), true)));
+    let uniq = shown.filter((o) => (seen.has(o.seller) ? false : (seen.add(o.seller), true)));
+    // إعلانات البيع: رصيد صاحبها على الشبكة. إن نفد (لا يكفي أقل صفقة) يُوقف الإعلان فوراً ويختفي ويُبلَّغ صاحبه.
+    // فشل الفحص لا يخفي الإعلان (فحص طلب الشراء يبقى الحماية الأخيرة)
+    if (side === 'sell' && uniq.length) {
+      const { data: evs } = await db.from('profiles').select('address,evm_address').in('address', uniq.map((o) => o.seller));
+      const evm = Object.fromEntries((evs || []).map((r) => [r.address, r.evm_address]));
+      const empty = new Set<string>();
+      await Promise.all(uniq.map(async (o) => {
+        const usdt = await sellerUsdtCached(o.seller, evm[o.seller]);
+        if (usdt != null && L.offerOutOfFunds(usdt, o.min_usdt)) empty.add(o.id);
+      }));
+      if (empty.size) {
+        const stopped = uniq.filter((o) => empty.has(o.id));
+        const { data: off } = await db.from('offers').update({ active: false, stop_reason: L.OUT_OF_FUNDS_REASON }).in('id', stopped.map((o) => o.id)).eq('active', true).select('id,seller');
+        for (const r of off || []) {
+          await audit(null, 'system', 'offer_auto_stop_funds', { offer: r.id, seller: r.seller });
+          await pushTo([r.seller], 'أُوقف إعلان البيع', L.OUT_OF_FUNDS_REASON, 'p2p', 'offer-funds').catch(() => {});
+        }
+        uniq = uniq.filter((o) => !empty.has(o.id));
+      }
+    }
     const profs = await profilesMap(uniq.map((o) => o.seller));
     return { offers: uniq.map((o) => ({ ...o, seller_profile: profs[o.seller] || null })), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range };
   }

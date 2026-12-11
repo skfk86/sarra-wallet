@@ -479,3 +479,9 @@ export function presence(lastSeen: string | null | undefined, now = Date.now()):
   const m = (now - t) / 60000;
   return m < 5 ? 'online' : m < 60 ? 'recent' : m < 1440 ? 'today' : 'away';
 }
+
+// إعلان بيع رصيد صاحبه لا يكفي حتى لأقل صفقة فيه (مع رسوم الضمان): يُوقف تلقائياً ويختفي من السوق
+export function offerOutOfFunds(usdtMicro: bigint, minUsdt: string | number): boolean {
+  return usdtMicro < withEscrowFee(minUsdt);
+}
+export const OUT_OF_FUNDS_REASON = 'نفد رصيد USDT في محفظتك، فأُوقف الإعلان تلقائياً. اشحن محفظتك ثم أنشئ إعلاناً جديداً';
