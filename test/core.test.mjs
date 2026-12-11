@@ -224,6 +224,17 @@ await t('Keystore: ترقية المحفظة القديمة، تغيير PIN، �
   for (let i = 0; i < 6; i++) await assert.rejects(core.unlock('135790'), /DEVICE_KEY_LOST/);
   assert.equal(await core.lockoutRemaining(), 0);
   // الاستعادة بالكلمات تعمل دائماً، وتُنشئ تشفيراً جديداً بسرّ الجهاز الجديد
+  // خطأ Keystore عابر: «حاول مرة أخرى» وليس «مفقود»، ولا يُحسب محاولة
+  const mkErr = (code) => W.createCore({ network: 'nile', deviceKey: async () => { throw new Error(code); } });
+  await assert.rejects(mkErr('DEVICE_KEY_ERROR').unlock('135790'), /DEVICE_KEY_TEMP/);
+  await assert.rejects(mkErr('DEVICE_KEY_LOST').unlock('135790'), /DEVICE_KEY_LOST/);
+  assert.equal(await core.lockoutRemaining(), 0);
+  // «نسيت الرمز»: الكلمات الصحيحة تطابق المحفظة المحفوظة، والخاطئة لا
+  assert.equal(await core.mnemonicMatches(m), true);
+  // TronWeb الوهمي يعطي نفس العنوان لأي كلمات: نحاكي كلمات محفظة أخرى بعنوان مختلف
+  const fm = globalThis.TronWeb.TronWeb.fromMnemonic;
+  globalThis.TronWeb.TronWeb.fromMnemonic = () => ({ address: 'T' + 'B'.repeat(33), privateKey: '0x' + 'cd'.repeat(32) });
+  try { assert.equal(await core.mnemonicMatches(m), false, 'كلمات محفظة أخرى لا تطابق'); } finally { globalThis.TronWeb.TronWeb.fromMnemonic = fm; }
   dk = Buffer.alloc(32, 5).toString('base64'); core = mk(); await core.wipe(); await core.saveWallet(m, '111333');
   core = mk(); await core.unlock('111333'); assert.equal(await core.protectionLevel(), 'device');
   await core.wipe();

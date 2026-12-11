@@ -47,19 +47,29 @@ Deno.serve(async (req) => {
 
   // المصدر الموثوق: استعلام مباشر من OxaPay
   const res = await fetch('https://api.oxapay.com/v1/payment/' + encodeURIComponent(trackId), {
-    headers: { merchant_api_key: MERCHANT_KEY, 'Content-Type': 'application/json' }
-  });
-  const info = (await res.json().catch(() => ({})))?.data;
-  if (!info || !L.isPaidStatus(info.status)) { await audit(o.id, 'webhook_status', { status: info?.status ?? body.status }); return new Response('ok'); }
+    headers: { merchant_api_key: MERCHANT_KEY, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15000)
+  }).catch(() => null);
+  const info = res ? (await res.json().catch(() => ({})))?.data : null;
+  // تعذّر السؤال: نرد بخطأ ليعيد OxaPay إرسال الإشعار، بدل 200 تضيع معه الدفعة
+  if (!res || !res.ok || !info) { await audit(o.id, 'webhook_query_failed', { http: res?.status ?? 0 }); return new Response('retry', { status: 503 }); }
+  if (!L.isPaidStatus(info.status)) { await audit(o.id, 'webhook_status', { status: info?.status ?? body.status }); return new Response('ok'); }
   if (!L.paymentMatches(info, o)) { await audit(o.id, 'webhook_amount_mismatch', { amount: info.amount, currency: info.currency }); return new Response('ok'); }
 
-  if (o.status === 'awaiting_deposit') {
+  let st = o.status;
+  if (st === 'awaiting_deposit') {
     const { data: off } = await db.from('offers').select('pay_window_min').eq('id', o.offer_id).single();
     const deadline = new Date(Date.now() + (off?.pay_window_min || 15) * 60000).toISOString();
     const { data } = await db.from('orders').update({ status: 'funded', funded_at: new Date().toISOString(), pay_deadline: deadline })
       .eq('id', o.id).eq('status', 'awaiting_deposit').select().maybeSingle();
     if (data) await audit(o.id, 'funded', { amount: info.amount });
-  } else if (o.status === 'cancelled') {
+    else {
+      // تغيّرت الحالة بين القراءة والتحديث (أُلغي الطلب في نفس اللحظة): نعيد القراءة، والملغي يُعاد إيداعه للبائع
+      const { data: now } = await db.from('orders').select('status').eq('id', o.id).maybeSingle();
+      st = now?.status;
+      if (st === 'cancelled') await audit(o.id, 'webhook_race_cancelled', null);
+    }
+  }
+  if (st === 'cancelled') {
     // وصل الإيداع بعد إلغاء الطلب (مثلاً بعد انتهاء المهلة): نعيده للبائع تلقائياً
     const { data: locked } = await db.from('orders').update({ status: 'refunding' }).eq('id', o.id).eq('status', 'cancelled').select().maybeSingle();
     if (locked) {

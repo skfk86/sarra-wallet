@@ -90,9 +90,15 @@ async function oxapay(path: string, body: unknown, key: string, header: string, 
   const res = await fetch('https://api.oxapay.com/v1' + path, {
     method,
     headers: { [header]: key, 'Content-Type': 'application/json' },
-    body: method === 'POST' ? JSON.stringify(body) : undefined
+    body: method === 'POST' ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(30000)
   });
-  const j = await res.json().catch(() => ({}));
+  // «OXAPAY:» = رفض صريح مؤكد (لم يُنفّذ شيء). 5xx أو رد غير JSON = النتيجة مجهولة (قد يكون التحويل نُفّذ)،
+  // فلا تحمل البادئة، ويُسجَّل UNKNOWN_RESULT ويُطلب من المشرف التأكد قبل إعادة المحاولة
+  const txt = await res.text().catch(() => '');
+  let j: any = null; try { j = JSON.parse(txt); } catch { /* */ }
+  if (!j || typeof j !== 'object') throw new Error('UNKNOWN_RESPONSE ' + res.status);
+  if (res.status >= 500) throw new Error('UNKNOWN_HTTP ' + res.status + ' ' + String(j.message || '').slice(0, 80));
   if (!res.ok || (j.status && j.status !== 200) || j.error && Object.keys(j.error).length) {
     throw new Error('OXAPAY: ' + (j.message || j.error?.message || res.status));
   }
@@ -196,6 +202,14 @@ async function bumpCancel(addr: string) {
 // إلغاء الطلبات التي لم يودع فيها البائع خلال المهلة
 async function expireStale(o: Record<string, any>) {
   if (o.status === 'awaiting_deposit' && o.deposit_expires_at && Date.now() > Date.parse(o.deposit_expires_at) + 60000) {
+    // قبل الإلغاء نسأل OxaPay: إيداع وصل ولم يصل إشعاره = يُعلَّم مموّلاً بدل إلغاء طلب فيه أموال البائع.
+    // تعذّر السؤال = لا إلغاء الآن (نعيد المحاولة في الطلب التالي) حتى لا يعلق إيداع بلا استرجاع
+    if (o.deposit_track_id) {
+      let info: any = null;
+      try { info = await paymentInfo(o.deposit_track_id); } catch { return o; }
+      if (L.paymentMatches(info, o)) { const f = await markFunded(o); if (f) return f; }
+      else if (info && L.isPaidStatus(info.status)) return o; // مدفوع بمبلغ مختلف: يبقى للمراجعة ولا يُلغى صامتاً
+    }
     const { data } = await db.from('orders').update({ status: 'cancelled' }).eq('id', o.id).eq('status', 'awaiting_deposit').select().maybeSingle();
     if (data) { await db.rpc('p2p_unreserve_order', { p_order: o.id }); await bumpCancel(o.seller); await audit(o.id, null, 'deposit_expired'); o.status = 'cancelled'; }
   }
@@ -344,7 +358,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const pub = { ...profile, bankak_account: L.maskAccount(profile.bankak_account), completion: L.completionRate(profile.trades_completed, profile.cancels) };
     pub.phone_masked = L.maskPhone(profile.phone);
     delete pub.id_doc_path; delete pub.phone; delete pub.prev_kyc;
-    return { profile: pub, is_admin: ADMINS.includes(me), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range: L.priceRange(rate), max_offers: L.MAX_ACTIVE_OFFERS, max_window: MAX_WINDOW };
+    return { profile: pub, is_admin: ADMINS.includes(me), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range: L.priceRange(rate), max_offers: L.MAX_ACTIVE_OFFERS, max_window: MAX_WINDOW, max_trade: Number(MAX_PAYOUT) };
   }
 
   // إشعارات Firebase: الجهاز يسجّل رمزه، والعناوين تؤخذ من الطلب الموقّع وملفك (لا يمكن تسجيل محفظة غيرك)
@@ -471,6 +485,8 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     if (profile.verify_status !== 'approved') throw new Error('VERIFY_REQUIRED');
     const v = L.validateOffer({ ...p, bankak_name: profile.full_name, bankak_account: profile.bankak_account }, MIN_TRADE);
     if (v.pay_window_min > MAX_WINDOW) throw new Error('BAD_WINDOW');
+    // سقف التحويل (payoutGuard): إعلان أو صفقة فوقه تتموّل ثم يفشل تحريرها، فنرفضها من البداية
+    if (Number(v.max_usdt) > Number(MAX_PAYOUT)) throw new Error('MAX_TOO_HIGH');
     L.checkPrice(v.price_sdg, await getRate());
     // إعلان البيع: لا يمكن عرض مبلغ غير موجود في المحفظة فعلاً
     const network = L.requireP2pNetwork(p.network);
@@ -511,6 +527,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     if (await paused('p2p')) throw new Error('MARKET_PAUSED');
     if (isRestricted(profile)) throw new Error('RESTRICTED');
     const amount = L.fromMicro(L.toMicro(String(p.amount)));
+    if (Number(amount) > Number(MAX_PAYOUT)) throw new Error('MAX_TOO_HIGH');
     const { data: offer } = await db.from('offers').select('*').eq('id', p.offer_id).single();
     if (!offer || !offer.active || !L.isTradableOffer(offer)) throw new Error('OFFER_UNAVAILABLE');
     if (offer.seller === me) throw new Error('OWN_OFFER');

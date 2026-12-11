@@ -24,6 +24,7 @@ jobs:
           echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
           sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
       - name: Dump and encrypt
+        shell: bash   # يفعّل pipefail: فشل pg_dump يُفشل الخطوة بدل ملف صغير مشفّر وعلامة خضراء
         env:
           DB: ${{ secrets.SUPABASE_DB_URL }}
           PP: ${{ secrets.BACKUP_PASSPHRASE }}
@@ -31,8 +32,11 @@ jobs:
           F=sarra-$(date +%Y%m%d).sql.gz.gpg
           /usr/lib/postgresql/17/bin/pg_dump "$DB" --schema=public --no-owner --no-privileges | gzip -9 \
             | gpg --batch --yes --pinentry-mode loopback --passphrase "$PP" --symmetric --cipher-algo AES256 -o "$F"
+          # فحص النسخة: تُفك وتحتوي جداول السوق الأساسية، وحجمها معقول
+          SZ=$(stat -c %s "$F"); [ "$SZ" -gt 20000 ] || { echo "::error::النسخة صغيرة جداً ($SZ بايت)"; exit 1; }
+          gpg --batch --pinentry-mode loopback --passphrase "$PP" -d "$F" 2>/dev/null | gunzip | grep -cE 'CREATE TABLE public\.orders' >/dev/null || { echo "::error::النسخة لا تحتوي جدول orders"; exit 1; }
           ls -lh "$F"; echo "F=$F" >> $GITHUB_ENV
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: db-backup
           path: ${{ env.F }}

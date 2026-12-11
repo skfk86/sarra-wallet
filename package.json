@@ -30,7 +30,7 @@
     "jsqr": "^1.4.0",
     "lightweight-charts": "4.2.3",
     "qrcode-generator": "^1.4.4",
-    "tronweb": "^6.0.0"
+    "tronweb": "6.5.2"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.0.0"

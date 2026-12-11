@@ -40,4 +40,12 @@ t('ماسح eth: لا تنبيه قبل 10 دقائق، والشبكات الأ�
   assert.match(L.alerts(now, [{ chain: 'eth', updated_at: ago(10) }], [])[0], /eth منذ 10/);
   assert.match(L.alerts(now, [{ chain: 'bsc', updated_at: ago(3) }], [])[0], /bsc منذ 3/);
 });
+t('تحويل عالق (releasing/refunding) بعد 10 دقائق، وأحداث الإيداع، والنبضة اليومية', () => {
+  assert.deepEqual(L.alerts(now, [], [{ id: 'r1234567xx', status: 'releasing', updated_at: ago(5) }]), []);
+  assert.match(L.alerts(now, [], [{ id: 'r1234567xx', status: 'releasing', updated_at: ago(12) }])[0], /🔁 1 .*r1234567 \(releasing\)/);
+  assert.match(L.alerts(now, [], [], [{ order_id: 'w1234567xx', event: 'webhook_query_failed' }, { order_id: null, event: 'funded' }])[0], /💰 1 .*w1234567/);
+  const sent = { [L.keyOf(L.HEARTBEAT)]: now };
+  assert.equal(L.due(L.HEARTBEAT, sent, now + 3 * 3600000), false); assert.equal(L.due(L.HEARTBEAT, sent, now + 24 * 3600000), true);
+});
+
 console.log('\n' + n + ' اختبارات التنبيه نجحت');

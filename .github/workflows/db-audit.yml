@@ -8,7 +8,7 @@ jobs:
       T: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       REF: osdojhpsfbcqguoctbpk
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: RLS, policies and function privileges
         run: |
           q() { python3 -c "import json,sys;print(json.dumps({'query':sys.argv[1]}))" "$1" > /tmp/q.json

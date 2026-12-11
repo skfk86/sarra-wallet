@@ -1142,10 +1142,12 @@
 <div class="sheet-bg" id="forgot-sheet" role="dialog" aria-modal="true" aria-labelledby="forgot-title">
   <div class="sheet">
     <h2 id="forgot-title" style="font-size:18px">نسيت رمز القفل؟</h2>
-    <p class="muted" style="font-size:14px;line-height:1.8">لا يمكن استرجاع الرمز. لكن أموالك محفوظة على الشبكة، وتستعيدها بكلمات الاسترجاع الـ12: نحذف المحفظة من هذا الجهاز، ثم تستوردها بالكلمات وتختار رمزاً جديداً.</p>
-    <div class="note err"><span>لا تتابع إلا إن كانت الكلمات الـ12 مكتوبة عندك. بدونها ستفقد الوصول لأموالك نهائياً.</span></div>
-    <button class="btn" id="forgot-yes" style="background:var(--danger-bg);color:var(--danger-tx)">الكلمات عندي، احذف واستورد</button>
+    <p class="muted" style="font-size:14px;line-height:1.8">لا يمكن استرجاع الرمز، لكن أموالك محفوظة على الشبكة. اكتب كلمات الاسترجاع، ونتأكد أنها لمحفظتك هذه، ثم تختار رمزاً جديداً. لا يُحذف شيء قبل التأكد.</p>
+    <div class="field"><textarea id="forgot-mn" rows="3" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="word1 word2 word3 …" style="width:100%;resize:none;border:0;background:none;font:inherit;color:inherit"></textarea></div>
+    <p class="note err" id="forgot-err" hidden></p>
+    <button class="btn btn-primary" id="forgot-yes">تحقق واختر رمزاً جديداً</button>
     <button class="btn btn-ghost" id="forgot-no">إلغاء</button>
+    <button type="button" class="link-btn" id="forgot-wipe" style="font-size:12.5px;color:var(--danger);background:none;border:0;padding:6px">ليست عندي الكلمات: احذف المحفظة من هذا الجهاز</button>
   </div>
 </div>
 
