@@ -55,7 +55,10 @@ async def handler(route):
   if a=='admin.user.find': st['uq']=p['q']; return await ok({'users':[{'address':BUYER2,'nickname':'علي','verify_status':'approved','trades_completed':7,'banned':False}]})
   if a=='admin.user.get': return await ok({'user':{'address':BUYER2,'nickname':'علي','full_name':'علي أحمد','phone':'0912345678','bankak_account':'1234567','verify_status':st.get('u2vs','approved'),'restricted_until':st.get('u2r'),'restrict_reason':st.get('u2rr'),'trades_completed':7,'disputes_lost':0,'cancels':1,'banned':False},'offers':[{'id':'o9','side':'sell','price_sdg':12000,'active':True}],'orders':[],'open_disputes':0})
   if a=='admin.verify.revoke': st['revoke']=p; st['u2vs']='rejected'; return await ok({'ok':True})
-  if a=='admin.orders': st.setdefault('olog',[]).append(p.get('status')); return await ok({'orders':[]})
+  if a=='admin.orders':
+    st.setdefault('olog',[]).append(p.get('status'))
+    rows=[] if p.get('status')=='disputed' else [{'id':'L1','status':'released','amount_usdt':10,'total_sdg':120000,'buyer':BUYER2,'seller':'T'+'s'*33,'network':'BEP20','created_at':'2026-11-27T10:00:00Z','buyer_nick':'علي','seller_nick':'علوش'},{'id':'L2','status':'cancelled','amount_usdt':5,'total_sdg':60000,'buyer':BUYER2,'seller':'T'+'s'*33,'network':'BEP20','created_at':'2026-12-02T10:00:00Z','buyer_nick':'علي','seller_nick':'علوش'}]
+    return await ok({'orders':rows})
   if a=='admin.cfg.get': return await ok(st.setdefault('cfg',{'fee_bps':50,'min_usdt':10,'max_window':60}))
   if a=='admin.cfg.set': st['cfg']={'fee_bps':p['fee_bps'],'min_usdt':p['min_usdt'],'max_window':p['max_window']}; return await ok(st['cfg'])
   if a=='admin.audit': return await ok({'rows':[{'event':'admin_cfg_set','actor':ME,'actor_nick':'المشرف','detail':{'after':st.get('cfg',{'fee_bps':50,'min_usdt':10,'max_window':60})},'created_at':'2026-12-11T10:00:00Z','order_id':None},{'event':'admin_verify_revoke','actor':ME,'detail':{'address':BUYER2,'reason':'بيانات غير مطابقة'},'created_at':'2026-12-11T09:00:00Z','order_id':None}]})
@@ -354,6 +357,8 @@ async def main():
     assert st['uq']=='علي' and 'علي' in await pg.inner_text('#adm-user-res'); step('البحث عن مستخدم بالاسم')
     await pg.click('#adm-user-res .adm-user'); await pg.wait_for_timeout(700)
     txt=await pg.inner_text('#orders-list'); assert 'علي أحمد' in txt and '0912345678' in txt and 'موثّق' in txt and 'لا توجد صفقات' in txt, txt; step('ملف المستخدم: البيانات والإعلانات والصفقات')
+    assert await pg.locator('.adm-profile .akv').count()>=9 and await pg.locator('.adm-profile dt').count()==0; step('ملف المستخدم بصفوف منسّقة (لا عناصر خام)')
+    await pg.screenshot(path='/tmp/claude-0/-home-user-sarra-wallet/84c4ba16-f172-50f9-b1e1-02186b48a093/scratchpad/adm-profile.png', full_page=True)
     await pg.click('#adm-revoke'); await pg.fill('#ask-in','بيانات غير مطابقة'); await pg.click('#ask-yes'); await pg.wait_for_timeout(800)
     assert st['revoke']=={'address':BUYER2,'reason':'بيانات غير مطابقة'} and await pg.locator('#adm-revoke').count()==0; step('إلغاء التوثيق بسبب مكتوب')
     await pg.click('#adm-restrict'); await pg.click('#adm-days [data-days="7"]'); await pg.fill('#ask-in','مماطلة في الدفع'); await pg.click('#ask-yes'); await pg.wait_for_timeout(800)
@@ -363,7 +368,10 @@ async def main():
     assert st['restrict']['days']==0 and 'مقيّد حتى' not in await pg.inner_text('#orders-list'); step('رفع التقييد')
     await pg.click('#s-p2p-orders [data-back]'); await pg.wait_for_timeout(500)
     await pg.click('#adm-orders'); await pg.wait_for_timeout(700)
-    assert 'لا توجد صفقات' in await pg.inner_text('#orders-list'); await pg.click('#adm-log-f [data-st="disputed"]'); await pg.wait_for_timeout(600)
+    t=await pg.inner_text('#orders-list'); assert 'علوش (بائع)' in t and 'علي (مشترٍ)' in t and 'اكتملت الصفقة' in t and 'دفعة عالقة' not in t, t
+    assert await pg.locator('.alog-st.ok').count()==1 and await pg.locator('.adq').count()==0; step('سجل الصفقات: أسماء الطرفين والحالة بلونها، لا تصميم النزاعات')
+    await pg.screenshot(path='/tmp/claude-0/-home-user-sarra-wallet/84c4ba16-f172-50f9-b1e1-02186b48a093/scratchpad/adm-log.png', full_page=True)
+    await pg.click('#adm-log-f [data-st="disputed"]'); await pg.wait_for_timeout(600)
     assert st['olog'][-1]=='disputed', st['olog']; step('سجل الصفقات مع تصفية الحالة')
     await pg.click('#s-p2p-orders [data-back]'); await pg.wait_for_timeout(500)
     assert await pg.input_value('#adm-fee')=='0.5' and await pg.input_value('#adm-min')=='10'; step('إعدادات السوق تُحمّل القيم الحالية')

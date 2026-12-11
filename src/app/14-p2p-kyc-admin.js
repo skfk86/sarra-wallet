@@ -344,11 +344,29 @@
   // ===== أدوات المشرف: بحث المستخدمين والسجل =====
   function shortA(a) { return a ? a.slice(0, 6) + '…' + a.slice(-4) : ''; }
   var VST = { none: 'غير موثّق', pending: 'قيد المراجعة', approved: 'موثّق', rejected: 'مرفوض' };
-  function kv(box, k, v, copy) {
-    var r = el('div', 'display:flex;gap:8px;align-items:center;font-size:13px');
-    r.appendChild(el('span', 'color:var(--mu);flex:none', k)); r.appendChild(el('b', 'flex:1;min-width:0;overflow-wrap:anywhere', v == null || v === '' ? '—' : String(v)));
-    if (copy && v) { var b = el('button', 'width:auto;flex:none;padding:4px 10px;font-size:12px', 'نسخ'); b.className = 'chip'; b.setAttribute('data-copy', ''); b.onclick = function (e) { e.stopPropagation(); copyText(String(v)); }; r.appendChild(b); }
+  // صف في ملف المستخدم: العنوان يميناً والقيمة يساراً. العناوين الطويلة تُختصر ومعها زر نسخ للكامل
+  function admKv(box, k, v, opt) {
+    opt = opt || {}; var empty = v == null || v === '', val = empty ? '—' : String(v);
+    var r = el('div'); r.className = 'akv';
+    r.appendChild(el('span', null, k));
+    var b = el('b', opt.ltr ? 'direction:ltr' : null, opt.short && !empty ? shortA(val) : val); if (opt.tone) b.className = opt.tone; r.appendChild(b);
+    if (opt.copy && !empty) { var c = el('button', null, 'نسخ'); c.type = 'button'; c.className = 'chip akv-copy'; c.setAttribute('data-copy', ''); c.onclick = function (e) { e.stopPropagation(); copyText(val); }; r.appendChild(c); }
     box.appendChild(r);
+  }
+  // سجل الصفقات للمشرف: صف بسيط لكل صفقة (ليس تصميم طابور النزاعات): المبلغ والحالة بلونها، والطرفان، والتاريخ
+  function renderLogRows(box, list, roleOf) {
+    list.forEach(function (o) {
+      var st = STATUS[o.status] || [o.status, 'warn'], c = el('button'); c.type = 'button'; c.className = 'alog';
+      var top = el('div'); top.className = 'alog-top';
+      top.appendChild(el('b', 'direction:ltr', fmt(o.amount_usdt) + ' USDT'));
+      var tag = el('span', null, st[0].split(' · ')[0]); tag.className = 'alog-st ' + st[1]; top.appendChild(tag);
+      c.appendChild(top);
+      c.appendChild(el('span', null, fmt(o.total_sdg, 0) + ' ج.س · ' + (o.network || 'TRC20')));
+      c.appendChild(el('span', null, roleOf ? roleOf(o) : (o.buyer_nick || '—') + ' (مشترٍ)  ←  ' + (o.seller_nick || '—') + ' (بائع)'));
+      c.appendChild(el('small', null, new Date(o.created_at).toLocaleString('ar', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })));
+      c.onclick = function () { openOrder(o.id); };
+      box.appendChild(c);
+    });
   }
   $('adm-user-go').onclick = async function () {
     var q = $('adm-user-q').value.trim(), box = $('adm-user-res');
@@ -371,13 +389,25 @@
     var box = $('orders-list'); emptyMsg(box, 'جارٍ التحميل…');
     try {
       var r = await p2p('admin.user.get', { address: addr }), u = r.user; box.textContent = '';
-      var c = el('div', 'display:flex;flex-direction:column;gap:8px'); c.className = 'card adm-profile';
-      kv(c, 'اسم السوق', u.nickname); kv(c, 'الاسم الكامل', u.full_name, true); kv(c, 'الهاتف', u.phone, true);
-      kv(c, 'حساب بنكك', u.bankak_account, true); kv(c, 'المحفظة', u.address, true); kv(c, 'عنوان BEP20', u.evm_address, true);
-      kv(c, 'التوثيق', (VST[u.verify_status] || u.verify_status) + (u.verify_note ? ' — ' + u.verify_note : ''));
-      kv(c, 'الصفقات المكتملة', u.trades_completed || 0); kv(c, 'نزاعات خسرها', u.disputes_lost || 0); kv(c, 'إلغاءات', u.cancels || 0);
-      kv(c, 'نزاعات مفتوحة', r.open_disputes || 0); kv(c, 'آخر ظهور', u.last_seen_at ? seenLabel(u.last_seen_at) : '—');
-      kv(c, 'الحالة', u.banned ? 'محظور' : 'نشط');
+      var c = el('div'); c.className = 'card adm-profile';
+      var hd = el('div'); hd.className = 'adm-ph';
+      hd.appendChild(el('b', null, u.nickname || 'بلا اسم'));
+      var pills = el('div'); pills.className = 'adm-pills';
+      var pill = function (t, tone) { var x = el('span', null, t); x.className = 'alog-st ' + tone; pills.appendChild(x); };
+      pill(VST[u.verify_status] || u.verify_status, u.verify_status === 'approved' ? 'ok' : u.verify_status === 'rejected' ? 'err' : 'warn');
+      pill(u.banned ? 'محظور' : 'نشط', u.banned ? 'err' : 'ok');
+      hd.appendChild(pills); c.appendChild(hd);
+      var sec = function (t) { c.appendChild(el('small', null, t)).className = 'akv-sec'; };
+      sec('الهوية');
+      admKv(c, 'الاسم الكامل', u.full_name, { copy: true }); admKv(c, 'الهاتف', u.phone, { copy: true, ltr: true });
+      admKv(c, 'حساب بنكك', u.bankak_account, { copy: true, ltr: true });
+      if (u.verify_note) admKv(c, 'ملاحظة التوثيق', u.verify_note);
+      sec('المحافظ');
+      admKv(c, 'TRON', u.address, { copy: true, ltr: true, short: true }); admKv(c, 'BEP20', u.evm_address, { copy: true, ltr: true, short: true });
+      sec('النشاط');
+      admKv(c, 'صفقات مكتملة', u.trades_completed || 0); admKv(c, 'نزاعات خسرها', u.disputes_lost || 0, { tone: u.disputes_lost ? 'bad' : '' });
+      admKv(c, 'إلغاءات', u.cancels || 0); admKv(c, 'نزاعات مفتوحة', r.open_disputes || 0, { tone: r.open_disputes ? 'bad' : '' });
+      admKv(c, 'آخر ظهور', u.last_seen_at ? seenLabel(u.last_seen_at) : 'لم يظهر بعد');
       var acts = el('div', 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px');
       if (u.verify_status === 'approved') {
         var rv = el('button', 'background:var(--danger-bg);color:var(--danger-tx)', 'إلغاء التوثيق'); rv.className = 'btn'; rv.id = 'adm-revoke';
@@ -389,7 +419,7 @@
         acts.appendChild(rv);
       }
       var rOn = u.restricted_until && Date.parse(u.restricted_until) > Date.now();
-      if (rOn) kv(c, 'مقيّد حتى', new Date(u.restricted_until).toLocaleString('ar', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + (u.restrict_reason ? ' — ' + u.restrict_reason : ''));
+      if (rOn) admKv(c, 'مقيّد حتى', new Date(u.restricted_until).toLocaleString('ar', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + (u.restrict_reason ? ' — ' + u.restrict_reason : ''));
       var rs = el('button', null, rOn ? 'رفع التقييد' : 'تقييد مؤقت'); rs.className = 'btn btn-ghost'; rs.id = 'adm-restrict';
       rs.onclick = async function () {
         if (rOn) { if (!(await askConfirm('رفع التقييد عن هذا المستخدم؟'))) return; try { await p2p('admin.restrict', { address: u.address, days: 0 }); toast('رُفع التقييد'); openUser(u.address); } catch (e) { toast(p2pErr(e), true); } return; }
@@ -406,7 +436,7 @@
       if (!r.offers.length) box.appendChild(el('p', 'color:var(--mu);font-size:13px', 'لا توجد إعلانات'));
       r.offers.forEach(function (o) { box.appendChild(el('div', 'font-size:13px;padding:6px 0;border-bottom:1px solid var(--line)', (o.side === 'sell' ? 'بيع' : 'شراء') + ' · ' + o.price_sdg + ' ج · ' + (o.active ? 'نشط' : 'متوقف' + (o.stop_reason ? ' — ' + o.stop_reason : '')))); });
       box.appendChild(el('h2', 'font-size:15px;margin:14px 0 6px', 'آخر صفقاته'));
-      var ol = el('div'); box.appendChild(ol); if (r.orders.length) renderOrderList(ol, r.orders, true); else emptyMsg(ol, 'لا توجد صفقات');
+      var ol = el('div'); box.appendChild(ol); if (r.orders.length) renderLogRows(ol, r.orders, function (o) { return o.role === 'seller' ? 'كان البائع' : 'كان المشتري'; }); else emptyMsg(ol, 'لا توجد صفقات');
     } catch (e) { emptyMsg(box, p2pErr(e)); }
   }
   function pickDays() {
@@ -440,7 +470,7 @@
       var p = { status: status || undefined, before: before || undefined }, os = (await p2p('admin.orders', p)).orders;
       if (!append) list.textContent = '';
       if (!os.length && !append) emptyMsg(list, 'لا توجد صفقات');
-      var tmp = el('div'); if (os.length) renderOrderList(tmp, os, true); while (tmp.firstChild) list.appendChild(tmp.firstChild);
+      if (os.length) renderLogRows(list, os);
       more.hidden = os.length < 50;
       more.onclick = function () { loadLog(status, os[os.length - 1].created_at, true); };
     } catch (e) { emptyMsg(list, p2pErr(e)); }
