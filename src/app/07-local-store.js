@@ -49,6 +49,8 @@
   function vaultSoon() { if (!P2P_URL || !state.lhAddr) return; clearTimeout(vaultT); vaultT = setTimeout(vaultPush, 4000); }
   async function vaultPush() {
     if (!core.isUnlocked() || !state.lhAddr || !core.vaultSeal) return;
+    // لا رفع قبل أن ينجح الاسترجاع (أو نتأكد أنه لا خزنة): وإلا يُكتب فوق سجل كامل بسجل هاتف جديد فيه عنصر واحد
+    if (!state.vaultOk) { vaultRestore(); return; }
     try {
       var blob = await core.vaultSeal({ v: 1, at: Date.now(), lh: lhAll(), tr: trAll().slice(0, 500) });
       await p2p('vault.put', { blob: blob }); state.vaultAt = Date.now();
@@ -58,13 +60,14 @@
   async function vaultRestore() {
     if (!P2P_URL || !core.vaultOpen || state.vaultDone) return; state.vaultDone = 1;
     try {
-      var r = await p2p('vault.get', {}); if (!r || !r.blob) { if (lhAll().length || trAll().length) vaultSoon(); return; }
+      var r = await p2p('vault.get', {}); if (!r || !r.blob) { state.vaultOk = 1; if (lhAll().length || trAll().length) vaultSoon(); return; }
       var v = await core.vaultOpen(r.blob);
       var lh0 = lhAll(), tr0 = trAll(), lh = vMerge(lh0, v.lh, 300), tr = vMerge(tr0, v.tr, 500);
       try { localStorage.setItem(lhKey(), JSON.stringify(lh)); localStorage.setItem(trKey(), JSON.stringify(tr)); } catch (e) {}
+      state.vaultOk = 1;
       if (lh.length !== lh0.length || tr.length !== tr0.length) { state.historyCache = null; state.fetchedAt.history = 0; if (state.stack[state.stack.length - 1] === 'trade') renderTrade(); }
       if (lh.length !== (v.lh || []).length || tr.length !== (v.tr || []).length) vaultSoon(); // عندنا ما ليس في الخزنة
-    } catch (e) { state.vaultDone = 0; }
+    } catch (e) { state.vaultDone = 0; setTimeout(vaultRestore, 60000); } // نعيد المحاولة حتى ينجح
   }
   // تحويل سجل محلي إلى صف في قائمة السجل
   function lhRow(r) {

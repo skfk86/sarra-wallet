@@ -11,7 +11,7 @@ async def scenario(pw, name, handler):
   async def pin(d):
     for c in d: await pg.click(f'#keypad button:text-is("{c}")')
     await pg.wait_for_timeout(2500)
-  await pg.click('[data-go=create]'); await pg.click('#reveal'); await pg.check('#agree'); await pg.click('#backup-next')
+  await pg.click('[data-go=create]'); await pg.click('#reveal'); _qw=await pg.eval_on_selector_all('#words .mono','e=>e.map(x=>x.textContent)'); await pg.check('#agree'); await pg.click('#backup-next'); await pg.evaluate("ws=>document.querySelectorAll('#quiz [data-q]').forEach(r=>[...r.querySelectorAll('.chip')].find(b=>b.textContent===ws[+r.dataset.q]).click())", _qw); await pg.click('#quiz-ok')
   await pin('123456'); await pin('123456'); await pg.wait_for_timeout(1000); await pg.click('#intro-ok')
   await pg.wait_for_timeout(5500)
   card=await pg.locator('#upd-card').is_visible(); must=await pg.locator('#upd-card.must').count()==1

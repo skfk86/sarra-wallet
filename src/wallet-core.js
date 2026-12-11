@@ -484,6 +484,17 @@
       return 'PENDING';
     }
 
+    // توقيع ثم بث: رقم المعاملة معروف قبل البث. إن ضاع رد البث (انقطاع الشبكة) لا نعرض خطأً يدفع المستخدم لإعادة الإرسال
+    // فيدفع مرتين: نبحث عن المعاملة في الشبكة، وإن لم تظهر بعد نعيدها «قيد التأكيد» ويتابعها السجل
+    async function tronBroadcast(tw, tx, isContract) {
+      var signed = await tw.trx.sign(tx), txid = signed.txID, url = net.explorer + txid, br = null;
+      try { br = await tw.trx.sendRawTransaction(signed); } catch (e) { br = null; }
+      if (br && (br.result || br.code === 'DUP_TRANSACTION_ERROR')) return { txid: txid, url: url, status: await waitForTx(txid, isContract) };
+      if (br && br.code && br.code !== 'SERVER_BUSY') throw new Error('TX_FAILED'); // رفض صريح من الشبكة: لم يُرسَل شيء
+      var st = await waitForTx(txid, isContract, 30000);
+      return { txid: txid, url: url, status: st, unsure: st === 'PENDING' };
+    }
+
     // مزوّد EVM لكل خادم عام، ونجرّب الخادم التالي عند الفشل
     var evmProviders = {};
     function evmProvider(c, url) {
@@ -780,11 +791,15 @@
         var bal = await this.getBalances(session.address);
         if (units > bal.usdtUnits) throw new Error('INSUFFICIENT_USDT');
         if (bal.trxUnits < 5000000n) throw new Error('LOW_TRX_FOR_FEES');
+        // الرسوم الفعلية: من التقدير (+10% هامش). إن تعذّر التقدير نطلب 15 TRX على الأقل، حتى لا تفشل المعاملة OUT_OF_ENERGY ويحترق TRX
+        var self = this, est = await Promise.race([self.estimateTronFee(to, 'USDT').catch(function () { return null; }), new Promise(function (r) { setTimeout(function () { r(null); }, 10000); })]);
+        var need = est ? BigInt(Math.ceil(est.trx * 1.1 * 1e6)) : 15000000n;
+        if (bal.trxUnits < need) throw new Error('LOW_TRX_FOR_FEES');
         var tw = client(session.privateKey);
-        var contract = tw.contract(TRC20_ABI, net.usdt);
-        var txid = await contract.transfer(to, units.toString()).send({ feeLimit: FEE_LIMIT_SUN });
-        var status = await waitForTx(txid, true);
-        return { txid: txid, url: net.explorer + txid, status: status };
+        var built = await tw.transactionBuilder.triggerSmartContract(net.usdt, 'transfer(address,uint256)', { feeLimit: FEE_LIMIT_SUN },
+          [{ type: 'address', value: to }, { type: 'uint256', value: units.toString() }], session.address);
+        if (!built || !built.result || !built.result.result || !built.transaction) throw new Error('TX_FAILED');
+        return tronBroadcast(tw, built.transaction, true);
       },
 
       sendTRX: async function (to, amountStr) {
@@ -795,11 +810,9 @@
         var bal = await this.getBalances(session.address);
         if (units > bal.trxUnits) throw new Error('INSUFFICIENT_TRX');
         var tw = client(session.privateKey);
-        var res = await tw.trx.sendTransaction(to, Number(units));
-        var txid = res && (res.txid || (res.transaction && res.transaction.txID));
-        if (!res || !res.result || !txid) throw new Error('TX_FAILED');
-        var status = await waitForTx(txid, false);
-        return { txid: txid, url: net.explorer + txid, status: status };
+        var tx = await tw.transactionBuilder.sendTrx(to, Number(units), session.address);
+        if (!tx || !tx.txID) throw new Error('TX_FAILED');
+        return tronBroadcast(tw, tx, false);
       },
 
       // ===== خزنة السجل المشفّرة =====
@@ -997,7 +1010,14 @@
           return new ethers.Wallet(session.evm.privateKey).signTransaction(t);
         });
         var hash = ethers.Transaction.from(signed).hash;
-        await evmBroadcast(c, signed, hash);
+        try { await evmBroadcast(c, signed, hash); } catch (e) {
+          // رفض صريح (رصيد، nonce، سعر الغاز…): لم يُرسل شيء. غير ذلك (انقطاع/مهلة) قد تكون المعاملة وصلت:
+          // لا نعرض خطأً يدفع لإعادة التوقيع بـ nonce جديد والدفع مرتين، بل «قيد التأكيد» ويتابعها السجل
+          var m = String(e && (e.message || e.shortMessage)) + ' ' + String(e && e.code);
+          if (/NONCE_STALE|INSUFFICIENT_FUNDS|insufficient|UNDERPRICED|underpriced|CALL_EXCEPTION|revert|INVALID_ARGUMENT|exceeds/i.test(m)) throw e;
+          var seen = null; for (var k = 0; k < 6 && !seen; k++) { await new Promise(function (r) { setTimeout(r, 3000); }); seen = await evmCall(c, function (p) { return p.getTransaction(hash); }).catch(function () { return null; }); }
+          if (!seen) try { await evmBroadcast(c, signed, hash); } catch (e2) {} // نفس المعاملة الموقّعة (نفس nonce): لا تُدفع مرتين أبداً
+        }
         // انتظار التأكيد حتى ~40 ثانية
         var status = 'PENDING';
         for (var i = 0; i < 13; i++) {

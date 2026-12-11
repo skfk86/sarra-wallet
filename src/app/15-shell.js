@@ -11,8 +11,8 @@
 
   // ===== نسيت الرمز =====
   // الكلمات أولاً: نتأكد أنها تُخرج نفس عنوان المحفظة المحفوظة، ثم نعيد التشفير برمز جديد (بلا حذف ولا فقدان للسجل)
-  function forgotClose() { $('forgot-sheet').classList.remove('show'); $('forgot-mn').value = ''; $('forgot-err').hidden = true; }
-  $('forgot-pin').onclick = function () { $('forgot-mn').value = ''; $('forgot-err').hidden = true; $('forgot-sheet').classList.add('show'); };
+  function forgotClose() { setSecure(false); $('forgot-sheet').classList.remove('show'); $('forgot-mn').value = ''; $('forgot-err').hidden = true; }
+  $('forgot-pin').onclick = function () { $('forgot-mn').value = ''; $('forgot-err').hidden = true; $('forgot-sheet').classList.add('show'); setSecure(true); };
   $('forgot-no').onclick = forgotClose;
   $('forgot-yes').onclick = async function () {
     var m = $('forgot-mn').value, err = $('forgot-err');

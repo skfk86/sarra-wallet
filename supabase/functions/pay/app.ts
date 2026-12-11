@@ -232,7 +232,7 @@ export function createApp(d: Deps) {
     let settled = 0, cursor = last, scanned = 0;
     for (let round = 0; round < 3; round++) {
       // أول دورة بعد الخمول: نرجع بضع دقائق لنغطي ما بين إنشاء الفاتورة وتشغيل الماسح
-      const rg: [number, number] | null = cursor == null ? [head - N.cap + 1, head] : blockRange(cursor, head, N.cap, N.cap * 200) /* بعد انقطاع طويل نلحق تدريجياً بدل القفز وتفويت التحويلات */;
+      const rg: [number, number] | null = cursor == null ? [head - N.cap + 1, head] : blockRange(cursor, head, N.cap, Number.MAX_SAFE_INTEGER) /* لا قفز أبداً وفي فواتير معلّقة: نلحق تدريجياً، والإنهاء ينتظر اللحاق */;
       if (!rg) break;
       // كل عملة لها عقدها: نستعلم سجلات كل عقد على حدة، ونطابق فواتير تلك العملة فقط
       for (const cur of [...new Set(pending.map((p) => p.currency || 'USDT'))]) {
@@ -253,7 +253,7 @@ export function createApp(d: Deps) {
       await db.from('push_state').upsert({ chain: sk, last_block: cursor, updated_at: new Date(d.now()).toISOString() });
       if (cursor >= head) break;
     }
-    return { head, scanned, settled };
+    return { head, scanned, settled, caughtUp: cursor != null && cursor >= head };
   }
   async function sendHook(url: string, secret: string, payload: unknown) {
     const body = JSON.stringify(payload), ts = Math.floor(d.now() / 1000);
@@ -303,16 +303,19 @@ export function createApp(d: Deps) {
     const { data: pend } = await db.from('pay_invoices').select('id,network,match_hex,exact,currency').eq('status', 'pending').eq('test', false).limit(5000); // التجريبية لا تُراقَب
     const { data: st } = await db.from('push_state').select('chain,last_block').like('chain', 'pay:%');
     const lastOf = Object.fromEntries((st || []).map((s) => [s.chain, Number(s.last_block)]));
-    const report: Record<string, unknown> = {};
+    const report: Record<string, unknown> = {}, okNets: string[] = [];
     await Promise.all(Object.keys(P.NETS).map(async (net) => {
-      try { report[net] = await scanNet(net, (pend || []).filter((p) => p.network === net), lastOf['pay:' + net] ?? null); }
-      catch (e) { report[net] = 'error: ' + String((e as Error)?.message || e).slice(0, 120); }
+      try {
+        const r = await scanNet(net, (pend || []).filter((p) => p.network === net), lastOf['pay:' + net] ?? null); report[net] = r;
+        // تُنهى الفواتير فقط على شبكة نجح مسحها ولحق بآخر كتلة: زبون دفع في الوقت لا تُنهى فاتورته لأن الشبكة كانت متعطلة
+        if (r === 'idle' || (r as { caughtUp: boolean }).caughtUp) okNets.push(net);
+      } catch (e) { report[net] = 'error: ' + String((e as Error)?.message || e).slice(0, 120); }
     }));
     const cut = new Date(d.now() - LATE_GRACE_MIN * 60000).toISOString(), nowIso = new Date(d.now()).toISOString();
-    await db.from('pay_invoices').update({ status: 'expired', hook_state: 'pending', hook_event: 'invoice.expired', hook_next: nowIso, hook_attempts: 0 }).eq('status', 'pending').eq('kind', 'payment').eq('test', false).lt('expires_at', cut);
+    await db.from('pay_invoices').update({ status: 'expired', hook_state: 'pending', hook_event: 'invoice.expired', hook_next: nowIso, hook_attempts: 0 }).eq('status', 'pending').eq('kind', 'payment').eq('test', false).in('network', okNets).lt('expires_at', cut);
     // التجريبية لا تُدفع فعلياً، فلا فترة سماح لها
     await db.from('pay_invoices').update({ status: 'expired', hook_state: 'pending', hook_event: 'invoice.expired', hook_next: nowIso, hook_attempts: 0 }).eq('status', 'pending').eq('kind', 'payment').eq('test', true).lt('expires_at', nowIso);
-    await db.from('pay_invoices').update({ status: 'expired' }).eq('status', 'pending').eq('kind', 'topup').lt('expires_at', cut);
+    await db.from('pay_invoices').update({ status: 'expired' }).eq('status', 'pending').eq('kind', 'topup').in('network', okNets).lt('expires_at', cut);
     await db.from('pay_hook_log').delete().lt('at', new Date(d.now() - 30 * 86400000).toISOString());
     // تنظيف سجلات حدود الطلبات والـ nonce القديمة: الصفحة العامة تضيف سجلاً مع كل تحديث، فلا ننتظر خادم P2P لينظّفها
     if (new Date(d.now()).getUTCMinutes() % 10 === 0) await db.rpc('p2p_cleanup').then(() => {}, () => {});

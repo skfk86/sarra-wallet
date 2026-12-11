@@ -432,14 +432,8 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     return { ok: true, phone_link: on };
   }
   if (action === 'phone.lookup') {
-    const phone = L.normalizePhone(p.phone);
-    await limit(me, 'phone_lookup');
-    const { data: r } = await db.from('profiles').select('address,full_name,evm_address').eq('phone', phone).eq('phone_link', true)
-      .eq('verify_status', 'approved').eq('banned', false).limit(1).maybeSingle();
-    if (!r) throw new Error('PHONE_NOT_FOUND');
-    if (r.address === me) throw new Error('SELF_SEND');
-    // العنوان يُستخدم للإرسال فقط؛ التطبيق لا يعرضه، ويعرض الاسم مخفياً جزئياً
-    return { address: r.address, evm_address: r.evm_address || null, name: L.maskName(r.full_name), phone: L.maskPhone(phone), verified: true };
+    // متوقف: الواجهة لا تستخدمه منذ التحويل بالمعرّف، وكان يسمح بربط أرقام الهواتف بالعناوين
+    throw new Error('NOT_ALLOWED');
   }
 
   // التحويل بمعرّف صُرّة: يعيد عنوانَي المستلم (TRON و0x) فيُرسَل على أي شبكة يختارها المرسل
@@ -974,6 +968,11 @@ Deno.serve(async (req) => {
     const { error: nonceErr } = await db.from('used_nonces').insert({ nonce: m.nonce });
     if (nonceErr) return fail('REPLAY', 401);
     await limit(m.address, 'req');
+    if (m.action === 'id.lookup') {
+      const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || req.headers.get('cf-connecting-ip') || 'unknown';
+      await limit('ip:' + ip, 'id_lookup_ip');
+      await limit('global', 'id_lookup_all');
+    }
     if (Math.random() < 0.02) db.rpc('p2p_cleanup').then(() => {}, () => {});
     return json(await handle(m.action, m.params as Record<string, any>, m.address, typeof body.attachment === 'string' ? body.attachment : ''));
   } catch (e) {
