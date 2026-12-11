@@ -410,3 +410,11 @@ console.log(`\n${pass} اختبارات P2P نجحت`);
   assert.equal(L.presence('garbage', now), 'away');
   console.log('✓ حالة النشاط: درجات تقريبية');
 }
+{
+  // إعلان بيع حده الأدنى 10: يحتاج 10.25 مع هامش الرسوم
+  assert.equal(L.offerOutOfFunds(0n, '10'), true);
+  assert.equal(L.offerOutOfFunds(10_000_000n, '10'), true);
+  assert.equal(L.offerOutOfFunds(10_250_000n, '10'), false);
+  assert.equal(L.offerOutOfFunds(500_000_000n, '10'), false);
+  console.log('✓ إيقاف إعلان البيع تلقائياً عند نفاد الرصيد');
+}
