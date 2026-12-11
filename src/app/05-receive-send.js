@@ -324,6 +324,7 @@
     if (!via) await checkRecipient('tron', to); else { state.recipRisk = null; $('c-risk').hidden = true; }
     var est = await Promise.race([core.estimateTronFee ? core.estimateTronFee(to, state.coin) : null, new Promise(function (r) { setTimeout(function () { r(null); }, 6000); })]).catch(function () { return null; });
     rbtn.disabled = false; rbtn.textContent = 'مراجعة الإرسال';
+    if (!est && state.coin === 'USDT' && state.balances && state.balances.trxUnits < 15000000n) return sendError(WalletCore.errorText(new Error('LOW_TRX_FOR_FEES')));
     if (est && state.balances) {
       var needSun = BigInt(Math.round(est.trx * 1e6)) + (state.coin === 'TRX' ? units : 0n);
       if (needSun > state.balances.trxUnits) return sendError('رصيد TRX لا يكفي لرسوم الشبكة: تحتاج تقريباً ' + est.trx + ' TRX' + (state.coin === 'TRX' ? ' فوق المبلغ' : '') + '، ومتاح ' + state.balances.trx + ' TRX');

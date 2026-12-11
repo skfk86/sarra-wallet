@@ -351,6 +351,13 @@ await t('v2: انتهاء المهلة يرسل invoice.expired مرة واحد�
   await tick(50); assert.equal(db.T.pay_invoices.find((x) => x.id === tp.id)!.status, 'expired'); // الشحن: 60 دقيقة + السماح
   assert.equal(ours().length, 1, 'لا يتكرر، والشحن بلا إشعار');
 });
+await t('شبكة متعطلة: فواتيرها لا تُنهى حتى يعود المسح، ودفع وصل أثناء العطل يُسدَّد بعدها', async () => {
+  const e = (await api('POST', '/v1/invoices', KEY, { amount: '3', network: 'polygon', expires_min: 10 })).j.invoice;
+  rpcFail = 'polygon'; pay('polygon', e.address, units(e.pay_amount));
+  await tick(50); assert.equal(db.T.pay_invoices.find((x) => x.id === e.id)!.status, 'pending', 'العطل لا يُنهي الفاتورة');
+  rpcFail = null; await tick(1); await tick(1);
+  assert.equal(db.T.pay_invoices.find((x) => x.id === e.id)!.status, 'paid');
+});
 await t('v2: سجل الإشعارات وإعادة الإرسال من التطبيق', async () => {
   const log = (await call(signed('pay.hooks'))).j.hooks; assert.ok(log.length >= 3); assert.ok(log.every((x: Row) => 'event' in x && 'status' in x && 'ok' in x));
   assert.ok(new Set(log.map((x: Row) => x.event)).has('invoice.cancelled'));

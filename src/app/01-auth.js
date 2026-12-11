@@ -19,7 +19,41 @@
   $('reveal').onclick = function () { renderWords(state.mnemonic, true); };
   $('words-hide').onclick = function () { var c = $('agree').checked; renderWords(state.mnemonic, false); $('agree').checked = c; $('backup-next').disabled = !c; };
   $('agree').onchange = function () { $('backup-next').disabled = !this.checked; };
-  $('backup-next').onclick = function () { openPin('create'); };
+  // اختبار 3 كلمات قبل المتابعة: مربع التأشير وحده لا يضمن أن المستخدم كتب الكلمات فعلاً
+  function rnd(n) { var a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; }
+  function quizClose() { $('quiz-sheet').classList.remove('show'); $('quiz').textContent = ''; }
+  function quizOpen() {
+    var ws = state.mnemonic.split(' '), pos = [], box = $('quiz');
+    while (pos.length < 3) { var k = rnd(ws.length); if (pos.indexOf(k) < 0) pos.push(k); }
+    pos.sort(function (a, b) { return a - b; });
+    box.textContent = ''; $('quiz-err').hidden = true; $('quiz-ok').disabled = true;
+    pos.forEach(function (i) {
+      var opts = [ws[i]], others = ws.filter(function (w) { return w !== ws[i]; });
+      while (opts.length < 4 && others.length) { var o = others.splice(rnd(others.length), 1)[0]; if (opts.indexOf(o) < 0) opts.push(o); }
+      for (var j = opts.length - 1; j > 0; j--) { var r = rnd(j + 1), t = opts[j]; opts[j] = opts[r]; opts[r] = t; }
+      var row = document.createElement('div'); row.dataset.q = i; row.style.margin = '12px 0';
+      var lb = document.createElement('b'); lb.textContent = 'الكلمة رقم ' + (i + 1); lb.style.cssText = 'display:block;font-size:14px;margin-bottom:6px';
+      var ch = document.createElement('div'); ch.className = 'chips'; ch.style.flexWrap = 'wrap'; ch.dir = 'ltr';
+      opts.forEach(function (w) {
+        var b = document.createElement('button'); b.type = 'button'; b.className = 'chip mono'; b.textContent = w;
+        b.onclick = function () {
+          ch.querySelectorAll('.chip').forEach(function (x) { x.classList.toggle('on', x === b); });
+          $('quiz-ok').disabled = box.querySelectorAll('.chip.on').length < 3; $('quiz-err').hidden = true;
+        };
+        ch.appendChild(b);
+      });
+      row.appendChild(lb); row.appendChild(ch); box.appendChild(row);
+    });
+    $('quiz-sheet').classList.add('show');
+  }
+  $('backup-next').onclick = quizOpen;
+  $('quiz-back').onclick = quizClose;
+  $('quiz-ok').onclick = function () {
+    var ws = state.mnemonic.split(' '), ok = true;
+    $('quiz').querySelectorAll('[data-q]').forEach(function (row) { var on = row.querySelector('.chip.on'); if (!on || on.textContent !== ws[+row.dataset.q]) ok = false; });
+    if (!ok) { var e = $('quiz-err'); e.textContent = 'إجابة غير صحيحة. ارجع للكلمات وتأكد أنك كتبتها كلها بالترتيب.'; e.hidden = false; return; }
+    quizClose(); openPin('create');
+  };
 
   // معاينة الكلمات أثناء الكتابة: العدد، وتمييز الكلمات غير الموجودة في قائمة BIP39
   function mnWords() { return String($('mn-in').value).toLowerCase().replace(/[^a-z]+/g, ' ').trim().split(' ').filter(Boolean); }

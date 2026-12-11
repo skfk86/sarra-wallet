@@ -31,7 +31,7 @@ async def main():
       await pg.wait_for_timeout(2500)
     shot=lambda n: pg.screenshot(path=f'{OUT}/{n}.png')
     await shot('00-welcome')
-    await pg.click('[data-go=create]'); await pg.click('#reveal'); await pg.check('#agree'); await pg.click('#backup-next')
+    await pg.click('[data-go=create]'); await pg.click('#reveal'); _qw=await pg.eval_on_selector_all('#words .mono','e=>e.map(x=>x.textContent)'); await pg.check('#agree'); await pg.click('#backup-next'); await pg.evaluate("ws=>document.querySelectorAll('#quiz [data-q]').forEach(r=>[...r.querySelectorAll('.chip')].find(b=>b.textContent===ws[+r.dataset.q]).click())", _qw); await pg.click('#quiz-ok')
     await pin('135790'); await pin('135790'); await pg.wait_for_timeout(2500); await pg.click('#intro-ok'); await pg.wait_for_timeout(3000)
     await shot('01-home')
     await pg.click('.actions [data-go=receive]'); await pg.wait_for_timeout(1500); await shot('03-receive')

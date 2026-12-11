@@ -104,13 +104,18 @@
   } catch (e) {}
 
   // ===== تنقل =====
+  var SECURE_SCREENS = ['backup', 'reveal', 'import', 'order', 'order-chat'];
+  function setSecure(on) {
+    try { var DK = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.DeviceKey; if (DK && DK.secure) DK.secure({ on: !!on }).catch(function () {}); } catch (e) {}
+  }
   function show(name, push) {
     document.querySelectorAll('.screen').forEach(function (s) { s.classList.remove('active'); });
     if (name !== 'reveal') $('words2').textContent = ''; // لا تبقى الكلمات في الشاشة بعد مغادرتها
     if (name !== 'backup' && name !== 'pin') state.mnemonic = null; // لا تبقى الكلمات في الذاكرة خارج شاشات الإنشاء
     $('s-' + name).classList.add('active');
     // شاشات الكلمات والاستيراد: لا تصوير للشاشة ولا معاينة في التطبيقات الأخيرة (أندرويد)
-    try { var DK = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.DeviceKey; if (DK && DK.secure) DK.secure({ on: name === 'backup' || name === 'reveal' || name === 'import' }).catch(function () {}); } catch (e) {}
+    // ومحادثة صفقة P2P وصفحتها (فيها حساب البنك). باقي الشاشات تبقى قابلة للتصوير للإبلاغ عن الأخطاء
+    setSecure(SECURE_SCREENS.indexOf(name) >= 0);
     if (name !== 'send' && state.payLock) unlockPay(); // قفل دفع فاتورة الشحن يخص شاشة الإرسال فقط
     if (push !== false) state.stack.push(name);
     window.scrollTo(0, 0);
