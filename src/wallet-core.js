@@ -422,7 +422,10 @@
     // سرّ الجهاز من Android Keystore (null في المتصفح والاختبارات: نعود لتشفير PIN وحده)
     async function deviceKey() {
       if (typeof opts.deviceKey !== 'function') return null;
-      try { var k = await opts.deviceKey(); return typeof k === 'string' && k.length >= 40 ? k : null; } catch (e) { return null; }
+      // null فقط حين يؤكد الجهاز أن المفتاح مفقود فعلاً. أي خطأ آخر (Keystore مشغول أو عابر) = «حاول مرة أخرى»،
+      // حتى لا يُطلب من المستخدم حذف محفظته بسبب خطأ مؤقت
+      try { var k = await opts.deviceKey(); return typeof k === 'string' && k.length >= 40 ? k : null; }
+      catch (e) { var m = String((e && (e.message || e.code)) || ''); if (/DEVICE_KEY_LOST/.test(m)) return null; throw new Error('DEVICE_KEY_TEMP'); }
     }
     function keepPublic(box, old) { box.address = old.address; if (old.evmAddress) box.evmAddress = old.evmAddress; return box; }
 
@@ -658,6 +661,10 @@
       },
 
       // حفظ المحفظة مشفّرة برمز PIN
+      // «نسيت الرمز»: الكلمات تطابق المحفظة المحفوظة على هذا الجهاز؟ (لا نحذف شيئاً قبل التأكد)
+      mnemonicMatches: async function (m) {
+        try { var raw = await storage().get(VAULT_KEY); if (!raw) return false; return accountFromMnemonic(m).address === JSON.parse(raw).address; } catch (e) { return false; }
+      },
       saveWallet: async function (mnemonic, pin) {
         if (!/^\d{6}$/.test(pin)) throw new Error('PIN_FORMAT');
         var acc = accountFromMnemonic(mnemonic);
@@ -1234,6 +1241,7 @@
     INVALID_AMOUNT: 'المبلغ غير صحيح. للكسور استخدم النقطة، مثل 1.5',
     AMOUNT_TOO_SMALL: 'المبلغ صغير جداً لهذه العملة. اكتب مبلغاً أكبر',
     TOO_MANY_DECIMALS: 'عدد الخانات العشرية أكبر من المسموح لهذه العملة. اكتب رقماً أقل خانات',
+    DEVICE_KEY_TEMP: 'تعذّر الوصول لمفتاح الحماية في هاتفك مؤقتاً. أغلق التطبيق وافتحه، ثم حاول مرة أخرى. محفظتك سليمة ولا تحذفها',
     DEVICE_KEY_LOST: 'تعذّر الوصول لمفتاح الحماية المحفوظ في هاتفك (يحدث بعد إعادة ضبط الهاتف أو نقل البيانات). احذف المحفظة من الأمان واستعدها بكلماتك الـ 12، فأموالك آمنة على الشبكة',
     WRONG_PIN: 'رمز القفل غير صحيح',
     LOCKED_OUT: 'محاولات كثيرة خاطئة. انتظر قليلاً ثم حاول مجدداً',

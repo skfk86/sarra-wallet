@@ -75,7 +75,11 @@ public class DeviceKeyPlugin extends Plugin {
             r.put("key", Base64.encodeToString(secret, Base64.NO_WRAP));
             java.util.Arrays.fill(secret, (byte) 0);
             call.resolve(r);
+        } catch (android.security.keystore.KeyPermanentlyInvalidatedException | javax.crypto.AEADBadTagException e) {
+            // المفتاح أُبطل نهائياً أو لم يعد يفك السرّ: فقدان حقيقي
+            call.reject("DEVICE_KEY_LOST");
         } catch (Exception e) {
+            // خطأ عابر (Keystore مشغول...): التطبيق يعرض «حاول مرة أخرى» ولا يطلب الحذف
             call.reject("DEVICE_KEY_ERROR");
         }
     }

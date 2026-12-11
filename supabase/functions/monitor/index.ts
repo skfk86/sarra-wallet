@@ -11,11 +11,13 @@ Deno.serve(async (req) => {
   const get = (k: string) => (cfg || []).find((r) => r.k === k)?.v || '';
   if (!L.secretOk(req.headers.get('x-cron'), get('cron_secret'))) return new Response('forbidden', { status: 403 });
   const now = Date.now();
-  const [{ data: scans }, { data: orders }] = await Promise.all([
+  const [{ data: scans }, { data: orders }, { data: events }] = await Promise.all([
     db.from('push_state').select('chain,updated_at'),
-    db.from('orders').select('id,status,updated_at').in('status', [...L.FAILED, ...L.OPEN]).limit(500)
+    db.from('orders').select('id,status,updated_at').in('status', [...L.FAILED, ...L.OPEN, ...L.MIDWAY]).limit(500),
+    db.from('audit_log').select('order_id,event').in('event', L.WATCH_EVENTS).gte('created_at', new Date(now - 3600000).toISOString()).limit(50)
   ]);
-  const list = L.alerts(now, scans || [], orders || []);
+  const list = L.alerts(now, scans || [], orders || [], events || []);
+  list.push(L.HEARTBEAT); // نبضة يومية: غيابها يعني أن المراقبة نفسها متوقفة
   let sent: Record<string, number> = {}; try { sent = JSON.parse(get('monitor_sent') || '{}'); } catch { /* */ }
   const fresh = list.filter((m) => L.due(m, sent, now));
   const tok = env('TELEGRAM_BOT_TOKEN'), chat = env('TELEGRAM_CHAT_ID');

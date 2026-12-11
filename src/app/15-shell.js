@@ -10,11 +10,24 @@
   };
 
   // ===== نسيت الرمز =====
-  $('forgot-pin').onclick = function () { $('forgot-sheet').classList.add('show'); };
-  $('forgot-no').onclick = function () { $('forgot-sheet').classList.remove('show'); };
+  // الكلمات أولاً: نتأكد أنها تُخرج نفس عنوان المحفظة المحفوظة، ثم نعيد التشفير برمز جديد (بلا حذف ولا فقدان للسجل)
+  function forgotClose() { $('forgot-sheet').classList.remove('show'); $('forgot-mn').value = ''; $('forgot-err').hidden = true; }
+  $('forgot-pin').onclick = function () { $('forgot-mn').value = ''; $('forgot-err').hidden = true; $('forgot-sheet').classList.add('show'); };
+  $('forgot-no').onclick = forgotClose;
   $('forgot-yes').onclick = async function () {
-    $('forgot-sheet').classList.remove('show');
-    await wipeAndRestart('import');
+    var m = $('forgot-mn').value, err = $('forgot-err');
+    if (!core.validateMnemonic(m)) { err.textContent = 'الكلمات غير صحيحة. اكتب الـ12 كلمة (أو 24) بالترتيب كما على الورقة.'; err.hidden = false; return; }
+    if (!(await core.mnemonicMatches(m))) { err.textContent = 'هذه الكلمات لمحفظة أخرى، وليست للمحفظة المحفوظة على هذا الجهاز.'; err.hidden = false; return; }
+    forgotClose();
+    await bioDisable(); // البصمة كانت مربوطة بالرمز القديم
+    state.mnemonic = m; state.pinRecover = true;
+    openPin('create');
+  };
+  $('forgot-wipe').onclick = async function () {
+    var t = await askConfirm('بدون الكلمات لن تستطيع الوصول لأموال هذه المحفظة أبداً بعد حذفها. للتأكيد اكتب: احذف', true, 'حذف نهائي', 'رجوع');
+    if (typeof t !== 'string') return;
+    if (t.trim() !== 'احذف') return toast('لم يُحذف شيء', true);
+    forgotClose(); await wipeAndRestart('import');
   };
 
   // بعد حذف المحفظة نعيد تشغيل التطبيق من الصفر: لا يبقى في الذاكرة أي شيء من المحفظة القديمة

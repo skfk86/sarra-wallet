@@ -178,7 +178,7 @@
           await core.saveWallet(state.mnemonic, pin);
           state.mnemonic = null; state.firstPin = '';
           resetTo('home');
-          showIntro();
+          if (state.pinRecover) { state.pinRecover = false; toast('تم تعيين رمز جديد'); } else showIntro();
         } else {
           await core.changePin(state.oldPin, pin);
           if (bioEnabled()) { try { await bioSavePin(pin); } catch (e) { await bioDisable(); } }
