@@ -80,7 +80,7 @@
     catch (e) { toast('اضغط مطوّلاً في الخانة واختر «لصق»', true); }
   };
   // الكلمات لا تبقى في حافظة الهاتف بعد استخدامها (لوحات المفاتيح ومزامنة الحافظة قد تقرأها)
-  function wipeClipboard() { try { if (P.Clipboard) P.Clipboard.write({ string: ' ' }); else if (navigator.clipboard) navigator.clipboard.writeText(' '); } catch (e) {} }
+  function wipeClipboard() { try { var r = P.Clipboard ? P.Clipboard.write({ string: ' ' }) : navigator.clipboard ? navigator.clipboard.writeText(' ') : null; if (r && r.catch) r.catch(function () {}); } catch (e) {} }
   $('import-next').onclick = function () {
     var m = $('mn-in').value;
     if (!core.validateMnemonic(m)) {
