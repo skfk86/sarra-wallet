@@ -260,6 +260,7 @@
     brReset();
     var amt = readAmt('br-amt', brErr); if (amt === null) return;
     if (!(Number(amt) > 0)) return brErr('أدخل المبلغ');
+    if (BR.from === 'tron' && !CFG.lifiTron) return brErr(WalletCore.errorText(new Error('BRIDGE_TRON_OFF')));
     var bal = balOn(BR.coin, BR.from); if (bal != null && Number(amt) > bal) return brErr('الرصيد غير كافٍ على هذه الشبكة');
     var btn = this; btn.disabled = true; btn.textContent = 'جارٍ جلب السعر…';
     try {

@@ -79,6 +79,8 @@
     try { var t = P.Clipboard ? (await P.Clipboard.read()).value : await navigator.clipboard.readText(); if (t) { $('mn-in').value = String(t).trim(); mnPreview(); } else toast('الحافظة فارغة', true); }
     catch (e) { toast('اضغط مطوّلاً في الخانة واختر «لصق»', true); }
   };
+  // الكلمات لا تبقى في حافظة الهاتف بعد استخدامها (لوحات المفاتيح ومزامنة الحافظة قد تقرأها)
+  function wipeClipboard() { try { if (P.Clipboard) P.Clipboard.write({ string: ' ' }); else if (navigator.clipboard) navigator.clipboard.writeText(' '); } catch (e) {} }
   $('import-next').onclick = function () {
     var m = $('mn-in').value;
     if (!core.validateMnemonic(m)) {
@@ -88,7 +90,7 @@
       return;
     }
     state.mnemonic = m;
-    $('mn-in').value = ''; mnPreview();
+    $('mn-in').value = ''; mnPreview(); wipeClipboard();
     openPin('create');
   };
 
