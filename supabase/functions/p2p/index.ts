@@ -643,6 +643,15 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       if (role === 'admin') { const mb = L.markSettledBlocked(o as any, String(p.action), p.confirmed_paid, Date.now()); if (mb) throw new Error(mb); }
       const tr = L.transitionFor(o as L.Order, role, String(p.action), Date.now());
       if (p.action === 'cancel') await limit(me, 'order_cancel');
+      // إلغاء طلب بانتظار الإيداع: نسأل OxaPay أولاً. إيداع وصل = يُعلَّم مموّلاً بدل إلغاء طلب فيه أموال البائع،
+      // وإيداع في الطريق = ننتظره. تعذّر السؤال = لا إلغاء الآن (كما في الإلغاء التلقائي عند انتهاء المهلة)
+      if (p.action === 'cancel' && o.status === 'awaiting_deposit' && o.deposit_track_id) {
+        let info: any = null;
+        try { info = await paymentInfo(o.deposit_track_id); } catch { throw new Error('DEPOSIT_CHECK_FAILED'); }
+        if (L.paymentMatches(info, o)) { await markFunded(o); await audit(o.id, me, 'cancel_blocked_funded', {}); throw new Error('DEPOSIT_ARRIVED'); }
+        const blocked = L.cancelBlockedByDeposit(info);
+        if (blocked) { await audit(o.id, me, 'cancel_blocked', { status: info?.status ?? null }); throw new Error(blocked); }
+      }
       const patch: Record<string, any> = { status: tr.to };
       if (tr.to === 'paid') patch.paid_at = new Date().toISOString();
       if (tr.to === 'disputed') { patch.dispute_by = me; patch.dispute_reason = (() => { try { return L.cleanChatBody(p.reason).slice(0, 500); } catch { return ''; } })(); }

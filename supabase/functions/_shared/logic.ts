@@ -125,6 +125,16 @@ export function isPaidStatus(s: unknown): boolean {
   return typeof s === 'string' && s.toLowerCase() === 'paid';
 }
 
+// هل يمنع رد OxaPay إلغاء طلب بانتظار الإيداع؟ (إلغاء يدوي بينما الإيداع وصل أو في الطريق = استرداد متأخر يدفع البائع رسومه)
+// null = يجوز الإلغاء. DEPOSIT_ARRIVED = مدفوع. DEPOSIT_PENDING = معاملة وصلت وتنتظر التأكيد
+export function cancelBlockedByDeposit(info: Record<string, any> | null | undefined): string | null {
+  if (!info) return null;
+  if (isPaidStatus(info.status)) return 'DEPOSIT_ARRIVED';
+  const st = String(info.status || '').toLowerCase();
+  if (st === 'paying' || st === 'confirming' || (Array.isArray(info.txs) && info.txs.length > 0)) return 'DEPOSIT_PENDING';
+  return null;
+}
+
 export function validateOffer(p: Record<string, unknown>, minTrade: number) {
   const num = (k: string) => { const v = Number(p[k]); if (!isFinite(v) || v <= 0) throw new Error('BAD_' + k.toUpperCase()); return v; };
   const price = num('price_sdg'), min = num('min_usdt'), max = num('max_usdt'), amount = num('amount_usdt');

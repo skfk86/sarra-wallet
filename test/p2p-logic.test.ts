@@ -328,6 +328,14 @@ t('الاسم المستعار لا ينتحل الإدارة ولا يخفي م
   assert.equal(L.cleanNickname('Ali_99'), 'Ali_99');
   for (const bad of ['المشرف', 'دعم صرة', 'Sarra Support', 'ad min', 'ادمن', 'صُرّة', 'x', '<b>x</b>']) assert.throws(() => L.cleanNickname(bad), /NICKNAME/, bad);
 });
+t('الإلغاء اليدوي قبل الإيداع: لا إلغاء إن وصل الإيداع أو كان في الطريق', () => {
+  assert.equal(L.cancelBlockedByDeposit(null), null);
+  assert.equal(L.cancelBlockedByDeposit({ status: 'Waiting', txs: [] }), null);
+  assert.equal(L.cancelBlockedByDeposit({ status: 'Expired' }), null);
+  assert.equal(L.cancelBlockedByDeposit({ status: 'Paid' }), 'DEPOSIT_ARRIVED');
+  assert.equal(L.cancelBlockedByDeposit({ status: 'Paying' }), 'DEPOSIT_PENDING');
+  assert.equal(L.cancelBlockedByDeposit({ status: 'Waiting', txs: [{ amount: 10, currency: 'USDT' }] }), 'DEPOSIT_PENDING');
+});
 t('حارس الدفع: الصفقة الصحيحة تمر كما هي (تحرير وإرجاع)', () => {
   const ord = { id: 'ord-1', amount_usdt: '100', deposit_track_id: 'trk-1' }, info = { status: 'Paid', amount: 100, currency: 'USDT', order_id: 'ord-1', track_id: 'trk-1' };
   assert.equal(L.payoutGuard(info, ord, L.buyerReceives('100', L.tradeFee('100', 50, '1')), '1000'), null); // تحرير للمشتري
