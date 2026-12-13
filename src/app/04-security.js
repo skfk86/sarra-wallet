@@ -143,7 +143,6 @@
     if (bioEnabled()) { bioDisable().then(function () { prepareSecurity(); toast('تم إيقاف البصمة'); }); return; }
     openPin('verify', async function (pin) {
       try {
-        await bioVerify('تفعيل البصمة');
         await bioSavePin(pin);
         setBioFlag(true);
         toast('تم تفعيل البصمة');

@@ -195,6 +195,14 @@
     });
   }
 
+  // قفل تلقائي والتطبيق مفتوح: 5 دقائق بلا لمس تُقفل المحفظة (ولا تُقفل أثناء إرسال جارٍ)
+  var IDLE_LOCK_MS = 5 * 60000, lastTouch = Date.now();
+  ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) { document.addEventListener(ev, function () { lastTouch = Date.now(); }, { capture: true, passive: true }); });
+  setInterval(function () {
+    if (Date.now() - lastTouch < IDLE_LOCK_MS || state.txBusy || !core.isUnlocked() || document.hidden) return;
+    lastTouch = Date.now(); state.resume = state.stack.slice(); core.lock(); openPin('unlock');
+  }, 20000);
+
   // ===== Toast =====
   var toastTimer;
   // رسالة عائمة بأيقونة ونوع واضح: نجاح، خطأ، تنبيه، معلومة. مدتها تناسب طولها، ولا تحجب اللمس عمّا تحتها
