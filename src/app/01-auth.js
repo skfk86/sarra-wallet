@@ -122,26 +122,55 @@
     if (!Bio) return false;
     try { var r = await Bio.isAvailable(); return !!r.isAvailable; } catch (e) { return false; }
   }
+  // الرمز يُشفَّر بمفتاح Keystore لا يعمل إلا ببصمة حيّة (BIOMETRY_CURRENT_SET): إضافة بصمة جديدة للهاتف تُبطله.
+  // الأجهزة التي يرفض عتادها ذلك تعود للطريقة القديمة (Keystore بلا ربط + تحقق بالبصمة قبل القراءة)
+  function bioSecure() { try { return localStorage.getItem('sarra.bio.sec') === '1'; } catch (e) { return false; } }
+  function setBioSecure(v) { try { localStorage.setItem('sarra.bio.sec', v ? '1' : '0'); } catch (e) {} }
+  async function bioReadPin(title) {
+    if (bioSecure()) {
+      try { var s = await Bio.getSecureCredentials({ server: BIO_SERVER, title: title, reason: title, negativeButtonText: 'استخدم الرمز' }); return s.password; }
+      catch (e) {
+        // أُضيفت بصمة جديدة للهاتف أو حُذف المفتاح: يبطل الحفظ، فنوقف البصمة ويفتح المستخدم بالرمز ثم يفعّلها من جديد
+        if (/invalidat|not found|no protected|permanently/i.test(String((e && (e.message || e.code)) || ''))) { await bioDisable(); toast('تغيّرت بصمات الهاتف، فأُوقفت البصمة. افتح بالرمز وفعّلها من الأمان', true); }
+        throw e;
+      }
+    }
+    await Bio.verifyIdentity({ reason: title, title: title, subtitle: 'صُرّة', negativeButtonText: 'استخدم الرمز' });
+    var c = await Bio.getCredentials({ server: BIO_SERVER });
+    bioUpgrade(c.password);
+    return c.password;
+  }
+  // ترقية من حفظوا الرمز بالطريقة القديمة: مرة واحدة، وإن فشلت تبقى القديمة تعمل
+  function bioUpgrade(pin) {
+    if (state.bioUpg) return; state.bioUpg = 1;
+    setTimeout(function () { bioStoreSecure(pin).catch(function () {}); }, 1500);
+  }
+  async function bioStoreSecure(pin) {
+    await Bio.setCredentials({ username: 'pin', password: pin, server: BIO_SERVER, accessControl: 1, title: 'حماية رمز القفل بالبصمة', negativeButtonText: 'إلغاء' });
+    setBioSecure(true);
+  }
   function bioVerify(title) {
-    return Bio.verifyIdentity({ reason: title, title: title, subtitle: 'صُرّة', negativeButtonText: 'استخدم الرمز' }).then(async function () {
-      // إن أُقفلت المحفظة في الخلفية نعيد فتحها بالرمز المحفوظ بالبصمة، وإلا تفشل العملية بـ "افتح القفل أولاً"
-      if (!core.isUnlocked()) { var c = await Bio.getCredentials({ server: BIO_SERVER }); await core.unlock(c.password); }
+    return bioReadPin(title).then(async function (pin) {
+      // إن أُقفلت المحفظة في الخلفية نعيد فتحها بالرمز المحفوظ بالبصمة
+      if (!core.isUnlocked()) await core.unlock(pin);
     });
   }
   async function bioForPin() {
     if (!bioEnabled()) return;
     try {
-      await bioVerify(state.pinMode === 'unlock' ? 'فتح المحفظة' : 'تأكيد هويتك');
-      var c = await Bio.getCredentials({ server: BIO_SERVER });
-      if (c && c.password && !state.pinBusy) { state.pinBusy = true; state.pin = c.password; renderDots(); pinComplete(); }
+      var pin = await bioReadPin(state.pinMode === 'unlock' ? 'فتح المحفظة' : 'تأكيد هويتك');
+      if (pin && !state.pinBusy) { state.pinBusy = true; state.pin = pin; renderDots(); pinComplete(); }
     } catch (e) { /* أُلغيت البصمة: يكمل المستخدم بالرمز */ }
   }
   async function bioSavePin(pin) {
+    try { await bioStoreSecure(pin); return; } catch (e) { if (e && /cancel/i.test(String(e.message || e.code || ''))) throw e; }
+    setBioSecure(false);
+    await Bio.verifyIdentity({ reason: 'تفعيل البصمة', title: 'تفعيل البصمة', subtitle: 'صُرّة', negativeButtonText: 'إلغاء' });
     await Bio.setCredentials({ username: 'pin', password: pin, server: BIO_SERVER });
   }
   async function bioDisable() {
     try { if (Bio) await Bio.deleteCredentials({ server: BIO_SERVER }); } catch (e) {}
-    setBioFlag(false);
+    setBioFlag(false); setBioSecure(false);
   }
 
   function openPin(mode, cb) {
