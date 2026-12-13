@@ -12,6 +12,7 @@ on:
 
 jobs:
   setup:
+    if: github.ref == 'refs/heads/main' # أسرار التوقيع والنشر لا تُستخدم من فرع غير مراجع
     runs-on: ubuntu-latest
     steps:
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4

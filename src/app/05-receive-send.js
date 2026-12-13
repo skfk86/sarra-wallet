@@ -294,8 +294,8 @@
       if (nat != null && nat === 0n) return sendError('تحتاج ' + n.native + ' في محفظتك على ' + n.name + ' لدفع رسوم الإرسال');
       state.pending = { to: to, amt: WalletCore.fromUnits(eu, dec), coin: state.coin, net: state.sendNet, phone: ephone || (esid ? String(esid) : null), via: evia };
       $('c-amt').textContent = state.pending.amt + ' ' + state.coin;
-      if (evia) { $('c-to').textContent = recipLabel(evia); $('c-to').classList.remove('mono'); $('c-to').style.direction = 'rtl'; }
-      else { $('c-to').textContent = to; $('c-to').classList.add('mono'); $('c-to').style.direction = ''; }
+      if (evia) { $('c-to').textContent = recipLabel(evia) + '\n' + to; $('c-to').classList.remove('mono'); $('c-to').style.direction = 'rtl'; $('c-to').style.whiteSpace = 'pre-line'; $('c-to').style.wordBreak = 'break-all'; }
+      else { $('c-to').textContent = to; $('c-to').classList.add('mono'); $('c-to').style.direction = ''; $('c-to').style.whiteSpace = ''; $('c-to').style.wordBreak = ''; }
       $('c-net').textContent = n.name + ' (' + n.short + ')';
       $('c-fee').textContent = 'تُدفع بعملة ' + n.native + ' من رصيدك' + (n.key === 'bsc' || n.key === 'polygon' ? ' (عادة أقل من $0.05)' : '');
       $('c-cheaper').hidden = true; $('c-cheaper-go').hidden = true;
@@ -335,9 +335,9 @@
     if (cheap) $('c-cheaper-t').textContent = '💡 نفس التحويل على BNB Chain (BEP20) يكلّف عادة أقل من $0.05. إن كان المستلم يقبل BEP20 (مثل Binance) فاطلب منه عنوانه على BNB Chain.';
     state.pending = { to: to, amt: WalletCore.fromUnits(units, 6), coin: state.coin, via: via, phone: phone || null };
     $('c-amt').textContent = state.pending.amt + ' ' + state.coin;
-    // بالرقم: نعرض الاسم المخفي جزئياً والرقم، ولا نعرض العنوان
-    if (via) { $('c-to').textContent = recipLabel(via); $('c-to').classList.remove('mono'); $('c-to').style.direction = 'rtl'; }
-    else { $('c-to').textContent = to; $('c-to').classList.add('mono'); $('c-to').style.direction = ''; }
+    // بالرقم: الاسم المخفي جزئياً والرقم، ومعه العنوان الكامل الذي سيُرسل إليه فعلاً (ليطابقه المستخدم إن أراد)
+    if (via) { $('c-to').textContent = recipLabel(via) + '\n' + to; $('c-to').classList.remove('mono'); $('c-to').style.direction = 'rtl'; $('c-to').style.whiteSpace = 'pre-line'; $('c-to').style.wordBreak = 'break-all'; }
+    else { $('c-to').textContent = to; $('c-to').classList.add('mono'); $('c-to').style.direction = ''; $('c-to').style.whiteSpace = ''; $('c-to').style.wordBreak = ''; }
     $('sheet').classList.add('show');
   };
   $('cancel-send').onclick = function () { $('sheet').classList.remove('show'); };

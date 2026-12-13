@@ -211,7 +211,9 @@ async function expireStale(o: Record<string, any>) {
       else if (info && L.isPaidStatus(info.status)) return o; // مدفوع بمبلغ مختلف: يبقى للمراجعة ولا يُلغى صامتاً
     }
     const { data } = await db.from('orders').update({ status: 'cancelled' }).eq('id', o.id).eq('status', 'awaiting_deposit').select().maybeSingle();
-    if (data) { await db.rpc('p2p_unreserve_order', { p_order: o.id }); await bumpCancel(o.seller); await audit(o.id, null, 'deposit_expired'); o.status = 'cancelled'; }
+    // لا نحسب الانتهاء على بائع إعلان بيع: طلب فتحه غيره ولم يودع فيه قد يكون إغراقاً بمحافظ وهمية.
+    // في إعلان الشراء البائع هو من فتح الطلب، فعدم إيداعه يُحسب عليه
+    if (data) { await db.rpc('p2p_unreserve_order', { p_order: o.id }); if (o.side === 'buy') await bumpCancel(o.seller); await audit(o.id, null, 'deposit_expired'); o.status = 'cancelled'; }
   }
   return o;
 }
@@ -562,6 +564,9 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     // حد الطلبات المفتوحة يخص الطلبات التي فتحتها أنت (لا الطلبات التي وصلت لإعلاناتك)
     const { data: open } = await db.from('orders').select('id').or(`and(side.eq.sell,buyer.eq.${me}),and(side.eq.buy,seller.eq.${me})`).in('status', ['awaiting_deposit', 'funded', 'paid']);
     if ((open || []).length >= 3) throw new Error('TOO_MANY_OPEN');
+    // حد الطلبات المعلّقة (بانتظار الإيداع) على الإعلان الواحد: يمنع إخفاء إعلان بائع بطلبات وهمية متكررة
+    const { count: waiting } = await db.from('orders').select('id', { count: 'exact', head: true }).eq('offer_id', offer.id).eq('status', 'awaiting_deposit');
+    if ((waiting || 0) >= L.MAX_WAITING_PER_OFFER) throw new Error('OFFER_BUSY');
     const network = offer.network === 'BEP20' ? 'BEP20' : 'TRC20';
     const { data: sp } = await db.from('profiles').select('evm_address').eq('address', seller).maybeSingle();
     const { data: bp } = await db.from('profiles').select('evm_address').eq('address', buyer).maybeSingle();
@@ -858,6 +863,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
   }
   if (action === 'admin.user.get') {
     const addr = String(p.address || '');
+    if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(addr)) throw new Error('BAD_ADDRESS'); // يدخل لاحقاً في فلتر .or()
     const { data: u } = await db.from('profiles').select('address,nickname,full_name,phone,bankak_account,verify_status,verify_note,verified_at,banned,restricted_until,restrict_reason,trades_completed,disputes_lost,cancels,last_seen_at,sarra_id,evm_address,phone_link').eq('address', addr).maybeSingle();
     if (!u) throw new Error('NOT_FOUND');
     const [{ data: offs }, { data: ords }] = await Promise.all([
@@ -999,7 +1005,8 @@ Deno.serve(async (req) => {
     if (nonceErr) return fail('REPLAY', 401);
     await limit(m.address, 'req');
     if (m.action === 'id.lookup') {
-      const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || req.headers.get('cf-connecting-ip') || 'unknown';
+      // cf-connecting-ip تضعه Cloudflare أمام Supabase ولا يستطيع العميل تزويره (أول عنصر في x-forwarded-for يستطيع)
+      const ip = (req.headers.get('cf-connecting-ip') || '').trim() || (req.headers.get('x-forwarded-for') || '').split(',').pop()!.trim() || 'unknown';
       await limit('ip:' + ip, 'id_lookup_ip');
       await limit('global', 'id_lookup_all');
     }

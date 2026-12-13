@@ -169,6 +169,34 @@ await t('الحظر المؤقت بعد 5 محاولات خاطئة', async () =
   await core2.wipe();
 });
 
+await t('تقديم ساعة الهاتف لا يمنح محاولات بلا حد: بعد 15 خطأ لا يُقبل حتى الرمز الصحيح', async () => {
+  const core = W.createCore(); const m = core.generateMnemonic();
+  await core.saveWallet(m, '246810'); core.lock();
+  const real = Date.now; let shift = 0; Date.now = () => real() + shift;
+  try {
+    for (let i = 0; i < 15; i++) { shift += 2 * 3600000; await assert.rejects(core.unlock('999999'), /WRONG_PIN|LOCKED_OUT|PIN_EXHAUSTED/); }
+    shift += 24 * 3600000;
+    await assert.rejects(core.unlock('246810'), /PIN_EXHAUSTED/);
+    await assert.rejects(core.verifyPin('246810'), /PIN_EXHAUSTED/);
+  } finally { Date.now = real; }
+  // الاستعادة بالكلمات تعيد فتح المحفظة وتصفّر العدّاد
+  await core.saveWallet(m, '135790'); core.lock();
+  await core.unlock('135790');
+  await core.wipe();
+});
+
+await t('إرجاع الساعة للخلف بعد الحظر لا يفكّه', async () => {
+  const core = W.createCore();
+  await core.saveWallet(core.generateMnemonic(), '246810'); core.lock();
+  const real = Date.now; let shift = 0; Date.now = () => real() + shift;
+  try {
+    for (let i = 0; i < 5; i++) await assert.rejects(core.unlock('999999'), /WRONG_PIN|LOCKED_OUT/);
+    shift = -10 * 3600000;
+    await assert.rejects(core.unlock('246810'), /LOCKED_OUT/);
+  } finally { Date.now = real; }
+  await core.wipe();
+});
+
 await t('محاولات التحقق الخاطئة تُحسب ضمن الحظر', async () => {
   const core = W.createCore();
   await core.saveWallet(core.generateMnemonic(), '135790');
@@ -276,6 +304,10 @@ const goodQ = () => ({ fromNet: 'bsc', toNet: 'polygon', units: 5n * 10n ** 18n,
 const ctx = { chainId: 56, toChainId: 137, toIsEvm: true, fromAddr: ME };
 const bad = (mut, why) => { const q = goodQ(); mut(q); assert.throws(() => W.checkBridgeQuote(q, ctx), (e) => e.message === 'ROUTE_MISMATCH' && (!why || e.raw === why), why); };
 await t('عرض نقل سليم يُقبل', () => { W.checkBridgeQuote(goodQ(), ctx); });
+await t('المستلم يجب أن يكون معامل ABI كاملاً لا نصاً مخفياً في أي مكان', () => {
+  bad((q) => { q.tx.data = '0xdeadbeef' + '00'.repeat(5) + ME.slice(2).toLowerCase() + '00'.repeat(39); }, 'receiver');
+  bad((q) => { q.tx.data = '0xdeadbeef' + 'ff'.repeat(12) + ME.slice(2).toLowerCase(); }, 'receiver');
+});
 await t('عرض بانزلاق مفرط أو حد أدنى منخفض يُرفض', () => {
   bad((q) => { q.action.slippage = 0.2; }, 'slippage');
   bad((q) => { q.toAmount = '100'; q.toAmountMin = '50'; }, 'minOut');

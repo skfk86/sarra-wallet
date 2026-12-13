@@ -4,6 +4,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import * as L from './logic.ts';
 import { sa, fcm } from '../_shared/fcm.ts';
+import { safeEq } from '../_shared/pay.ts';
 
 const env = (k: string, d = '') => (Deno.env.get(k) ?? d).trim();
 const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
@@ -48,7 +49,7 @@ async function send(token: string, e: L.Ev): Promise<'ok' | 'gone' | 'err'> {
 // مسح واحد؛ المؤشرات (آخر كتلة) تُحفظ في القاعدة آخر كل مسح فالمسح الثاني يكمل من حيث انتهى الأول
 async function scan(req: Request): Promise<Response> {
   const { data: cfg } = await db.from('push_cfg').select('v').eq('k', 'cron_secret').maybeSingle();
-  if (!cfg || req.headers.get('x-cron') !== cfg.v) return new Response('forbidden', { status: 403 });
+  if (!cfg || !safeEq(req.headers.get('x-cron') || '', String(cfg.v))) return new Response('forbidden', { status: 403 });
   if (!sa || !sa.private_key) return Response.json({ ok: false, error: 'FCM_SERVICE_ACCOUNT_MISSING' });
 
   // الأجهزة المسجّلة: hex20 → رموز (للتحويلات)، وعنوان المحفظة → رموز (لإشعارات P2P)

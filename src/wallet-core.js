@@ -294,7 +294,15 @@
   // ===== كائن المحفظة =====
   // رسوم EIP-1559 آمنة: إكرامية لا تقل عن حد الشبكة (Polygon)، وسقف يكفي ضعف الرسوم الأساسية.
   // تعيد حقول الرسوم للمعاملة، وprice = أقصى سعر غاز للتحقق من كفاية الرصيد
+  // سقف لسعر الغاز لكل شبكة: خادم شبكة خبيث أو معطوب لا يستطيع جعل المعاملة تستهلك رصيد الرسوم كله.
+  // السقوف أعلى بكثير من أعلى ذروة معتادة، فلا تعيق الاستخدام العادي
+  var GAS_CAP_GWEI = { 1: 500n, 56: 50n, 137: 5000n };
   async function evmFees(p, c) {
+    var r = await evmFees0(p, c), cap = GAS_CAP_GWEI[c.id];
+    if (cap && r.price > cap * 1000000000n) throw new Error('GAS_TOO_HIGH');
+    return r;
+  }
+  async function evmFees0(p, c) {
     var gwei = 1000000000n;
     if (c.minTipGwei) {
       // Polygon: لا نستخدم getFeeData لأن ethers يستدعي فيه «محطة غاز Polygon» الخارجية (gasstation.polygon.technology)،
@@ -358,7 +366,14 @@
     if (!native && val > 10n ** 16n) throw routeBad('value');
     if (native && val > q.units + q.units / 50n) throw routeBad('value');
     // عنوان المستلم (عنواننا) يجب أن يظهر داخل بيانات الاستدعاء حين تكون الوجهة شبكة EVM
-    if (ctx.toIsEvm && data.indexOf(String(q.toAddr).toLowerCase().replace(/^0x/, '')) < 0) throw routeBad('receiver');
+    // نطلبه كمعامل ABI كامل (32 بايت على حدّ كلمة) لا مجرد نص في أي مكان: يصعّب إخفاء مستلم آخر مع ذكر عنواننا عرضاً
+    if (ctx.toIsEvm && !abiHasAddr(data, q.toAddr)) throw routeBad('receiver');
+  }
+  function abiHasAddr(data, addr) {
+    var w = '000000000000000000000000' + String(addr || '').toLowerCase().replace(/^0x/, ''), body = String(data || '').toLowerCase().replace(/^0x/, '').slice(8);
+    if (w.length !== 64) return false;
+    for (var i = 0; i + 64 <= body.length; i += 64) if (body.substr(i, 64) === w) return true;
+    return false;
   }
   // قارئ protobuf صغير (varint وحقول الطول فقط، وهو كل ما في معاملات ترون)
   function hexBytes(h) { h = String(h || '').replace(/^0x/, ''); if (!h || h.length % 2 || /[^0-9a-f]/i.test(h)) throw routeBad('hex'); var o = new Uint8Array(h.length / 2); for (var i = 0; i < o.length; i++) o[i] = parseInt(h.substr(i * 2, 2), 16); return o; }
@@ -438,6 +453,11 @@
     }
     async function openVault(pin) {
       var g = await readGuard();
+      // حدّ نهائي: بعد 15 محاولة خاطئة لا يُقبل أي رمز، والطريق الوحيد كلمات الاسترجاع («نسيت الرمز»).
+      // يمنع تجاوز الحظر بتقديم ساعة الهاتف: تقديمها يختصر الانتظار لكنه لا يزيد عدد المحاولات
+      if (g.fails >= 15) throw new Error('PIN_EXHAUSTED');
+      // إرجاع الساعة للخلف بعد خطأ: نعيد بدء الحظر من الآن بدل قبوله
+      if (g.at && Date.now() < g.at && g.fails >= 5) { g.until = Date.now() + 3600000; g.at = Date.now(); await storage().set(GUARD_KEY, JSON.stringify(g)); }
       if (Date.now() < g.until) throw new Error('LOCKED_OUT');
       var raw = await storage().get(VAULT_KEY);
       if (!raw) throw new Error('NO_WALLET');
@@ -454,7 +474,8 @@
         }
         return { box: box, mnemonic: mnemonic };
       } catch (e) {
-        g.fails++;
+        g.fails++; g.at = Date.now();
+        if (g.fails >= 15) { await storage().set(GUARD_KEY, JSON.stringify(g)); throw new Error('PIN_EXHAUSTED'); }
         if (g.fails >= 5) g.until = Date.now() + Math.min(60000 * Math.pow(2, g.fails - 5), 3600000);
         await storage().set(GUARD_KEY, JSON.stringify(g));
         throw new Error(g.until ? 'LOCKED_OUT' : 'WRONG_PIN');
@@ -568,6 +589,8 @@
     }
     function tronHex(tw, x) { x = String(x || ''); return (x.charAt(0) === 'T' ? tw.address.toHex(x) : x.replace(/^0x/, '41')).toLowerCase(); }
     async function verifyTronBridgeTx(tw, raw, q) {
+      // بلا عنوان عقد LI.FI الرسمي على ترون لا يمكن التأكد من العقد الذي نوافق عليه ونستدعيه: نرفض بدل الوثوق بردّ الخادم
+      if (!opts.lifiTron) throw new Error('BRIDGE_TRON_OFF');
       await checkTronBridgeTx(raw, { ownerHex: tronHex(tw, session.address), units: q.units, native: q.token.addr === TRX_LIFI,
         approvalHex: q.approval ? tronHex(tw, q.approval) : '', pinHex: opts.lifiTron ? tronHex(tw, opts.lifiTron) : '',
         evmDest: q.toNet !== 'tron' ? session.evm.address : '' });
@@ -1041,7 +1064,8 @@
         var units = toUnitsFloor(amountStr, a.dec);
         if (units <= 0n) throw new Error('INVALID_AMOUNT');
         var maxU = Number(opts.bridgeMax || 2000);
-        if (/^(USDT|USDC)$/.test(sym) && Number(amountStr) > maxU) throw new Error('BRIDGE_MAX');
+        // نقارن بالوحدات المحسوبة لا بـ Number(النص): «2,500» كانت تعطي NaN فتتجاوز السقف
+        if (/^(USDT|USDC)$/.test(sym) && units > toUnitsFloor(String(maxU), a.dec)) throw new Error('BRIDGE_MAX');
         var fromAddr = fromNet === 'tron' ? session.address : session.evm && session.evm.address;
         var toAddr = toNet === 'tron' ? session.address : session.evm && session.evm.address;
         if (!fromAddr || !toAddr) throw new Error('LOCKED');
@@ -1092,11 +1116,11 @@
               }
             }
           }
-          var signedT = await tw.trx.sign(raw, session.privateKey);
-          var res = await tw.trx.sendRawTransaction(signedT);
-          if (!res || res.result !== true) throw new Error('TX_FAILED');
-          txHash = res.txid || (res.transaction && res.transaction.txID) || raw.txID;
-          if ((await waitForTx(txHash, true)) === 'FAILED') throw new Error('TX_FAILED');
+          // نفس حماية الإرسال العادي: ضياع ردّ البث لا يعني الفشل، فنتحقق من الشبكة قبل إعلان الفشل
+          // (وإلا قد يعيد المستخدم النقل بعرض جديد فيُنقل المبلغ مرتين)
+          var bt = await tronBroadcast(tw, raw, true);
+          txHash = bt.txid;
+          if (bt.status === 'FAILED') throw new Error('TX_FAILED');
         } else {
           var c = EVM_CHAINS[q.fromNet], ethers = E();
           // قبل أي موافقة أو توقيع: الرصيد يكفي فعلاً (لا نضيّع رسوم موافقة على صفقة ستفشل)
@@ -1265,6 +1289,9 @@
     DEVICE_KEY_LOST: 'تعذّر الوصول لمفتاح الحماية المحفوظ في هاتفك (يحدث بعد إعادة ضبط الهاتف أو نقل البيانات). احذف المحفظة من الأمان واستعدها بكلماتك الـ 12، فأموالك آمنة على الشبكة',
     WRONG_PIN: 'رمز القفل غير صحيح',
     LOCKED_OUT: 'محاولات كثيرة خاطئة. انتظر قليلاً ثم حاول مجدداً',
+    BRIDGE_TRON_OFF: 'النقل من شبكة ترون متوقف مؤقتاً للصيانة. يمكنك النقل من الشبكات الأخرى',
+    GAS_TOO_HIGH: 'رسوم الشبكة مرتفعة بشكل غير طبيعي الآن، فأوقفنا العملية لحماية رصيدك. حاول بعد قليل',
+    PIN_EXHAUSTED: 'تجاوزت عدد المحاولات المسموح. لحماية أموالك افتح المحفظة بكلمات الاسترجاع من «نسيت الرمز؟»',
     PIN_FORMAT: 'رمز القفل يجب أن يكون 6 أرقام',
     NO_WALLET: 'لا توجد محفظة على هذا الجهاز',
     LOCKED: 'أُقفلت المحفظة للحماية. أدخل رمزك لفتحها ثم أعد المحاولة',

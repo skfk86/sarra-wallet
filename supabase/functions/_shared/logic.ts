@@ -68,6 +68,8 @@ export function payoutRetryBlocked(order: { status: string; payout_error?: strin
   return /^UNKNOWN_RESULT/.test(order.payout_error || '') && confirmedUnpaid !== true;
 }
 
+export const MAX_WAITING_PER_OFFER = 2;
+
 export function transitionFor(order: Order, role: string, action: string, now: number): Transition {
   const st = order.status;
   const late = order.pay_deadline ? now > Date.parse(order.pay_deadline) : false;
