@@ -52,7 +52,7 @@ async def main():
     await pg.fill('#to','1111 2222'); await pg.fill('#amt','1'); await pg.click('#review'); await pg.wait_for_timeout(800)
     assert 'لا يوجد مستخدم' in await pg.inner_text('#send-err'); print('✓ معرّف غير موجود: رسالة واضحة')
     await pg.fill('#to','7351 9024'); await pg.click('#review'); await pg.wait_for_timeout(800)
-    t=await pg.inner_text('#c-to'); assert 'سارة' in t and '7351 9024' in t and FR not in t, t
+    t=await pg.inner_text('#c-to'); assert 'سارة' in t and '7351 9024' in t and FR in t, t  # العنوان الكامل يظهر للتحقق
     await pg.click('#confirm-send'); await pin('123456'); await pg.wait_for_timeout(5000)
     log=await pg.evaluate('window.__log'); assert ['USDT',FR,'1000000'] in log, log; print('✓ بالمعرّف على TRON: يصل لعنوان T الخاص بالمستلم')
     # الإرسال بالمعرّف على BNB Chain
