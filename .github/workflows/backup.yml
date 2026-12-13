@@ -7,6 +7,9 @@ on:
     - cron: '17 1 * * 5'   # كل جمعة 01:17 UTC
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   backup:
     runs-on: ubuntu-latest

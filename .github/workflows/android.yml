@@ -12,6 +12,9 @@ on:
         type: choice
         options: [nile, mainnet]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest

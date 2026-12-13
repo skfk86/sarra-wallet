@@ -1,6 +1,9 @@
 name: Database security audit (read-only)
 # فحص قراءة فقط لصلاحيات قاعدة البيانات (البند P0-1 في تقرير التدقيق). لا يعدّل أي شيء ولا يطبع أي بيانات مستخدمين.
 on: workflow_dispatch
+permissions:
+  contents: read
+
 jobs:
   audit:
     runs-on: ubuntu-latest

@@ -27,7 +27,7 @@ async def handler(route):
   if a=='pay.hooktest': return await route.fulfill(json=st.pop('hook',{'ok':True,'status':200}))
   if a=='pay.topup':
     bonus='2' if float(p['amount'])>=20 else '0'
-    return await route.fulfill(json={'invoice':{'id':'inv_'+'d'*20,'kind':'topup','network':p['network'],'address':TOPUP_TRON if p['network']=='tron' else '0x'+'ab'*20,'amount':p['amount'],'bonus':bonus,'expires_at':'2099-01-01T00:00:00Z','pay_url':'https://skfk86.github.io/sarra-wallet/pay.html?i=inv_'+'d'*20,'pay_amount':p['amount']+'.000777'}})
+    return await route.fulfill(json={'invoice':{'id':'inv_'+'d'*20,'kind':'topup','network':p['network'],'address':TOPUP_TRON if p['network']=='tron' else '0x'+'ab'*20,'amount':p['amount'],'bonus':bonus,'expires_at':'2099-01-01T00:00:00Z','pay_url':'https://pay.sarrapay.com/?i=inv_'+'d'*20,'pay_amount':p['amount']+'.000777'}})
   return await route.fulfill(status=400,json={'error':'BAD_ACTION'})
 async def main():
   async with async_playwright() as pw:

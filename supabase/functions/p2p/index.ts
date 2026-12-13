@@ -565,8 +565,10 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const { data: open } = await db.from('orders').select('id').or(`and(side.eq.sell,buyer.eq.${me}),and(side.eq.buy,seller.eq.${me})`).in('status', ['awaiting_deposit', 'funded', 'paid']);
     if ((open || []).length >= 3) throw new Error('TOO_MANY_OPEN');
     // حد الطلبات المعلّقة (بانتظار الإيداع) على الإعلان الواحد: يمنع إخفاء إعلان بائع بطلبات وهمية متكررة
-    const { count: waiting } = await db.from('orders').select('id', { count: 'exact', head: true }).eq('offer_id', offer.id).eq('status', 'awaiting_deposit');
-    if ((waiting || 0) >= L.MAX_WAITING_PER_OFFER) throw new Error('OFFER_BUSY');
+    const { data: waitingRows } = await db.from('orders').select('id,buyer,seller').eq('offer_id', offer.id).eq('status', 'awaiting_deposit');
+    // طلب واحد بانتظار الإيداع لكل شخص على الإعلان نفسه: لا يحجز شخص واحد الإعلان بطلبين
+    if ((waitingRows || []).some((r) => r.buyer === me || r.seller === me)) throw new Error('ALREADY_WAITING');
+    if ((waitingRows || []).length >= L.MAX_WAITING_PER_OFFER) throw new Error('OFFER_BUSY');
     const network = offer.network === 'BEP20' ? 'BEP20' : 'TRC20';
     const { data: sp } = await db.from('profiles').select('evm_address').eq('address', seller).maybeSingle();
     const { data: bp } = await db.from('profiles').select('evm_address').eq('address', buyer).maybeSingle();
@@ -992,8 +994,12 @@ Deno.serve(async (req) => {
   try {
     const raw = await req.text(); if (raw.length > 5_242_880) return fail('PAYLOAD_TOO_LARGE', 413);
     const body = JSON.parse(raw);
+    // cf-connecting-ip تضعه Cloudflare أمام Supabase ولا يستطيع العميل تزويره (أول عنصر في x-forwarded-for يستطيع)
+    const ip = (req.headers.get('cf-connecting-ip') || '').trim() || (req.headers.get('x-forwarded-for') || '').split(',').pop()!.trim() || 'unknown';
+    // حد لكل IP (لا نطبّقه إن لم يُعرف الـ IP حتى لا يُحجب الجميع معاً)
+    const ipLimit = (kind: string) => ip === 'unknown' ? Promise.resolve() : limit('ip:' + ip, kind);
     // قراءة عامة
-    if (body && body.action === 'offers.list') return json(await handle('offers.list', { side: body.side }, null));
+    if (body && body.action === 'offers.list') { await ipLimit('offers_list_ip'); return json(await handle('offers.list', { side: body.side }, null)); }
     if (body && body.action === 'broadcast.get') return json(await handle('broadcast.get', {}, null));
     // طلب موقّع
     const { message, signature } = body || {};
@@ -1004,9 +1010,8 @@ Deno.serve(async (req) => {
     const { error: nonceErr } = await db.from('used_nonces').insert({ nonce: m.nonce });
     if (nonceErr) return fail('REPLAY', 401);
     await limit(m.address, 'req');
+    if (m.action === 'order.create') await ipLimit('order_create_ip');
     if (m.action === 'id.lookup') {
-      // cf-connecting-ip تضعه Cloudflare أمام Supabase ولا يستطيع العميل تزويره (أول عنصر في x-forwarded-for يستطيع)
-      const ip = (req.headers.get('cf-connecting-ip') || '').trim() || (req.headers.get('x-forwarded-for') || '').split(',').pop()!.trim() || 'unknown';
       await limit('ip:' + ip, 'id_lookup_ip');
       await limit('global', 'id_lookup_all');
     }

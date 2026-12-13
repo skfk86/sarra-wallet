@@ -196,7 +196,11 @@ export const LIMITS: Record<string, [number, number]> = {
   id_lookup: [60, 86400],     // 60 بحثاً بالمعرّف في اليوم
   // إنشاء عنوان TRON جديد مجاني، فحد المحفظة وحده يُتجاوز: حد لكل IP وحد عام لكل الخادم
   id_lookup_ip: [100, 86400],
-  id_lookup_all: [5000, 86400]
+  id_lookup_all: [5000, 86400],
+  // المحافظ مجانية، فحد المحفظة وحده لا يمنع حجز الإعلانات بطلبات وهمية من محافظ كثيرة: حد لكل IP.
+  // الحدود واسعة لأن مستخدمي شبكات الجوال في السودان يتشاركون IP واحداً (CGNAT)
+  order_create_ip: [30, 86400],
+  offers_list_ip: [300, 60]
 };
 export const MAX_ACTIVE_OFFERS = 3;
 
@@ -272,12 +276,43 @@ export function maskPhone(p: string | null | undefined): string {
 // الإيداع يُقبل فقط إن طابق الطلب: الحالة مدفوعة، والعملة USDT، والمبلغ لا يقل عن مبلغ الصفقة، ورقم الطلب نفسه
 export function paymentMatches(info: Record<string, any> | null | undefined, order: { id: string; amount_usdt: string | number }): boolean {
   if (!info || !isPaidStatus(info.status)) return false;
-  if (info.order_id && String(info.order_id) !== String(order.id)) return false;
+  // رقم الطلب إلزامي: كان ردّ بلا رقم طلب يُقبل
+  if (info.order_id == null || String(info.order_id) !== String(order.id)) return false;
   const cur = String(info.currency || 'USDT').toUpperCase();
   if (cur !== 'USDT') return false;
   const amt = Number(info.amount);
   if (!isFinite(amt) || amt + 0.000001 < Number(order.amount_usdt)) return false;
+  // ما وصل فعلاً (مجموع المعاملات) لا يقل عن مبلغ الطلب، حتى لو قَبِل OxaPay دفعاً ناقصاً
+  const got = receivedMicro(info);
+  if (got === null) return false;
+  const need = microFloor(order.amount_usdt);
+  if (got !== undefined && (need === null || got + 1n < need)) return false;
   return true;
+}
+
+// يوحّد رقماً إلى 6 خانات (قطع لا تقريب لأعلى). null إن لم يكن رقماً صالحاً
+function microFloor(v: unknown): bigint | null {
+  const n = Number(v); if (!isFinite(n) || n < 0) return null;
+  try { return toMicro((Math.floor(n * 1e6) / 1e6).toFixed(6)); } catch { return null; }
+}
+
+// مجموع ما وصل فعلاً في معاملات فاتورة OxaPay (txs[].amount) بوحدات المليون.
+// undefined: لا معاملات في الرد (نكتفي بمبلغ الفاتورة كما كان، وتغطية الدفع الناقص مضبوطة على 0 في OxaPay).
+// null: رد مريب (معاملة بعملة أخرى أو مبلغ غير صالح، أو تغطية دفع ناقص مفعّلة بلا معاملات) فيُرفض.
+export function receivedMicro(info: Record<string, any>): bigint | null | undefined {
+  const cov = Number(info.under_paid_coverage || 0);
+  const txs = Array.isArray(info.txs) ? info.txs : [];
+  if (!txs.length) return isFinite(cov) && cov > 0 ? null : undefined;
+  let sum = 0n;
+  for (const tx of txs) {
+    if (!tx || typeof tx !== 'object') return null;
+    const st = String(tx.status || '').toLowerCase();
+    if (st === 'failed' || st === 'rejected' || st === 'expired') continue;
+    if (String(tx.currency || info.currency || 'USDT').toUpperCase() !== 'USDT') return null;
+    const m = microFloor(tx.received_amount ?? tx.amount); if (m === null) return null;
+    sum += m;
+  }
+  return sum;
 }
 
 // ===== إيصالات بنكك =====
@@ -359,7 +394,10 @@ export function payoutGuard(
   // ربط إلزامي بالطلب نفسه من سجل OxaPay (رقم الطلب أُرسل لـ OxaPay عند إنشاء الإيداع ولا تغيّره القاعدة)
   if (info.order_id == null || String(info.order_id) !== String(order.id)) return 'GUARD_ORDER_MISMATCH';
   if (info.track_id != null && String(info.track_id) !== String(order.deposit_track_id)) return 'GUARD_TRACK_MISMATCH';
-  const dep = micro(info.amount); if (dep == null) return 'GUARD_BAD_AMOUNT';
+  let dep = micro(info.amount); if (dep == null) return 'GUARD_BAD_AMOUNT';
+  // المبلغ الذي وصل فعلاً في المعاملات (لا مبلغ الفاتورة وحده): تغطية الدفع الناقص لا تُكمَّل من مال المنصة
+  const got = receivedMicro(info); if (got === null) return 'GUARD_BAD_AMOUNT';
+  if (got !== undefined && got < dep) dep = got;
   if (dep + 1n < ord) return 'GUARD_UNDERFUNDED';                         // المودَع فعلاً أقل من مبلغ الطلب المخزّن
   if (pay > dep) return 'GUARD_OVER_DEPOSIT';                             // لا ندفع أكثر مما أودعه البائع فعلاً
   return null;

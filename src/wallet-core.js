@@ -1241,7 +1241,8 @@
           // DONE/PARTIAL: وصل المبلغ لكن بعملة أخرى غير المطلوبة (مثل نسخة مجسّرة من USDC). نعيد رمزها وخاناتها
           // حتى لا يُقرأ المبلغ بخانات العملة المطلوبة فيظهر رقم خاطئ، ويعرف المستخدم ما وصله فعلاً
           var rt = r.receiving && r.receiving.token || {};
-          return { status: s, link: r.lifiExplorerLink || '', received: r.receiving && r.receiving.amount ? r.receiving.amount : '',
+          return { status: s, link: /^https:\/\/(scan|explorer)\.li\.fi\//.test(String(r.lifiExplorerLink || '')) ? r.lifiExplorerLink : '', // رابط من ردّ الخادم: نقبل مستكشف LI.FI فقط
+            received: r.receiving && r.receiving.amount ? r.receiving.amount : '',
             partial: r.status === 'DONE' && r.substatus === 'PARTIAL', recvSym: rt.symbol || '', recvDec: rt.decimals != null ? Number(rt.decimals) : null, recvAddr: rt.address || '' };
         } catch (e) { return { status: 'PENDING', link: '' }; }
       },

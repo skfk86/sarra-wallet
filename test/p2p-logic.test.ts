@@ -175,11 +175,17 @@ t('الإرسال برقم الهاتف', () => {
 t('الإيداع يُقبل فقط إن طابق الطلب (المبلغ والعملة ورقم الطلب)', () => {
   const o = { id: 'ord-1', amount_usdt: '50' };
   assert.ok(L.paymentMatches({ status: 'Paid', amount: 50, currency: 'USDT', order_id: 'ord-1' }, o));
-  assert.ok(L.paymentMatches({ status: 'paid', amount: '50.5' }, o));
-  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 49.9, currency: 'USDT' }, o), 'مبلغ ناقص');
-  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, currency: 'TRX' }, o), 'عملة أخرى');
+  assert.ok(L.paymentMatches({ status: 'paid', amount: '50.5', order_id: 'ord-1' }, o));
+  assert.ok(!L.paymentMatches({ status: 'paid', amount: '50' }, o), 'بلا رقم طلب');
+  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, order_id: 'ord-1', txs: [{ currency: 'USDT', amount: 30 }] }, o), 'وصل أقل من المبلغ (تغطية الدفع الناقص)');
+  assert.ok(L.paymentMatches({ status: 'Paid', amount: 50, order_id: 'ord-1', txs: [{ currency: 'USDT', amount: 30 }, { currency: 'USDT', amount: '20.15' }] }, o), 'معاملتان مجموعهما يكفي');
+  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, order_id: 'ord-1', txs: [{ currency: 'USDT', amount: 30 }, { currency: 'TRX', amount: 500 }] }, o), 'دفع مختلط بعملة أخرى');
+  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, order_id: 'ord-1', txs: [{ currency: 'USDT', amount: 60, status: 'failed' }] }, o), 'معاملة فاشلة لا تُحسب');
+  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, order_id: 'ord-1', under_paid_coverage: 5 }, o), 'تغطية دفع ناقص مفعّلة بلا معاملات');
+  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 49.9, currency: 'USDT', order_id: 'ord-1' }, o), 'مبلغ ناقص');
+  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, currency: 'TRX', order_id: 'ord-1' }, o), 'عملة أخرى');
   assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, order_id: 'ord-2' }, o), 'دفعة طلب آخر');
-  assert.ok(!L.paymentMatches({ status: 'Paying', amount: 50 }, o), 'غير مكتملة');
+  assert.ok(!L.paymentMatches({ status: 'Paying', amount: 50, order_id: 'ord-1' }, o), 'غير مكتملة');
   assert.ok(!L.paymentMatches(null, o));
 });
 
@@ -327,6 +333,9 @@ t('حارس الدفع: الصفقة الصحيحة تمر كما هي (تحري
   assert.equal(L.payoutGuard(info, ord, L.buyerReceives('100', L.tradeFee('100', 50, '1')), '1000'), null); // تحرير للمشتري
   assert.equal(L.payoutGuard(info, ord, L.refundAmount('100', '1'), '1000'), null);                       // إرجاع للبائع
   assert.equal(L.payoutGuard({ ...info, amount: '100.12345678' }, ord, '99.5', '1000'), null, 'خانات زائدة من OxaPay لا تُفشل صفقة صحيحة');
+  assert.equal(L.payoutGuard({ ...info, txs: [{ currency: 'USDT', amount: '100.3' }] }, ord, '99.5', '1000'), null, 'معاملة كاملة');
+  assert.equal(L.payoutGuard({ ...info, txs: [{ currency: 'USDT', amount: '40' }] }, ord, '39', '1000'), 'GUARD_UNDERFUNDED', 'وصل أقل من مبلغ الطلب');
+  assert.equal(L.payoutGuard({ ...info, txs: [{ currency: 'BTC', amount: '1' }] }, ord, '99.5', '1000'), 'GUARD_BAD_AMOUNT', 'معاملة بعملة أخرى');
   assert.equal(L.payoutGuard({ ...info, track_id: undefined }, ord, '99.5', '1000'), null, 'track_id غير موجود في الرد: لا يُشترط');
   assert.equal(L.payoutGuard({ ...info, amount: 101 }, ord, '100', '1000'), null, 'دفع البائع أكثر قليلاً: مقبول');
 });
