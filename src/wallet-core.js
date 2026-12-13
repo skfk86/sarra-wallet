@@ -1064,7 +1064,8 @@
         var units = toUnitsFloor(amountStr, a.dec);
         if (units <= 0n) throw new Error('INVALID_AMOUNT');
         var maxU = Number(opts.bridgeMax || 2000);
-        if (/^(USDT|USDC)$/.test(sym) && Number(amountStr) > maxU) throw new Error('BRIDGE_MAX');
+        // نقارن بالوحدات المحسوبة لا بـ Number(النص): «2,500» كانت تعطي NaN فتتجاوز السقف
+        if (/^(USDT|USDC)$/.test(sym) && units > toUnitsFloor(String(maxU), a.dec)) throw new Error('BRIDGE_MAX');
         var fromAddr = fromNet === 'tron' ? session.address : session.evm && session.evm.address;
         var toAddr = toNet === 'tron' ? session.address : session.evm && session.evm.address;
         if (!fromAddr || !toAddr) throw new Error('LOCKED');
@@ -1115,11 +1116,11 @@
               }
             }
           }
-          var signedT = await tw.trx.sign(raw, session.privateKey);
-          var res = await tw.trx.sendRawTransaction(signedT);
-          if (!res || res.result !== true) throw new Error('TX_FAILED');
-          txHash = res.txid || (res.transaction && res.transaction.txID) || raw.txID;
-          if ((await waitForTx(txHash, true)) === 'FAILED') throw new Error('TX_FAILED');
+          // نفس حماية الإرسال العادي: ضياع ردّ البث لا يعني الفشل، فنتحقق من الشبكة قبل إعلان الفشل
+          // (وإلا قد يعيد المستخدم النقل بعرض جديد فيُنقل المبلغ مرتين)
+          var bt = await tronBroadcast(tw, raw, true);
+          txHash = bt.txid;
+          if (bt.status === 'FAILED') throw new Error('TX_FAILED');
         } else {
           var c = EVM_CHAINS[q.fromNet], ethers = E();
           // قبل أي موافقة أو توقيع: الرصيد يكفي فعلاً (لا نضيّع رسوم موافقة على صفقة ستفشل)

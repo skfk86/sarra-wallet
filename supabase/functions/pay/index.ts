@@ -27,9 +27,10 @@ const RPCS: Record<string, string[]> = {
   eth: ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org']
 };
 
-async function rpc(net: string, method: string, params: unknown[]) {
+// alt: نبدأ بآخر خادم في القائمة، فيكون التأكيد الثاني من مصدر غير الذي أعطى السجلات عادةً
+async function rpc(net: string, method: string, params: unknown[], alt?: string) {
   let last: unknown;
-  for (const u of RPCS[net]) {
+  for (const u of alt ? [...RPCS[net]].reverse() : RPCS[net]) {
     try {
       const call = async (m: string, pr: unknown[]) => {
         const r = await fetch(u, { method: 'POST', headers: { 'content-type': 'application/json', ...(net === 'tron' && TRON_KEY ? { 'TRON-PRO-API-KEY': TRON_KEY } : {}) }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: m, params: pr }), signal: AbortSignal.timeout(12000) });
@@ -47,17 +48,19 @@ async function rpc(net: string, method: string, params: unknown[]) {
 }
 function privateIp(ip: string) {
   const v = ip.toLowerCase();
-  if (v.includes(':')) return v === '::1' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80') || v.startsWith('::ffff:') || v === '::';
-  const [a, b] = v.split('.').map(Number);
-  return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+  if (v.includes(':')) return v === '::1' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe8') || v.startsWith('fe9') || v.startsWith('fea') || v.startsWith('feb') || v.startsWith('::ffff:') || v === '::' || v.startsWith('64:ff9b') || v.startsWith('2001:db8') || v.startsWith('100::') || v.startsWith('2002:');
+  const [a, b, c] = v.split('.').map(Number);
+  if (![a, b, c].every((x) => Number.isInteger(x))) return true; // غير مفهوم = يُعامل كخاص
+  return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224
+    || (a === 198 && (b === 18 || b === 19)) || (a === 192 && b === 0 && (c === 0 || c === 2)) || (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113);
 }
 async function safeHookFetch(url: string | URL | Request, init?: RequestInit) {
-  const host = new URL(String(url instanceof Request ? url.url : url)).hostname;
-  try {
-    const ips = [...await Deno.resolveDns(host, 'A').catch(() => [] as string[]), ...await Deno.resolveDns(host, 'AAAA').catch(() => [] as string[])];
-    if (ips.some(privateIp)) throw new Error('BLOCKED_PRIVATE_HOST');
-  } catch (e) { if (String((e as Error).message) === 'BLOCKED_PRIVATE_HOST') throw e; }
-  return fetch(url, init);
+  const host = new URL(String(url instanceof Request ? url.url : url)).hostname.replace(/^\[|\]$/g, '');
+  // عنوان IP مكتوب مباشرة يُفحص كما هو؛ واسم لا يُحلّ لأي عنوان يُرفض (كان يُسمح له بالمرور)
+  const literal = /^[\d.]+$/.test(host) || host.includes(':');
+  const ips = literal ? [host] : [...await Deno.resolveDns(host, 'A').catch(() => [] as string[]), ...await Deno.resolveDns(host, 'AAAA').catch(() => [] as string[])];
+  if (!ips.length || ips.some(privateIp)) throw new Error('BLOCKED_PRIVATE_HOST');
+  return fetch(url, { ...init, redirect: 'manual' }); // لا نتبع تحويلاً إلى عنوان آخر لم نفحصه
 }
 
 const app = createApp({

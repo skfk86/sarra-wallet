@@ -162,3 +162,20 @@ export function invoiceView(r: InvoiceRow, payBase: string, now: number, forMerc
   if (forMerchant) { v.order_id = r.order_id; v.fee = fmtUnits(r.fee); v.kind = r.kind; v.metadata = r.metadata || null; if (r.kind === 'topup') v.bonus = fmtUnits(r.bonus || 0); }
   return v;
 }
+
+// مقارنة ثابتة الزمن للأسرار: مدة المقارنة لا تكشف كم حرفاً صحيحاً
+export function safeEq(given: string, secret: string): boolean {
+  if (!secret || typeof given !== 'string') return false;
+  const a = new TextEncoder().encode(given), b = new TextEncoder().encode(secret);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < b.length; i++) diff |= (a[i % (a.length || 1)] ?? 0) ^ b[i];
+  return diff === 0;
+}
+
+// الإيصال يؤكد التحويل: معاملة ناجحة، وفيها سجل بنفس الترتيب والعقد والعناوين والمبلغ
+export function receiptConfirms(rc: any, log: any): boolean {
+  if (!rc || !log || String(rc.status).toLowerCase() !== '0x1' || !Array.isArray(rc.logs)) return false;
+  const lo = (x: unknown) => String(x ?? '').toLowerCase();
+  return rc.logs.some((l: any) => lo(l.logIndex) === lo(log.logIndex) && lo(l.address) === lo(log.address) && lo(l.data) === lo(log.data)
+    && Array.isArray(l.topics) && l.topics.length === log.topics.length && l.topics.every((t: string, i: number) => lo(t) === lo(log.topics[i])) && !l.removed);
+}

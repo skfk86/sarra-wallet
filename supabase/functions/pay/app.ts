@@ -10,7 +10,7 @@ type Db = any;
 export type Deps = {
   db: Db;                                                              // عميل Supabase بصلاحية الخدمة
   verify: (message: string, signature: string) => Promise<string>;     // يعيد عنوان TRON الموقِّع
-  rpc: (net: string, method: string, params: unknown[]) => Promise<any>; // JSON-RPC للشبكة
+  rpc: (net: string, method: string, params: unknown[], alt?: string) => Promise<any>; // JSON-RPC للشبكة
   fetch: typeof fetch;                                                 // لإرسال إشعارات التجار
   now: () => number;
   cfg: { feeBps: number; feeMin: bigint; topup: Record<string, string>; payPage: string; ipLimit?: number; grace?: bigint; lowCredit?: bigint; bonus?: { min: bigint; bps: number }[] };
@@ -27,8 +27,8 @@ export function createApp(d: Deps) {
   const MAX_PENDING = 200, LATE_GRACE_MIN = 20;
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, authorization', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Expose-Headers': 'x-request-id, retry-after' };
   // رقم الطلب وعنوان IP لكل طلب على حدة: الخادم يعالج طلبات متزامنة، والمتغير المشترك كان يخلط بينها
-  const als = new AsyncLocalStorage<{ reqId: string; ip: string }>();
-  const RQ = () => als.getStore() || { reqId: '', ip: '' };
+  const als = new AsyncLocalStorage<{ reqId: string; ip: string; edge: string }>();
+  const RQ = () => als.getStore() || { reqId: '', ip: '', edge: '' };
   // ===== طبقة الحماية الأولى (في الذاكرة، بدون قاعدة بيانات): حد لكل IP، وحجم الطلب =====
   const IP_MAX = d.cfg.ipLimit ?? 120, IP_WIN = 60000, BAD_KEY_MAX = 20, BAD_KEY_WIN = 600000, MAX_BODY = 16384, TEST_TTL_MS = 3 * 60000;
   const mem = new Map<string, { n: number; t: number }>();
@@ -44,6 +44,10 @@ export function createApp(d: Deps) {
     const h = req.headers, x = h.get('x-nf-client-connection-ip') || h.get('cf-connecting-ip') || (h.get('x-forwarded-for') || '').split(',')[0] || h.get('x-real-ip') || '';
     return x.trim().slice(0, 64);
   }
+  // عنوان الاتصال الذي تضعه Cloudflare أمام Supabase: لا يستطيع العميل تزويره (بخلاف x-nf-… وx-forwarded-for).
+  // للطلبات عبر وسيط Netlify هو عنوان Netlify المشترك، فحدّه أوسع؛ لكنه يمنع من يزوّر الرؤوس من تجاوز الحدود بلا سقف
+  function edgeIp(req: Request) { return (req.headers.get('cf-connecting-ip') || '').trim().slice(0, 64); }
+  const EDGE_MULT = 20;
   async function readJson(req: Request): Promise<Record<string, any>> {
     const t = await req.text().catch(() => '');
     if (t.length > MAX_BODY) throw new Error('PAYLOAD_TOO_LARGE');
@@ -245,6 +249,12 @@ export function createApp(d: Deps) {
         const groups = N.kind === 'tron' ? hexes.map((h) => [h]) : Array.from({ length: Math.ceil(hexes.length / 50) }, (_, i) => hexes.slice(i * 50, i * 50 + 50));
         for (const g of groups) logs.push(...(await d.rpc(net, 'eth_getLogs', [{ ...base, topics: [TRANSFER, null, g.length === 1 ? topicOf(g[0]) : g.map(topicOf)] }]) || []));
         for (const h of P.matchLogs(net, logs as any[], pc, cur)) {
+          // تأكيد ثانٍ قبل اعتبار الفاتورة مدفوعة: إيصال المعاملة من خادم آخر يجب أن يحمل نفس التحويل وبحالة نجاح.
+          // خادم واحد خبيث أو معطوب لا يكفي لتسجيل دفعة وهمية. تعذّر السؤال = لا نتقدم بالمؤشر ونعيد لاحقاً
+          const orig = (logs as any[]).find((l) => String(l.transactionHash) + ':' + String(l.logIndex ?? '') === h.key);
+          const rc = await d.rpc(net, 'eth_getTransactionReceipt', [h.tx], 'alt');
+          if (!rc) throw new Error('RECEIPT_UNAVAILABLE');
+          if (!P.receiptConfirms(rc, orig)) { console.error('pay: receipt mismatch, not settling', net, h.tx); continue; }
           const { data } = await db.rpc('pay_settle', { p_id: h.id, p_tx: h.tx, p_key: h.key, p_payer: h.from });
           if (data) settled++;
         }
@@ -352,24 +362,26 @@ export function createApp(d: Deps) {
   }
 
   function handle(req: Request): Promise<Response> {
-    return als.run({ reqId: 'req_' + P.randHex(8), ip: clientIp(req) }, () => handleIn(req));
+    return als.run({ reqId: 'req_' + P.randHex(8), ip: clientIp(req), edge: edgeIp(req) }, () => handleIn(req));
   }
   async function handleIn(req: Request): Promise<Response> {
-    const { reqId, ip } = RQ();
+    const { reqId, ip, edge } = RQ();
     if (req.method === 'OPTIONS') return new Response('ok', { headers: { ...cors, 'X-Request-Id': reqId } });
     const path = new URL(req.url).pathname.replace(/^.*?\/pay(?=\/|$)/, '').replace(/\/+$/, '') || '/';
     try {
       if (ip && !memHit('ip:' + ip, IP_MAX, IP_WIN)) throw new Error('RATE_LIMITED');
+      if (edge && edge !== ip && !memHit('edge:' + edge, IP_MAX * EDGE_MULT, IP_WIN)) throw new Error('RATE_LIMITED');
       const len = Number(req.headers.get('content-length') || 0); if (len > MAX_BODY) throw new Error('PAYLOAD_TOO_LARGE');
       if (path === '/cron' && req.method === 'POST') {
         const { data: cfg } = await db.from('push_cfg').select('v').eq('k', 'cron_secret').maybeSingle();
-        if (!cfg || req.headers.get('x-cron') !== cfg.v) return new Response('forbidden', { status: 403 });
+        if (!cfg || !P.safeEq(req.headers.get('x-cron') || '', String(cfg.v))) return new Response('forbidden', { status: 403 });
         return json(await cron());
       }
       let m: RegExpMatchArray | null;
       if ((m = path.match(/^\/v1\/public\/(inv_[0-9a-f]{20})$/)) && req.method === 'GET') {
         // الحد في الذاكرة لا يكفي وحده (الخادم يعمل بنسخ كثيرة)، فالصفحة العامة لها حد في قاعدة البيانات أيضاً
         if (ip) await hit('ip:' + ip, 'pay_pub', 300, 60);
+        if (edge && edge !== ip) await hit('edge:' + edge, 'pay_pub_edge', 300 * EDGE_MULT, 60);
         const { data } = await db.from('pay_invoices').select('*, pay_merchants(name)').eq('id', m[1]).maybeSingle();
         if (!data) throw new Error('NOT_FOUND');
         return json({ invoice: { ...P.invoiceView(data, PAY_PAGE, d.now(), false), kind: data.kind, merchant: data.kind === 'topup' ? 'شحن رصيد بوابة صُرّة' : (data.pay_merchants as { name: string } | null)?.name || '' } });

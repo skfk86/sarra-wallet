@@ -24,7 +24,8 @@ concurrency:
 jobs:
   release:
     # يُبنى الإصدار الموقّع فقط من دفع إلى main في هذا المستودع نفسه (لا من فرع باسم main في نسخة أخرى)
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)
+    # التشغيل اليدوي من main فقط: فرع آخر (قد يحمل شيفرة غير مراجعة) لا يصل لمفتاح التوقيع ولا ينشر للمستخدمين
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -70,7 +71,7 @@ jobs:
       - run: npm run patch:android
       - name: Splash
         run: |
-          pip install --quiet pillow
+          pip install --quiet pillow==12.3.0
           python3 scripts/make-splash.py
       - run: npx cap sync android
 

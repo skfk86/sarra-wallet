@@ -99,6 +99,7 @@ const chain: Record<string, { head: number; logs: any[] }> = { tron: { head: 100
 const rpcCalls: any[] = []; let rpcFail: string | null = null;
 const hooks: { url: string; body: string; sig: string }[] = []; let hookStatus = 200;
 const db = fakeDb();
+const fakeReceipt: Record<string, any> = {};
 const GRACE_T = { v: 0n }; // الاختبارات القديمة بلا هامش سماح، واختبار الهامش يبني نسخة بهامش
 const app = createApp({
   db, now: () => clock.t,
@@ -106,6 +107,7 @@ const app = createApp({
   rpc: async (net, method, params: any[]) => {
     rpcCalls.push([net, method, params]); if (rpcFail === net) throw new Error('rpc down');
     if (method === 'eth_blockNumber') return '0x' + chain[net].head.toString(16);
+    if (method === 'eth_getTransactionReceipt') { if (fakeReceipt[params[0]]) return fakeReceipt[params[0]]; const ls = chain[net].logs.filter((l: any) => l.transactionHash === params[0]); return ls.length ? { status: '0x1', logs: ls } : null; }
     const q = params[0], from = parseInt(q.fromBlock, 16), to = parseInt(q.toBlock, 16), want = [].concat(q.topics[2]);
     return chain[net].logs.filter((l) => l.bn >= from && l.bn <= to && want.includes(l.topics[2]));
   },
@@ -439,6 +441,18 @@ await t('هجوم: 30 فاتورة متزامنة بنفس المبلغ تأخذ
   const paid = db.T.pay_invoices.filter((x) => ok.some((o) => o.id === x.id) && x.status === 'paid');
   assert.equal(paid.length, 1); assert.equal(paid[0].id, target.id);
   assert.equal(db.T.pay_merchants[0].credit, before - Number(units(target.fee)), 'العمولة تُخصم مرة واحدة');
+});
+await t('هجوم: خادم شبكة يعيد تحويلاً وهمياً لا يؤكده إيصال من مصدر آخر فلا تُسدَّد الفاتورة', async () => {
+  const inv = (await api('POST', '/v1/invoices', KEY, { amount: '9', network: 'bsc' })).j.invoice;
+  pay('bsc', inv.address, units(inv.pay_amount), { transactionHash: '0xfake1' });
+  fakeReceipt['0xfake1'] = { status: '0x0', logs: [] }; // الإيصال الحقيقي: المعاملة فشلت/ليست كما ادّعى الخادم
+  await tick(); await tick();
+  assert.equal(db.T.pay_invoices.find((x) => x.id === inv.id).status, 'pending');
+  // وإيصال صحيح من المصدر الآخر يسددها
+  delete fakeReceipt['0xfake1'];
+  pay('bsc', inv.address, units(inv.pay_amount), { transactionHash: '0xreal1' });
+  await tick(); await tick();
+  assert.equal(db.T.pay_invoices.find((x) => x.id === inv.id).status, 'paid');
 });
 await t('هجوم: تزوير التوقيع أو انتحال عنوان آخر أو إعادة طلب موقّع قديم', async () => {
   assert.equal((await call(signed('pay.me', {}, ME, 'sig:TOTHER'))).status, 401);
