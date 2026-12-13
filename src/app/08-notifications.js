@@ -292,6 +292,7 @@
       var r = p.net && p.net !== 'tron' ? await core.evmSend(p.net, p.coin, p.to, p.amt)
         : p.coin === 'USDT' ? await core.sendUSDT(p.to, p.amt) : await core.sendTRX(p.to, p.amt);
       if (p.net && p.net !== 'tron') state.evmBal = null;
+      if (p.via) sidRemember(p.via, p.net || 'tron', p.to); // أول عنوان أُرسل إليه لهذا المعرّف (أو الجديد بعد تأكيد صريح)
       state.historyCache = null; state.pending = null; state.balances = null;
       if (p.net && p.net !== 'tron') RX.evmBase = null;
       showSuccess({ kind: 'send', status: r.status, amt: p.amt, coin: p.coin, net: p.net || 'tron', to: p.via ? recipLabel(p.via) : shortAddr(p.to), toFull: p.to, txid: r.txid, url: r.url });
