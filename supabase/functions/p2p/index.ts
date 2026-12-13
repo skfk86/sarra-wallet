@@ -570,6 +570,13 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     if ((waitingRows || []).some((r) => r.buyer === me || r.seller === me)) throw new Error('ALREADY_WAITING');
     if ((waitingRows || []).length >= L.MAX_WAITING_PER_OFFER) throw new Error('OFFER_BUSY');
     const network = offer.network === 'BEP20' ? 'BEP20' : 'TRC20';
+    // مشترٍ ألغى كثيراً بعد إيداع البائع: لا طلبات جديدة يكون فيها مشترياً حتى تمر المهلة.
+    // تعذّر الفحص = نسمح (لا نوقف السوق بخطأ مؤقت)، فالحد رادع لا حماية مالية
+    {
+      const since = new Date(Date.now() - Math.max(...L.BUYER_FUNDED_CANCEL_LIMITS.map((x) => x[1])) * 1000).toISOString();
+      const { data: bc, error: bcErr } = await db.from('audit_log').select('created_at').eq('actor', buyer).eq('event', 'buyer_cancel_funded').gte('created_at', since).limit(20);
+      if (!bcErr && L.buyerCancelBlocked((bc || []).map((r) => r.created_at), Date.now())) throw new Error(buyer === me ? 'BUYER_CANCEL_LIMIT' : 'OFFER_UNAVAILABLE');
+    }
     const { data: sp } = await db.from('profiles').select('evm_address').eq('address', seller).maybeSingle();
     const { data: bp } = await db.from('profiles').select('evm_address').eq('address', buyer).maybeSingle();
     const sellerEvm = seller === me ? profile.evm_address : sp?.evm_address, buyerEvm = buyer === me ? profile.evm_address : bp?.evm_address;
@@ -664,6 +671,8 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       }
       // كل إلغاء من طرف (قبل الحجز أو بعده) يُحسب في نسبة الإتمام
       if (role !== 'admin' && p.action === 'cancel') await bumpCancel(me);
+      // إلغاء المشتري بعد الإيداع: يُسجَّل حدثاً مستقلاً يعدّه حد BUYER_CANCEL_LIMIT عند فتح طلب جديد
+      if (role === 'buyer' && p.action === 'cancel' && tr.refund) await audit(o.id, me, 'buyer_cancel_funded', { amount: o.amount_usdt });
       if (role === 'admin' && p.action === 'admin_refund' && o.status === 'disputed') {
         const { data: s } = await db.from('profiles').select('disputes_lost').eq('address', o.buyer).single();
         if (s) await db.from('profiles').update({ disputes_lost: s.disputes_lost + 1 }).eq('address', o.buyer);

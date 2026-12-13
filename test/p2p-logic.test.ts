@@ -435,3 +435,16 @@ console.log(`\n${pass} اختبارات P2P نجحت`);
   assert.equal(L.offerOutOfFunds(500_000_000n, '10'), false);
   console.log('✓ إيقاف إعلان البيع تلقائياً عند نفاد الرصيد');
 }
+
+{
+  const now = Date.parse('2026-12-13T12:00:00Z'), h = 3600000;
+  assert.equal(L.buyerCancelBlocked([], now), false);
+  assert.equal(L.buyerCancelBlocked([now - h], now), false);
+  assert.equal(L.buyerCancelBlocked([now - h, new Date(now - 2 * h).toISOString()], now), true); // إلغاءان في 24 ساعة
+  assert.equal(L.buyerCancelBlocked([now - 25 * h, now - 30 * h], now), false); // انقضت المهلة اليومية
+  assert.equal(L.buyerCancelBlocked([now - 25 * h, now - 50 * h, now - 75 * h], now), false);
+  assert.equal(L.buyerCancelBlocked([now - 25 * h, now - 50 * h, now - 75 * h, now - 100 * h], now), true); // 4 في 7 أيام
+  assert.equal(L.buyerCancelBlocked([now - 8 * 24 * h, now - 9 * 24 * h, now - 10 * 24 * h, now - 11 * 24 * h], now), false);
+  assert.equal(L.buyerCancelBlocked(['bad', now - h], now), false);
+  console.log('✓ حد إلغاء المشتري بعد إيداع البائع');
+}

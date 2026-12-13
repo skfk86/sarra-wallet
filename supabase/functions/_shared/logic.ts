@@ -214,6 +214,15 @@ export const LIMITS: Record<string, [number, number]> = {
 };
 export const MAX_ACTIVE_OFFERS = 3;
 
+// ===== حد إلغاء المشتري بعد إيداع البائع (قرار المالك، 13 ديسمبر) =====
+// رسوم الإرجاع تبقى على البائع، لكن المشتري الذي يكرر الإلغاء بعد الإيداع يُوقف عن فتح طلبات جديدة مؤقتاً:
+// إلغاءان في 24 ساعة، أو 4 في 7 أيام. كل إلغاء منها يكلّف البائع رسوم الشبكة ويحجز ماله وقتاً.
+export const BUYER_FUNDED_CANCEL_LIMITS: [number, number][] = [[2, 86400], [4, 7 * 86400]];
+export function buyerCancelBlocked(cancelTimes: (string | number)[], now: number): boolean {
+  const ts = cancelTimes.map((t) => typeof t === 'number' ? t : Date.parse(t)).filter((t) => Number.isFinite(t));
+  return BUYER_FUNDED_CANCEL_LIMITS.some(([n, sec]) => ts.filter((t) => now - t < sec * 1000).length >= n);
+}
+
 // ===== التوثيق (KYC) =====
 export function validateKyc(p: Record<string, unknown>) {
   const full_name = String(p.full_name || '').trim().replace(/\s+/g, ' ');
