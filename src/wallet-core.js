@@ -351,8 +351,9 @@
     if (Number(act.toChainId) !== ctx.toChainId) throw routeBad('toChain');
     // حماية الانزلاق: نطلب 0.5%، فعرض يسمح بانزلاق أكبر من 5% (أو حد أدنى للاستلام أقل من 95% من المتوقع) يُرفض،
     // لأنه يترك الصفقة مكشوفة لمن يتلاعب بالسعر لحظة التنفيذ (sandwich) فيخسر المستخدم الفرق
-    if (act.slippage != null && !(Number(act.slippage) <= 0.05)) throw routeBad('slippage');
-    if (q.toAmount != null && q.toAmountMin != null && Number(q.toAmount) > 0 && !(Number(q.toAmountMin) >= Number(q.toAmount) * (q.fromNet === q.toNet ? 0.95 : 0.90))) throw routeBad('minOut'); // الجسور رسومها متغيرة، فهامشها أوسع
+    // الحقول إلزامية: عرض بلا انزلاق أو بلا مبلغ متوقع كان يتخطى الفحصين معاً
+    if (act.slippage == null || !(Number(act.slippage) <= 0.05)) throw routeBad('slippage');
+    if (!(Number(q.toAmount) > 0) || !(Number(q.toAmountMin) > 0) || !(Number(q.toAmountMin) >= Number(q.toAmount) * (q.fromNet === q.toNet ? 0.95 : 0.90))) throw routeBad('minOut'); // الجسور رسومها متغيرة، فهامشها أوسع
     if (q.fromNet === 'tron') return; // معاملة ترون تُفحص في checkTronBridgeTx
     var tx = q.tx || {}, data = String(tx.data || '').toLowerCase();
     if (!sameAddr(tx.to, LIFI_DIAMOND)) throw routeBad('to');
@@ -368,7 +369,55 @@
     // عنوان المستلم (عنواننا) يجب أن يظهر داخل بيانات الاستدعاء حين تكون الوجهة شبكة EVM
     // نطلبه كمعامل ABI كامل (32 بايت على حدّ كلمة) لا مجرد نص في أي مكان: يصعّب إخفاء مستلم آخر مع ذكر عنواننا عرضاً
     if (ctx.toIsEvm && !abiHasAddr(data, q.toAddr)) throw routeBad('receiver');
+    // فك بيانات الاستدعاء نفسها: المستلم والحد الأدنى والشبكة كما ستنفّذها العقود، لا كما يصفها ردّ الخادم
+    checkLifiCalldata(data, q, ctx);
   }
+  // دوال التبديل داخل الشبكة في LiFiDiamond (GenericSwapFacet/V3): (txId, integrator, referrer, receiver, minAmountOut, swapData)
+  var LIFI_SWAP_SIGS = [
+    'swapTokensGeneric(bytes32,string,string,address,uint256,(address,address,address,address,uint256,bytes,bool)[])',
+    'swapTokensSingleV3ERC20ToERC20(bytes32,string,string,address,uint256,(address,address,address,address,uint256,bytes,bool))',
+    'swapTokensSingleV3ERC20ToNative(bytes32,string,string,address,uint256,(address,address,address,address,uint256,bytes,bool))',
+    'swapTokensSingleV3NativeToERC20(bytes32,string,string,address,uint256,(address,address,address,address,uint256,bytes,bool))',
+    'swapTokensMultipleV3ERC20ToERC20(bytes32,string,string,address,uint256,(address,address,address,address,uint256,bytes,bool)[])',
+    'swapTokensMultipleV3ERC20ToNative(bytes32,string,string,address,uint256,(address,address,address,address,uint256,bytes,bool)[])',
+    'swapTokensMultipleV3NativeToERC20(bytes32,string,string,address,uint256,(address,address,address,address,uint256,bytes,bool)[])'];
+  // كل دوال الجسور في LI.FI تبدأ بـ BridgeData
+  var LIFI_BRIDGE_DATA = 'tuple(bytes32,string,string,address,address,address,uint256,uint256,bool,bool)';
+  var LIFI_NON_EVM = '0x11f111f111f111f111f111f111f111f111f111f1';
+  var lifiSel = null;
+  function minOutUnits(q) { try { return toUnitsFloor(String(q.toAmountMin), q.toTok.dec); } catch (e) { throw routeBad('minOut'); } }
+  function checkLifiCalldata(data, q, ctx) {
+    var ethers = E(); if (!ethers) throw routeBad('decode');
+    if (!lifiSel) { lifiSel = {}; LIFI_SWAP_SIGS.forEach(function (sg) { lifiSel[ethers.id(sg).slice(0, 10)] = sg; }); }
+    var sel = data.slice(0, 10), body = '0x' + data.slice(10), coder = ethers.AbiCoder.defaultAbiCoder();
+    var swapSig = lifiSel[sel];
+    if (swapSig) {
+      if (q.fromNet !== q.toNet) throw routeBad('kind');
+      var types = swapSig.slice(swapSig.indexOf('(') + 1, -1).replace(/\((address,address,address,address,uint256,bytes,bool)\)/g, 'tuple($1)');
+      var d; try { d = coder.decode(splitTop(types), body); } catch (e) { throw routeBad('decode'); }
+      if (!sameAddr(d[3], q.toAddr)) throw routeBad('receiver');
+      if (BigInt(d[4]) < minOutUnits(q)) throw routeBad('minOut');
+      var sw = Array.isArray(d[5][0]) ? d[5] : [d[5]];
+      if (!sw.length) throw routeBad('swaps');
+      var first = sw[0], last = sw[sw.length - 1];
+      if (!sameAddr(first[2], q.token.addr)) throw routeBad('fromToken');
+      if (BigInt(first[4]) !== q.units) throw routeBad('amount');
+      if (!sameAddr(last[3], q.toTok.addr)) throw routeBad('toToken');
+      return;
+    }
+    if (q.fromNet === q.toNet) throw routeBad('kind');
+    var b; try { b = coder.decode([LIFI_BRIDGE_DATA], body)[0]; } catch (e) { throw routeBad('decode'); }
+    // b: txId, bridge, integrator, referrer, sendingAssetId, receiver, minAmount, destinationChainId, hasSourceSwaps, hasDestinationCall
+    if (b[9]) throw routeBad('destCall'); // استدعاء على الوجهة قد يحوّل المال لغيرنا
+    if (Number(b[7]) !== ctx.toChainId) throw routeBad('toChain');
+    if (ctx.toIsEvm ? !sameAddr(b[5], q.toAddr) : !sameAddr(b[5], LIFI_NON_EVM)) throw routeBad('receiver');
+    if (!b[8]) {
+      if (!sameAddr(b[4], q.token.addr)) throw routeBad('fromToken');
+      if (BigInt(b[6]) !== q.units) throw routeBad('amount');
+    }
+  }
+  // يقسم قائمة أنواع ABI على الفواصل العليا فقط
+  function splitTop(s) { var out = [], dep = 0, cur = ''; for (var i = 0; i < s.length; i++) { var c = s[i]; if (c === '(') dep++; if (c === ')') dep--; if (c === ',' && !dep) { out.push(cur); cur = ''; } else cur += c; } if (cur) out.push(cur); return out; }
   function abiHasAddr(data, addr) {
     var w = '000000000000000000000000' + String(addr || '').toLowerCase().replace(/^0x/, ''), body = String(data || '').toLowerCase().replace(/^0x/, '').slice(8);
     if (w.length !== 64) return false;
@@ -435,8 +484,10 @@
     var swapChecked = null;
     var session = null; // { address, privateKey } — في الذاكرة فقط بعد فتح القفل
     // سرّ الجهاز من Android Keystore (null في المتصفح والاختبارات: نعود لتشفير PIN وحده)
-    async function deviceKey() {
+    async function deviceKey(fresh) {
       if (typeof opts.deviceKey !== 'function') return null;
+      // عند الحفظ: الجهاز يدعم سرّ الجهاز فلا نحفظ أبداً بحماية PIN وحدها (يُنشأ سرّ جديد إن فُقد القديم)
+      if (fresh) { var f; try { f = await opts.deviceKey({ fresh: true }); } catch (e) { f = null; } if (typeof f === 'string' && f.length >= 40) return f; throw new Error('DEVICE_KEY_TEMP'); }
       // null فقط حين يؤكد الجهاز أن المفتاح مفقود فعلاً. أي خطأ آخر (Keystore مشغول أو عابر) = «حاول مرة أخرى»،
       // حتى لا يُطلب من المستخدم حذف محفظته بسبب خطأ مؤقت
       try { var k = await opts.deviceKey(); return typeof k === 'string' && k.length >= 40 ? k : null; }
@@ -451,7 +502,10 @@
       try { var g = JSON.parse((await storage().get(GUARD_KEY)) || 'null'); if (g) return g; } catch (e) {}
       return { fails: 0, until: 0 };
     }
-    async function openVault(pin) {
+    // محاولة واحدة في كل مرة: محاولات متوازية كانت تُحسب كلها خطأً واحداً فتتجاوز حد المحاولات
+    var vaultQ = Promise.resolve();
+    function openVault(pin) { var r = vaultQ.then(function () { return openVault0(pin); }); vaultQ = r.catch(function () {}); return r; }
+    async function openVault0(pin) {
       var g = await readGuard();
       // حدّ نهائي: بعد 15 محاولة خاطئة لا يُقبل أي رمز، والطريق الوحيد كلمات الاسترجاع («نسيت الرمز»).
       // يمنع تجاوز الحظر بتقديم ساعة الهاتف: تقديمها يختصر الانتظار لكنه لا يزيد عدد المحاولات
@@ -465,9 +519,11 @@
       var dk = await deviceKey();
       // سرّ الجهاز مفقود: ليس خطأ PIN، فلا يُحسب محاولة. الحل: الاستعادة بكلمات الاسترجاع
       if (box.dk && !dk) throw new Error('DEVICE_KEY_LOST');
+      // نسجّل المحاولة قبل فك التشفير: إغلاق التطبيق أثناء الفحص لا يمحوها، وتُصفَّر عند النجاح
+      await storage().set(GUARD_KEY, JSON.stringify({ fails: g.fails + 1, until: g.until, at: Date.now() }));
       try {
         var mnemonic = await decryptSecret(box, pin, dk);
-        if (g.fails) await storage().set(GUARD_KEY, JSON.stringify({ fails: 0, until: 0 }));
+        await storage().set(GUARD_KEY, JSON.stringify({ fails: 0, until: 0 }));
         // ترقية تلقائية: محفظة قديمة (PIN فقط) تُعاد بتشفير الجهاز بعد أول فتح ناجح
         if (dk && !box.dk) {
           try { var nb = keepPublic(await encryptSecret(mnemonic, pin, dk), box); await storage().set(VAULT_KEY, JSON.stringify(nb)); box = nb; } catch (e) {}
@@ -702,7 +758,7 @@
       saveWallet: async function (mnemonic, pin) {
         if (!/^\d{6}$/.test(pin)) throw new Error('PIN_FORMAT');
         var acc = accountFromMnemonic(mnemonic);
-        var box = await encryptSecret(normalizeMnemonic(mnemonic), pin, await deviceKey());
+        var box = await encryptSecret(normalizeMnemonic(mnemonic), pin, await deviceKey(true));
         box.address = acc.address; // العنوان عام، لا بأس بحفظه لعرض الرصيد قبل فتح القفل
         if (acc.evm) box.evmAddress = acc.evm.address;
         await storage().set(VAULT_KEY, JSON.stringify(box));

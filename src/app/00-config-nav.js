@@ -34,7 +34,7 @@
   function cacheGet(k, ttl, field) { var c = lsJson(k, null); return c && Date.now() - c.at < ttl ? c[field] : null; }
   function cachePut(k, field, v) { var o = { at: Date.now() }; o[field] = v; lsPut(k, o); }
 
-  var core = WalletCore.createCore({ deviceKey: (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.DeviceKey) ? function () { return window.Capacitor.Plugins.DeviceKey.get().then(function (r) { return r && r.key; }); } : null, network: NETWORK, apiKey: TRONGRID_API_KEY, feeAddress: CFG.feeAddress, feeBps: CFG.feeBps, evm: CFG.evm === true, lifiFee: CFG.lifiFee, lifiSwapFee: CFG.lifiSwapFee, lifiIntegrator: CFG.lifiIntegrator, bridgeMax: CFG.bridgeMax, lifiTron: CFG.lifiTron || '' });
+  var core = WalletCore.createCore({ deviceKey: (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.DeviceKey) ? function (o) { return window.Capacitor.Plugins.DeviceKey.get(o || {}).then(function (r) { return r && r.key; }); } : null, network: NETWORK, apiKey: TRONGRID_API_KEY, feeAddress: CFG.feeAddress, feeBps: CFG.feeBps, evm: CFG.evm === true, lifiFee: CFG.lifiFee, lifiSwapFee: CFG.lifiSwapFee, lifiIntegrator: CFG.lifiIntegrator, bridgeMax: CFG.bridgeMax, lifiTron: CFG.lifiTron || '' });
   // ===== الشبكات =====
   var EVM = core.evmEnabled() ? core.evmChains() : {};
   if (location.protocol === 'file:') window.__core = { st: function () { return state; }, hide: function (v) { setHidden(v, true); }, lock: function () { core.lock(); }, rx: function () { return RX; }, busy: function () { return !!state.txBusy; }, rebase: function (ok) { RX.rebasing = (RX.rebasing || 0) + 1; return rxRebase(ok); } }; // للاختبارات الآلية فقط
@@ -104,7 +104,6 @@
   } catch (e) {}
 
   // ===== تنقل =====
-  var SECURE_SCREENS = ['backup', 'reveal', 'import', 'order', 'order-chat'];
   function setSecure(on) {
     try { var DK = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.DeviceKey; if (DK && DK.secure) DK.secure({ on: !!on }).catch(function () {}); } catch (e) {}
   }
@@ -113,9 +112,8 @@
     if (name !== 'reveal') $('words2').textContent = ''; // لا تبقى الكلمات في الشاشة بعد مغادرتها
     if (name !== 'backup' && name !== 'pin') state.mnemonic = null; // لا تبقى الكلمات في الذاكرة خارج شاشات الإنشاء
     $('s-' + name).classList.add('active');
-    // شاشات الكلمات والاستيراد: لا تصوير للشاشة ولا معاينة في التطبيقات الأخيرة (أندرويد)
-    // ومحادثة صفقة P2P وصفحتها (فيها حساب البنك). باقي الشاشات تبقى قابلة للتصوير للإبلاغ عن الأخطاء
-    setSecure(SECURE_SCREENS.indexOf(name) >= 0);
+    // منع تصوير الشاشة ومعاينتها في التطبيقات الأخيرة (أندرويد) في كل الشاشات
+    setSecure(true); // كل الشاشات: الرصيد ولوحة الرمز ليست للتصوير أو معاينة التطبيقات الأخيرة
     if (name !== 'send' && state.payLock) unlockPay(); // قفل دفع فاتورة الشحن يخص شاشة الإرسال فقط
     if (push !== false) state.stack.push(name);
     window.scrollTo(0, 0);

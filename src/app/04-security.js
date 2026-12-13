@@ -146,7 +146,7 @@
         await bioSavePin(pin);
         setBioFlag(true);
         toast('تم تفعيل البصمة');
-      } catch (e) { toast('لم يتم تفعيل البصمة', true); }
+      } catch (e) { toast(e && e.message === 'BIO_UNSUPPORTED' ? 'هاتفك لا يدعم حماية الرمز بالبصمة بأمان، فاستخدم الرمز' : 'لم يتم تفعيل البصمة', true); }
       resetTo('security');
     });
   };

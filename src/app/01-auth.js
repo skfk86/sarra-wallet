@@ -165,10 +165,9 @@
     } catch (e) { /* أُلغيت البصمة: يكمل المستخدم بالرمز */ }
   }
   async function bioSavePin(pin) {
-    try { await bioStoreSecure(pin); return; } catch (e) { if (e && /cancel/i.test(String(e.message || e.code || ''))) throw e; }
-    setBioSecure(false);
-    await Bio.verifyIdentity({ reason: 'تفعيل البصمة', title: 'تفعيل البصمة', subtitle: 'صُرّة', negativeButtonText: 'إلغاء' });
-    await Bio.setCredentials({ username: 'pin', password: pin, server: BIO_SERVER });
+    // لا نحفظ الرمز إلا مربوطاً بالبصمة. الأجهزة التي لا تدعم ذلك تبقى على الرمز وحده (كان الحفظ بلا ربط يتيح قراءته بلا بصمة)
+    try { await bioStoreSecure(pin); }
+    catch (e) { setBioSecure(false); if (e && /cancel/i.test(String(e.message || e.code || ''))) throw e; var u = new Error('BIO_UNSUPPORTED'); throw u; }
   }
   async function bioDisable() {
     try { if (Bio) await Bio.deleteCredentials({ server: BIO_SERVER }); } catch (e) {}
