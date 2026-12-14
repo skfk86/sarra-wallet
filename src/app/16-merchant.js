@@ -2,6 +2,8 @@
   var PAY_URL = CFG.payUrl || (P2P_URL ? P2P_URL.replace(/\/p2p\/?$/, '/pay') : '');
   var PAY_DOCS = CFG.payDocs || 'https://docs.sarrapay.com/';
   var MC = { data: null, busy: false };
+  // رابط صفحة الدفع يأتي من الخادم: نفتح صفحة دفع صُرّة فقط
+  function openPayUrl(u) { if (/^https:\/\/(pay\.)?sarrapay\.com\//.test(String(u || ''))) window.open(u, '_blank'); else toast('رابط الدفع غير صالح', true); }
   function unlockPay() {
     state.payLock = null; $('to').readOnly = false; $('amt').readOnly = false;
     document.querySelectorAll('#s-send .pct button').forEach(function (b) { b.disabled = false; });
@@ -10,6 +12,7 @@
     BAD_NAME: 'اكتب اسم المتجر (من حرفين إلى 40 حرفاً)',
     BANNED: 'هذا الحساب موقوف. تواصل مع الدعم', MERCHANT_DISABLED: 'متجرك موقوف. تواصل مع الدعم',
     BAD_WEBHOOK_URL: 'رابط الإشعار يجب أن يبدأ بـ https:// وأن يكون لموقع عام',
+    ADDRESS_IN_USE: 'هذا العنوان مستخدم في متجر آخر. استخدم عنوان محفظتك أنت',
     BAD_AMOUNT: 'اكتب مبلغاً صحيحاً، بخانتين عشريتين كحد أقصى',
     AMOUNT_TOO_SMALL: 'أقل مبلغ للشحن 1 USDT',
     AMOUNT_TOO_LARGE: 'المبلغ أكبر من الحد المسموح',
@@ -203,7 +206,7 @@
     var inv = r.invoice, bonus = Number(inv.bonus || 0), netN = netNameOf(inv.network);
     MC.busy = false; // نافذة الاختيار ليست عملية شبكة: لا نُبقي الأزرار معطلة أثناءها
     var own = await askConfirm('ادفع ' + inv.pay_amount + ' USDT على ' + netN + (bonus ? '، ويُضاف لرصيدك ' + niceNum(Number(inv.amount) + bonus, 2) + ' USDT (مع مكافأة الباقة)' : '') + '. المبلغ بكسوره مهم: هو ما يربط الدفعة بحسابك.', false, 'ادفع من محفظتي', 'صفحة دفع لمحفظة أخرى');
-    if (own) payFromWallet(inv); else if (own === null) window.open(inv.pay_url, '_blank'); // صفحة الدفع: المبلغ الدقيق والعنوان. زر الرجوع (false) = إلغاء بلا شيء
+    if (own) payFromWallet(inv); else if (own === null) openPayUrl(inv.pay_url); // صفحة الدفع: المبلغ الدقيق والعنوان. زر الرجوع (false) = إلغاء بلا شيء
   });
   // باقات الشحن السريعة: 5 و20 و50 (مع مكافأة الباقة إن وُجدت)
   function mcPacks(d) {
@@ -224,7 +227,7 @@
   function netNameOf(k) { return ({ tron: 'TRON', bsc: 'BNB Chain', polygon: 'Polygon', eth: 'Ethereum' })[k] || k; }
   // الدفع من المحفظة نفسها: نفتح الإرسال بالعنوان والمبلغ الدقيق مقفلين. الإرسال يمر بنفس التأكيد والبصمة/الرمز كأي إرسال
   function payFromWallet(inv) {
-    if (!NETS.some(function (n) { return n.key === inv.network; })) { window.open(inv.pay_url, '_blank'); return; }
+    if (!NETS.some(function (n) { return n.key === inv.network; })) { openPayUrl(inv.pay_url); return; }
     state.sendNet = inv.network; state.coin = 'USDT'; renderCoinSeg(); show('send');
     state.payLock = { to: inv.address, amt: inv.pay_amount, net: inv.network, id: inv.id, until: Date.parse(inv.expires_at) || (Date.now() + 3600000) };
     $('to').value = inv.address; $('amt').value = inv.pay_amount; $('to').readOnly = true; $('amt').readOnly = true;

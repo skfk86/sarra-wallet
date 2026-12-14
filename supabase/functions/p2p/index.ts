@@ -565,9 +565,18 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const { data: open } = await db.from('orders').select('id').or(`and(side.eq.sell,buyer.eq.${me}),and(side.eq.buy,seller.eq.${me})`).in('status', ['awaiting_deposit', 'funded', 'paid']);
     if ((open || []).length >= 3) throw new Error('TOO_MANY_OPEN');
     // حد الطلبات المعلّقة (بانتظار الإيداع) على الإعلان الواحد: يمنع إخفاء إعلان بائع بطلبات وهمية متكررة
-    const { count: waiting } = await db.from('orders').select('id', { count: 'exact', head: true }).eq('offer_id', offer.id).eq('status', 'awaiting_deposit');
-    if ((waiting || 0) >= L.MAX_WAITING_PER_OFFER) throw new Error('OFFER_BUSY');
+    const { data: waitingRows } = await db.from('orders').select('id,buyer,seller').eq('offer_id', offer.id).eq('status', 'awaiting_deposit');
+    // طلب واحد بانتظار الإيداع لكل شخص على الإعلان نفسه: لا يحجز شخص واحد الإعلان بطلبين
+    if ((waitingRows || []).some((r) => r.buyer === me || r.seller === me)) throw new Error('ALREADY_WAITING');
+    if ((waitingRows || []).length >= L.MAX_WAITING_PER_OFFER) throw new Error('OFFER_BUSY');
     const network = offer.network === 'BEP20' ? 'BEP20' : 'TRC20';
+    // مشترٍ ألغى كثيراً بعد إيداع البائع: لا طلبات جديدة يكون فيها مشترياً حتى تمر المهلة.
+    // تعذّر الفحص = نسمح (لا نوقف السوق بخطأ مؤقت)، فالحد رادع لا حماية مالية
+    {
+      const since = new Date(Date.now() - Math.max(...L.BUYER_FUNDED_CANCEL_LIMITS.map((x) => x[1])) * 1000).toISOString();
+      const { data: bc, error: bcErr } = await db.from('audit_log').select('created_at').eq('actor', buyer).eq('event', 'buyer_cancel_funded').gte('created_at', since).limit(20);
+      if (!bcErr && L.buyerCancelBlocked((bc || []).map((r) => r.created_at), Date.now())) throw new Error(buyer === me ? 'BUYER_CANCEL_LIMIT' : 'OFFER_UNAVAILABLE');
+    }
     const { data: sp } = await db.from('profiles').select('evm_address').eq('address', seller).maybeSingle();
     const { data: bp } = await db.from('profiles').select('evm_address').eq('address', buyer).maybeSingle();
     const sellerEvm = seller === me ? profile.evm_address : sp?.evm_address, buyerEvm = buyer === me ? profile.evm_address : bp?.evm_address;
@@ -641,6 +650,15 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       if (role === 'admin') { const mb = L.markSettledBlocked(o as any, String(p.action), p.confirmed_paid, Date.now()); if (mb) throw new Error(mb); }
       const tr = L.transitionFor(o as L.Order, role, String(p.action), Date.now());
       if (p.action === 'cancel') await limit(me, 'order_cancel');
+      // إلغاء طلب بانتظار الإيداع: نسأل OxaPay أولاً. إيداع وصل = يُعلَّم مموّلاً بدل إلغاء طلب فيه أموال البائع،
+      // وإيداع في الطريق = ننتظره. تعذّر السؤال = لا إلغاء الآن (كما في الإلغاء التلقائي عند انتهاء المهلة)
+      if (p.action === 'cancel' && o.status === 'awaiting_deposit' && o.deposit_track_id) {
+        let info: any = null;
+        try { info = await paymentInfo(o.deposit_track_id); } catch { throw new Error('DEPOSIT_CHECK_FAILED'); }
+        if (L.paymentMatches(info, o)) { await markFunded(o); await audit(o.id, me, 'cancel_blocked_funded', {}); throw new Error('DEPOSIT_ARRIVED'); }
+        const blocked = L.cancelBlockedByDeposit(info);
+        if (blocked) { await audit(o.id, me, 'cancel_blocked', { status: info?.status ?? null }); throw new Error(blocked); }
+      }
       const patch: Record<string, any> = { status: tr.to };
       if (tr.to === 'paid') patch.paid_at = new Date().toISOString();
       if (tr.to === 'disputed') { patch.dispute_by = me; patch.dispute_reason = (() => { try { return L.cleanChatBody(p.reason).slice(0, 500); } catch { return ''; } })(); }
@@ -653,6 +671,8 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       }
       // كل إلغاء من طرف (قبل الحجز أو بعده) يُحسب في نسبة الإتمام
       if (role !== 'admin' && p.action === 'cancel') await bumpCancel(me);
+      // إلغاء المشتري بعد الإيداع: يُسجَّل حدثاً مستقلاً يعدّه حد BUYER_CANCEL_LIMIT عند فتح طلب جديد
+      if (role === 'buyer' && p.action === 'cancel' && tr.refund) await audit(o.id, me, 'buyer_cancel_funded', { amount: o.amount_usdt });
       if (role === 'admin' && p.action === 'admin_refund' && o.status === 'disputed') {
         const { data: s } = await db.from('profiles').select('disputes_lost').eq('address', o.buyer).single();
         if (s) await db.from('profiles').update({ disputes_lost: s.disputes_lost + 1 }).eq('address', o.buyer);
@@ -992,8 +1012,12 @@ Deno.serve(async (req) => {
   try {
     const raw = await req.text(); if (raw.length > 5_242_880) return fail('PAYLOAD_TOO_LARGE', 413);
     const body = JSON.parse(raw);
+    // cf-connecting-ip تضعه Cloudflare أمام Supabase ولا يستطيع العميل تزويره (أول عنصر في x-forwarded-for يستطيع)
+    const ip = (req.headers.get('cf-connecting-ip') || '').trim() || (req.headers.get('x-forwarded-for') || '').split(',').pop()!.trim() || 'unknown';
+    // حد لكل IP (لا نطبّقه إن لم يُعرف الـ IP حتى لا يُحجب الجميع معاً)
+    const ipLimit = (kind: string) => ip === 'unknown' ? Promise.resolve() : limit('ip:' + ip, kind);
     // قراءة عامة
-    if (body && body.action === 'offers.list') return json(await handle('offers.list', { side: body.side }, null));
+    if (body && body.action === 'offers.list') { await ipLimit('offers_list_ip'); return json(await handle('offers.list', { side: body.side }, null)); }
     if (body && body.action === 'broadcast.get') return json(await handle('broadcast.get', {}, null));
     // طلب موقّع
     const { message, signature } = body || {};
@@ -1004,9 +1028,8 @@ Deno.serve(async (req) => {
     const { error: nonceErr } = await db.from('used_nonces').insert({ nonce: m.nonce });
     if (nonceErr) return fail('REPLAY', 401);
     await limit(m.address, 'req');
+    if (m.action === 'order.create') await ipLimit('order_create_ip');
     if (m.action === 'id.lookup') {
-      // cf-connecting-ip تضعه Cloudflare أمام Supabase ولا يستطيع العميل تزويره (أول عنصر في x-forwarded-for يستطيع)
-      const ip = (req.headers.get('cf-connecting-ip') || '').trim() || (req.headers.get('x-forwarded-for') || '').split(',').pop()!.trim() || 'unknown';
       await limit('ip:' + ip, 'id_lookup_ip');
       await limit('global', 'id_lookup_all');
     }

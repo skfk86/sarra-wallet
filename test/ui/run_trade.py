@@ -3,6 +3,7 @@ import asyncio, sys, math
 from urllib.parse import urlparse, parse_qs
 sys.path.insert(0, __import__('os').path.dirname(__file__))
 import run_evm as E
+import lifi_abi as LA
 from playwright.async_api import async_playwright
 S=sys.argv[1]; SHOTS=sys.argv[2] if len(sys.argv)>2 else None
 DIA='0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE'; Q=[]; KLCALLS=[]; PRICE={'BTC':60000.0}
@@ -32,8 +33,8 @@ async def lifi(route):
     if BADP[0]: to=to*80//100   # مسار بسعر أسوأ من السوق بـ 20%
     return await route.fulfill(json={'tool':'pancakeswap','toolDetails':{'name':'PancakeSwap'},'estimate':{'toAmount':str(to),'toAmountMin':str(to*99//100),'approvalAddress':DIA,
       'feeCosts':[],'gasCosts':[{'amountUSD':'0.03','amount':'50000000000000'}],'executionDuration':10},
-      'action':{'fromAmount':q['fromAmount'],'toAddress':q['toAddress'],'fromChainId':int(q['fromChain']),'toChainId':int(q['toChain']),'fromToken':{'address':q['fromToken']},'toToken':{'address':q['toToken']}},
-      'transactionRequest':{'to':DIA,'data':'0xdeadbeef'+'00'*12+q['toAddress'][2:].lower(),'value':'0x0','gasLimit':'0x30d40','chainId':56}})
+      'action':{'fromAmount':q['fromAmount'],'toAddress':q['toAddress'],'fromChainId':int(q['fromChain']),'toChainId':int(q['toChain']),'fromToken':{'address':q['fromToken']},'toToken':{'address':q['toToken']},'slippage':0.005},
+      'transactionRequest':{'to':DIA,'data':LA.swap(q['toAddress'],to*99//100,q['fromToken'],q['toToken'],fa),'value':'0x0','gasLimit':'0x30d40','chainId':56}})
   if u.path.endswith('/status'): return await route.fulfill(json={'status':'FAILED'} if q.get('txHash','').endswith('dead'*4) else {'status':'DONE','substatus':'COMPLETED'})
   await route.fulfill(status=404, json={})
 async def main():

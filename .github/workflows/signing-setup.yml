@@ -10,6 +10,9 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: read
+
 jobs:
   setup:
     if: github.ref == 'refs/heads/main' # أسرار التوقيع والنشر لا تُستخدم من فرع غير مراجع

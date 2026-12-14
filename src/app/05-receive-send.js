@@ -249,6 +249,23 @@
     var s = String(v || '').replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 1632); }).replace(/[\s\-()]/g, '').replace(/^00/, '+').replace(/^\+?249/, '0');
     return /^0\d{9}$/.test(s) ? s : null;
   }
+  // معرّف صُرّة: الخادم هو من يعيد العنوان. نحفظ على هذا الجهاز العنوان الذي أرسلنا إليه أول مرة لكل معرّف،
+  // فإن أعاد الخادم لاحقاً عنواناً مختلفاً لنفس المعرّف (خادم مخترق أو اعتراض) نحذّر ونطلب تأكيداً صريحاً قبل الإرسال
+  function sidKey(netKey) { return netKey && netKey !== 'tron' ? 'e' : 't'; }
+  function sidChanged(via, netKey) {
+    if (!via || !via.id) return false;
+    var pin = (lsJson('sarra.sidpin', {}) || {})[String(via.id)], k = sidKey(netKey), cur = k === 't' ? via.address : via.evm_address;
+    return !!(pin && pin[k] && cur && String(pin[k]).toLowerCase() !== String(cur).toLowerCase());
+  }
+  function sidRemember(via, netKey, to) {
+    if (!via || !via.id || !to) return;
+    try { var all = lsJson('sarra.sidpin', {}) || {}, e = all[String(via.id)] || {}; e[sidKey(netKey)] = String(to); all[String(via.id)] = e; localStorage.setItem('sarra.sidpin', JSON.stringify(all)); } catch (x) {}
+  }
+  function sidWarn() {
+    state.recipRisk = 'sidchange';
+    $('c-risk-t').textContent = '⚠️ عنوان هذا المعرّف تغيّر منذ آخر مرة أرسلت إليه. قد يكون صاحبه أنشأ محفظة جديدة، وقد يكون العنوان مزوّراً. تأكد من صاحب المعرّف مباشرة (اتصال أو رسالة) قبل الإرسال.';
+    $('c-risk').hidden = false;
+  }
   // تحذير قبل التأكيد إن كان المستلم عقداً ذكياً (أشهر سبب لضياع الأموال: الإرسال إلى عنوان عقد العملة نفسه)
   async function checkRecipient(netKey, to) {
     state.recipRisk = null; $('c-risk').hidden = true;
@@ -299,7 +316,7 @@
       $('c-net').textContent = n.name + ' (' + n.short + ')';
       $('c-fee').textContent = 'تُدفع بعملة ' + n.native + ' من رصيدك' + (n.key === 'bsc' || n.key === 'polygon' ? ' (عادة أقل من $0.05)' : '');
       $('c-cheaper').hidden = true; $('c-cheaper-go').hidden = true;
-      if (!evia) { var eb2 = $('review'); eb2.disabled = true; await checkRecipient(state.sendNet, to); eb2.disabled = false; } else { state.recipRisk = null; $('c-risk').hidden = true; }
+      if (!evia) { var eb2 = $('review'); eb2.disabled = true; await checkRecipient(state.sendNet, to); eb2.disabled = false; } else { state.recipRisk = null; $('c-risk').hidden = true; if (sidChanged(evia, state.sendNet)) sidWarn(); }
       $('sheet').classList.add('show');
       return;
     }
@@ -321,7 +338,7 @@
     if (have != null && units > have) return sendError(state.coin === 'USDT' ? WalletCore.errorText(new Error('INSUFFICIENT_USDT')) : 'رصيد TRX غير كافٍ');
     if (state.coin === 'USDT' && state.balances && state.balances.trxUnits < 5000000n) return sendError(WalletCore.errorText(new Error('LOW_TRX_FOR_FEES')));
     var rbtn = $('review'); rbtn.disabled = true; rbtn.textContent = 'جارٍ حساب الرسوم…';
-    if (!via) await checkRecipient('tron', to); else { state.recipRisk = null; $('c-risk').hidden = true; }
+    if (!via) await checkRecipient('tron', to); else { state.recipRisk = null; $('c-risk').hidden = true; if (sidChanged(via, 'tron')) sidWarn(); }
     var est = await Promise.race([core.estimateTronFee ? core.estimateTronFee(to, state.coin) : null, new Promise(function (r) { setTimeout(function () { r(null); }, 6000); })]).catch(function () { return null; });
     rbtn.disabled = false; rbtn.textContent = 'مراجعة الإرسال';
     if (!est && state.coin === 'USDT' && state.balances && state.balances.trxUnits < 15000000n) return sendError(WalletCore.errorText(new Error('LOW_TRX_FOR_FEES')));
@@ -348,7 +365,7 @@
   // كل إرسال يحتاج تأكيد الهوية: البصمة إن كانت مفعّلة، وإلا رمز القفل
   $('confirm-send').onclick = async function () {
     if (state.recipRisk) $('sheet').classList.remove('show');
-    if (state.recipRisk && !(await askConfirm(state.recipRisk === 'poison' ? 'العنوان يشبه عنواناً سابقاً لكنه مختلف، وقد يكون عنوان محتال. هل قارنته كاملاً مع المستلم وتأكدت أنه صحيح؟' : state.recipRisk === 'token' ? 'العنوان هو عقد العملة نفسها، والمبلغ سيضيع غالباً. هل أنت متأكد تماماً أنك تريد الإرسال إليه؟' : 'المستلم عقد ذكي وليس محفظة. هل أنت متأكد أنه يقبل هذه العملة؟'))) return;
+    if (state.recipRisk && !(await askConfirm(state.recipRisk === 'poison' ? 'العنوان يشبه عنواناً سابقاً لكنه مختلف، وقد يكون عنوان محتال. هل قارنته كاملاً مع المستلم وتأكدت أنه صحيح؟' : state.recipRisk === 'sidchange' ? 'عنوان هذا المعرّف تغيّر منذ آخر إرسال. هل تأكدت من صاحب المعرّف مباشرة أن عنوانه الجديد صحيح؟' : state.recipRisk === 'token' ? 'العنوان هو عقد العملة نفسها، والمبلغ سيضيع غالباً. هل أنت متأكد تماماً أنك تريد الإرسال إليه؟' : 'المستلم عقد ذكي وليس محفظة. هل أنت متأكد أنه يقبل هذه العملة؟'))) return;
     // دفع فاتورة شحن رصيد البوابة: المبلغ والعنوان والشبكة يجب أن تبقى كما هي حرفياً، وإلا لا تُطابق الفاتورة
     var pl = state.payLock;
     if (pl && (!state.pending || String(state.pending.to).toLowerCase() !== String(pl.to).toLowerCase() || Number(state.pending.amt) !== Number(pl.amt) || state.pending.coin !== 'USDT' || (state.pending.net || 'tron') !== pl.net)) {

@@ -147,14 +147,16 @@ export const newApiKey = (test = false) => (test ? 'sk_test_' : 'sk_live_') + ra
 export const newHookSecret = () => 'whsec_' + randHex(24);
 export const randTail = () => 1 + (crypto.getRandomValues(new Uint32Array(1))[0] % TAIL_MAX);
 
-export type InvoiceRow = { id: string; kind: string; network: string; address: string; amount: string | number; exact: string | number; fee: string | number; order_id: string | null; description: string | null; status: string; tx: string | null; paid_at: string | null; expires_at: string; created_at: string; test?: boolean; currency?: string; metadata?: Record<string, unknown> | null; success_url?: string | null; bonus?: string | number | null };
+export type InvoiceRow = { id: string; kind: string; network: string; address: string; amount: string | number; exact: string | number; fee: string | number; order_id: string | null; description: string | null; status: string; tx: string | null; paid_at: string | null; expires_at: string; created_at: string; test?: boolean; currency?: string; metadata?: Record<string, unknown> | null; success_url?: string | null; bonus?: string | number | null; cancelled_at?: string | null };
 // شكل الفاتورة في الـ API (للتاجر) وفي صفحة الدفع (للعميل)
 export function invoiceView(r: InvoiceRow, payBase: string, now: number, forMerchant = true) {
   // العميل يرى «منتهية» فور انتهاء المهلة (فلا يدفع بعدها). التاجر يرى الحالة الحقيقية: الفاتورة تبقى «معلّقة» خلال فترة السماح
   // لأن تحويلاً متأخراً قد يسددها، فلا يُلغي الطلب ثم يصله invoice.paid
   const late = !forMerchant && r.status === 'pending' && now > Date.parse(r.expires_at);
+  // إلغاء مطلوب: يظهر «ملغاة» للجميع، وتبقى مراقَبة داخلياً خلال فترة السماح (دفع وصل يحوّلها مدفوعة مع invoice.paid)
+  const cancelling = r.status === 'pending' && !!r.cancelled_at;
   const v: Record<string, unknown> = {
-    id: r.id, status: late ? 'expired' : r.status, network: r.network, network_name: NETS[r.network]?.name || r.network, currency: r.currency || 'USDT',
+    id: r.id, status: cancelling ? 'cancelled' : late ? 'expired' : r.status, network: r.network, network_name: NETS[r.network]?.name || r.network, currency: r.currency || 'USDT',
     amount: fmtUnits(r.amount), pay_amount: fmtUnits(r.exact), address: r.address,
     description: r.description, tx: r.tx, paid_at: r.paid_at, expires_at: r.expires_at, created_at: r.created_at,
     pay_url: payBase + '?i=' + r.id, test: !!r.test, success_url: r.success_url || null
@@ -175,7 +177,10 @@ export function safeEq(given: string, secret: string): boolean {
 // الإيصال يؤكد التحويل: معاملة ناجحة، وفيها سجل بنفس الترتيب والعقد والعناوين والمبلغ
 export function receiptConfirms(rc: any, log: any): boolean {
   if (!rc || !log || String(rc.status).toLowerCase() !== '0x1' || !Array.isArray(rc.logs)) return false;
-  const lo = (x: unknown) => String(x ?? '').toLowerCase();
+  const lo = (x: unknown) => String(x ?? '').toLowerCase(), h = (x: unknown) => lo(x).replace(/^0x/, '');
+  // الإيصال لنفس المعاملة وفي نفس الكتلة، لا إيصال آخر يحمل سجلاً مشابهاً
+  if (!h(rc.transactionHash) || h(rc.transactionHash) !== h(log.transactionHash)) return false;
+  if (log.blockNumber != null && rc.blockNumber != null && BigInt(rc.blockNumber) !== BigInt(log.blockNumber)) return false;
   return rc.logs.some((l: any) => lo(l.logIndex) === lo(log.logIndex) && lo(l.address) === lo(log.address) && lo(l.data) === lo(log.data)
     && Array.isArray(l.topics) && l.topics.length === log.topics.length && l.topics.every((t: string, i: number) => lo(t) === lo(log.topics[i])) && !l.removed);
 }

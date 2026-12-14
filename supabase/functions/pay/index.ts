@@ -21,7 +21,8 @@ const units = (k: string, d: string, max = 1e6) => BigInt(Math.round(Math.min(ma
 const PAY_PAGE = env('PAY_PAGE_URL', 'https://pay.sarrapay.com/');
 const TRON_KEY = env('TRONGRID_API_KEY');
 const RPCS: Record<string, string[]> = {
-  tron: ['https://api.trongrid.io/jsonrpc'],
+  // مصدر ثانٍ مستقل للتأكيد (alt يبدأ به). إن تعذّر يُرجع للأول كما في بقية الشبكات
+  tron: ['https://api.trongrid.io/jsonrpc', 'https://tron-rpc.publicnode.com/jsonrpc'],
   bsc: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.bnbchain.org'],
   polygon: ['https://polygon-bor-rpc.publicnode.com', 'https://polygon.drpc.org'],
   eth: ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org']
@@ -46,11 +47,32 @@ async function rpc(net: string, method: string, params: unknown[], alt?: string)
   }
   throw last;
 }
+function expand6(v: string): number[] | null {
+  v = v.split('%')[0];
+  if (/\d+\.\d+\.\d+\.\d+$/.test(v)) return null; // IPv4 مضمّن: يُرفض
+  const parts = v.split('::'); if (parts.length > 2) return null;
+  const a = parts[0] ? parts[0].split(':') : [], b = parts.length === 2 && parts[1] ? parts[1].split(':') : [];
+  const fill = parts.length === 2 ? 8 - a.length - b.length : 0; if (fill < 0 || (parts.length === 1 && a.length !== 8)) return null;
+  const all = [...a, ...Array(fill).fill('0'), ...b];
+  if (all.length !== 8 || all.some((x) => !/^[0-9a-f]{1,4}$/.test(x))) return null;
+  return all.map((x) => parseInt(x, 16));
+}
 function privateIp(ip: string) {
   const v = ip.toLowerCase();
-  if (v.includes(':')) return v === '::1' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe8') || v.startsWith('fe9') || v.startsWith('fea') || v.startsWith('feb') || v.startsWith('::ffff:') || v === '::' || v.startsWith('64:ff9b') || v.startsWith('2001:db8') || v.startsWith('100::') || v.startsWith('2002:');
-  const [a, b, c] = v.split('.').map(Number);
-  if (![a, b, c].every((x) => Number.isInteger(x))) return true; // غير مفهوم = يُعامل كخاص
+  if (v.includes(':')) {
+    // IPv6: نوسّع العنوان إلى 8 مجموعات ونقبل فقط العناوين العامة (2000::/3) خارج النطاقات المحجوزة.
+    // كل صيغة أخرى (::7f00:1، ::a9fe:a9fe، fec0::، عناوين IPv4 مضمّنة...) تُعامل كخاصة
+    const g = expand6(v); if (!g) return true;
+    const w0 = g[0], w1 = g[1];
+    if ((w0 & 0xe000) !== 0x2000) return true;           // ليس ضمن 2000::/3
+    if (w0 === 0x2001 && w1 < 0x0200) return true;       // 2001::/23 محجوز (Teredo 2001:0::/32 وغيره)
+    if (w0 === 0x2001 && w1 === 0x0db8) return true;     // توثيق
+    if (w0 === 0x2002) return true;                      // 6to4 يضمّن IPv4
+    if (w0 === 0x3fff || w0 === 0x3ffe) return true;     // توثيق/قديم
+    return false;
+  }
+  const q4 = v.split('.'); const [a, b, c] = q4.map(Number);
+  if (q4.length !== 4 || !q4.every((x) => /^\d{1,3}$/.test(x) && Number(x) <= 255)) return true; // غير مفهوم = يُعامل كخاص
   return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224
     || (a === 198 && (b === 18 || b === 19)) || (a === 192 && b === 0 && (c === 0 || c === 2)) || (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113);
 }

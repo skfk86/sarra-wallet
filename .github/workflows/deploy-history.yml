@@ -34,7 +34,7 @@ jobs:
       # تثبيت Supabase CLI من npm بدل setup-cli: سؤال GitHub عن «أحدث إصدار» يفشل أحياناً بـ rate limit
       - name: Install Supabase CLI
         run: |
-          for i in 1 2 3; do npm install --no-save --no-audit --no-fund supabase@^2 && break; echo "محاولة $i فشلت، إعادة بعد 15 ثانية"; sleep 15; done
+          for i in 1 2 3; do npm install --no-save --no-audit --no-fund supabase@2.122.1 && break; echo "محاولة $i فشلت، إعادة بعد 15 ثانية"; sleep 15; done
           echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
           ./node_modules/.bin/supabase --version
       # retention-setup: الاحتفاظ 180 يوماً — يطبّق ترحيل 028 مرة واحدة، ثم ينشر monitor التي تنظّف يومياً

@@ -175,11 +175,17 @@ t('الإرسال برقم الهاتف', () => {
 t('الإيداع يُقبل فقط إن طابق الطلب (المبلغ والعملة ورقم الطلب)', () => {
   const o = { id: 'ord-1', amount_usdt: '50' };
   assert.ok(L.paymentMatches({ status: 'Paid', amount: 50, currency: 'USDT', order_id: 'ord-1' }, o));
-  assert.ok(L.paymentMatches({ status: 'paid', amount: '50.5' }, o));
-  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 49.9, currency: 'USDT' }, o), 'مبلغ ناقص');
-  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, currency: 'TRX' }, o), 'عملة أخرى');
+  assert.ok(L.paymentMatches({ status: 'paid', amount: '50.5', order_id: 'ord-1' }, o));
+  assert.ok(!L.paymentMatches({ status: 'paid', amount: '50' }, o), 'بلا رقم طلب');
+  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, order_id: 'ord-1', txs: [{ currency: 'USDT', amount: 30 }] }, o), 'وصل أقل من المبلغ (تغطية الدفع الناقص)');
+  assert.ok(L.paymentMatches({ status: 'Paid', amount: 50, order_id: 'ord-1', txs: [{ currency: 'USDT', amount: 30 }, { currency: 'USDT', amount: '20.15' }] }, o), 'معاملتان مجموعهما يكفي');
+  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, order_id: 'ord-1', txs: [{ currency: 'USDT', amount: 30 }, { currency: 'TRX', amount: 500 }] }, o), 'دفع مختلط بعملة أخرى');
+  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, order_id: 'ord-1', txs: [{ currency: 'USDT', amount: 60, status: 'failed' }] }, o), 'معاملة فاشلة لا تُحسب');
+  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, order_id: 'ord-1', under_paid_coverage: 5 }, o), 'تغطية دفع ناقص مفعّلة بلا معاملات');
+  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 49.9, currency: 'USDT', order_id: 'ord-1' }, o), 'مبلغ ناقص');
+  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, currency: 'TRX', order_id: 'ord-1' }, o), 'عملة أخرى');
   assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, order_id: 'ord-2' }, o), 'دفعة طلب آخر');
-  assert.ok(!L.paymentMatches({ status: 'Paying', amount: 50 }, o), 'غير مكتملة');
+  assert.ok(!L.paymentMatches({ status: 'Paying', amount: 50, order_id: 'ord-1' }, o), 'غير مكتملة');
   assert.ok(!L.paymentMatches(null, o));
 });
 
@@ -322,11 +328,22 @@ t('الاسم المستعار لا ينتحل الإدارة ولا يخفي م
   assert.equal(L.cleanNickname('Ali_99'), 'Ali_99');
   for (const bad of ['المشرف', 'دعم صرة', 'Sarra Support', 'ad min', 'ادمن', 'صُرّة', 'x', '<b>x</b>']) assert.throws(() => L.cleanNickname(bad), /NICKNAME/, bad);
 });
+t('الإلغاء اليدوي قبل الإيداع: لا إلغاء إن وصل الإيداع أو كان في الطريق', () => {
+  assert.equal(L.cancelBlockedByDeposit(null), null);
+  assert.equal(L.cancelBlockedByDeposit({ status: 'Waiting', txs: [] }), null);
+  assert.equal(L.cancelBlockedByDeposit({ status: 'Expired' }), null);
+  assert.equal(L.cancelBlockedByDeposit({ status: 'Paid' }), 'DEPOSIT_ARRIVED');
+  assert.equal(L.cancelBlockedByDeposit({ status: 'Paying' }), 'DEPOSIT_PENDING');
+  assert.equal(L.cancelBlockedByDeposit({ status: 'Waiting', txs: [{ amount: 10, currency: 'USDT' }] }), 'DEPOSIT_PENDING');
+});
 t('حارس الدفع: الصفقة الصحيحة تمر كما هي (تحرير وإرجاع)', () => {
   const ord = { id: 'ord-1', amount_usdt: '100', deposit_track_id: 'trk-1' }, info = { status: 'Paid', amount: 100, currency: 'USDT', order_id: 'ord-1', track_id: 'trk-1' };
   assert.equal(L.payoutGuard(info, ord, L.buyerReceives('100', L.tradeFee('100', 50, '1')), '1000'), null); // تحرير للمشتري
   assert.equal(L.payoutGuard(info, ord, L.refundAmount('100', '1'), '1000'), null);                       // إرجاع للبائع
   assert.equal(L.payoutGuard({ ...info, amount: '100.12345678' }, ord, '99.5', '1000'), null, 'خانات زائدة من OxaPay لا تُفشل صفقة صحيحة');
+  assert.equal(L.payoutGuard({ ...info, txs: [{ currency: 'USDT', amount: '100.3' }] }, ord, '99.5', '1000'), null, 'معاملة كاملة');
+  assert.equal(L.payoutGuard({ ...info, txs: [{ currency: 'USDT', amount: '40' }] }, ord, '39', '1000'), 'GUARD_UNDERFUNDED', 'وصل أقل من مبلغ الطلب');
+  assert.equal(L.payoutGuard({ ...info, txs: [{ currency: 'BTC', amount: '1' }] }, ord, '99.5', '1000'), 'GUARD_BAD_AMOUNT', 'معاملة بعملة أخرى');
   assert.equal(L.payoutGuard({ ...info, track_id: undefined }, ord, '99.5', '1000'), null, 'track_id غير موجود في الرد: لا يُشترط');
   assert.equal(L.payoutGuard({ ...info, amount: 101 }, ord, '100', '1000'), null, 'دفع البائع أكثر قليلاً: مقبول');
 });
@@ -417,4 +434,17 @@ console.log(`\n${pass} اختبارات P2P نجحت`);
   assert.equal(L.offerOutOfFunds(10_250_000n, '10'), false);
   assert.equal(L.offerOutOfFunds(500_000_000n, '10'), false);
   console.log('✓ إيقاف إعلان البيع تلقائياً عند نفاد الرصيد');
+}
+
+{
+  const now = Date.parse('2026-12-13T12:00:00Z'), h = 3600000;
+  assert.equal(L.buyerCancelBlocked([], now), false);
+  assert.equal(L.buyerCancelBlocked([now - h], now), false);
+  assert.equal(L.buyerCancelBlocked([now - h, new Date(now - 2 * h).toISOString()], now), true); // إلغاءان في 24 ساعة
+  assert.equal(L.buyerCancelBlocked([now - 25 * h, now - 30 * h], now), false); // انقضت المهلة اليومية
+  assert.equal(L.buyerCancelBlocked([now - 25 * h, now - 50 * h, now - 75 * h], now), false);
+  assert.equal(L.buyerCancelBlocked([now - 25 * h, now - 50 * h, now - 75 * h, now - 100 * h], now), true); // 4 في 7 أيام
+  assert.equal(L.buyerCancelBlocked([now - 8 * 24 * h, now - 9 * 24 * h, now - 10 * 24 * h, now - 11 * 24 * h], now), false);
+  assert.equal(L.buyerCancelBlocked(['bad', now - h], now), false);
+  console.log('✓ حد إلغاء المشتري بعد إيداع البائع');
 }

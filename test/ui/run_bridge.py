@@ -8,6 +8,7 @@ S=sys.argv[1]
 Q=[]; ST=[]; EVIL={'on':None}
 DIA='0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE'; ME_T='TQ7mZ4bR8xLkP2vN9cW3jH5sD6fGa19xKf'; APPR='TApprZ4bR8xLkP2vN9cW3jH5sD6fGa19xKf'
 import hashlib
+import lifi_abi as LA
 def cid(x): return 728126428 if x=='TRN' else int(x)
 def thex(a): return '41'+a[1:21].encode().hex()
 def pb(f,v):
@@ -23,8 +24,10 @@ def tron_raw(owner,contract,data,call_value=0,fee=150000000):
   anyv=pb(1,b'type.googleapis.com/protocol.TriggerSmartContract')+pb(2,trig)
   raw=pb(1,b'\x12\x34')+pb(4,b'\x01'*8)+pb(8,1700000000000)+pb(11,pb(1,31)+pb(2,anyv))+pb(14,1700000000000)+pb(18,fee)
   return raw.hex(), hashlib.sha256(raw).hexdigest()
-def act(q,to=None): return {'fromAmount':q['fromAmount'],'toAddress':to or q['toAddress'],'fromAddress':q['fromAddress'],'fromChainId':cid(q['fromChain']),'toChainId':cid(q['toChain']),'fromToken':{'address':q['fromToken']},'toToken':{'address':q['toToken']}}
-def evm_data(q): return '0xdeadbeef'+'00'*12+(q['toAddress'][2:].lower() if q['toAddress'].startswith('0x') else '11'*20)+'00'*32
+def act(q,to=None): return {'fromAmount':q['fromAmount'],'toAddress':to or q['toAddress'],'fromAddress':q['fromAddress'],'fromChainId':cid(q['fromChain']),'toChainId':cid(q['toChain']),'fromToken':{'address':q['fromToken']},'toToken':{'address':q['toToken']},'slippage':0.005}
+def evm_data(q):
+  if q['fromChain']==q['toChain']: return LA.swap(q['toAddress'], int(q['fromAmount'])//10**12*97//100, q['fromToken'], q['toToken'], int(q['fromAmount']))
+  return LA.bridge(q['fromToken'], q['toAddress'] if q['toAddress'].startswith('0x') else LA.NON_EVM, int(q['fromAmount']), cid(q['toChain']))
 async def lifi(route):
   u=urlparse(route.request.url); q={k:v[0] for k,v in parse_qs(u.query).items()}
   if u.path.endswith('/quote'):

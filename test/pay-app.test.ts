@@ -20,7 +20,7 @@ function fakeDb() {
     const others = rows.filter((x) => x !== r);
     if (t === 'pay_invoices') return others.some((x) => x.id === r.id
       || (r.status === 'pending' && x.status === 'pending' && !r.test && !x.test && x.network === r.network && (x.currency || 'USDT') === (r.currency || 'USDT') && x.match_hex === r.match_hex && String(x.exact) === String(r.exact))
-      || (r.order_id != null && !['expired', 'cancelled'].includes(r.status) && !['expired', 'cancelled'].includes(x.status) && x.merchant_id === r.merchant_id && !!x.test === !!r.test && x.order_id === r.order_id)
+      || (r.order_id != null && !['expired', 'cancelled'].includes(r.status) && !['expired', 'cancelled'].includes(x.status) && !r.cancelled_at && !x.cancelled_at && x.merchant_id === r.merchant_id && !!x.test === !!r.test && x.order_id === r.order_id)
       || (r.tx_key != null && x.network === r.network && x.tx_key === r.tx_key));
     if (t === 'pay_merchants') return others.some((x) => x.address === r.address || (r.key_hash && x.key_hash === r.key_hash) || (r.test_key_hash && x.test_key_hash === r.test_key_hash));
     if (t === 'used_nonces') return others.some((x) => x.nonce === r.nonce);
@@ -36,9 +36,11 @@ function fakeDb() {
     upsert(v: any) { this.op = 'upsert'; this.val = v; return this; }
     delete() { this.op = 'delete'; return this; }
     eq(k: string, v: any) { this.f.push((r) => r[k] === v); return this; }
+    ilike(k: string, v: any) { this.f.push((r) => String(r[k] ?? '').toLowerCase() === String(v).toLowerCase()); return this; }
     in(k: string, v: any[]) { this.f.push((r) => v.includes(r[k])); return this; }
     neq(k: string, v: any) { this.f.push((r) => r[k] !== v); return this; }
     lt(k: string, v: any) { this.f.push((r) => r[k] < v); return this; }
+    is(k: string, v: any) { this.f.push((r) => (r[k] ?? null) === v); return this; }
     lte(k: string, v: any) { this.f.push((r) => r[k] != null && r[k] <= v); return this; }
     like(k: string, v: string) { const p = v.replace(/%$/, ''); this.f.push((r) => String(r[k]).startsWith(p)); return this; }
     order(k: string, o: any = {}) { (this.ords ||= []).push([k, o.ascending !== false]); return this; }
@@ -107,7 +109,7 @@ const app = createApp({
   rpc: async (net, method, params: any[]) => {
     rpcCalls.push([net, method, params]); if (rpcFail === net) throw new Error('rpc down');
     if (method === 'eth_blockNumber') return '0x' + chain[net].head.toString(16);
-    if (method === 'eth_getTransactionReceipt') { if (fakeReceipt[params[0]]) return fakeReceipt[params[0]]; const ls = chain[net].logs.filter((l: any) => l.transactionHash === params[0]); return ls.length ? { status: '0x1', logs: ls } : null; }
+    if (method === 'eth_getTransactionReceipt') { if (fakeReceipt[params[0]]) return fakeReceipt[params[0]]; const ls = chain[net].logs.filter((l: any) => l.transactionHash === params[0]); return ls.length ? { status: '0x1', transactionHash: params[0], blockNumber: ls[0].blockNumber, logs: ls } : null; }
     const q = params[0], from = parseInt(q.fromBlock, 16), to = parseInt(q.toBlock, 16), want = [].concat(q.topics[2]);
     return chain[net].logs.filter((l) => l.bn >= from && l.bn <= to && want.includes(l.topics[2]));
   },
@@ -280,7 +282,8 @@ await t('صفحة الدفع: محاكاة الدفع للتجريبية فقط'
   assert.equal((await api('GET', '/v1/public/' + ti.id)).j.invoice.test, true);
   assert.equal((await api('GET', '/v1/public/' + INV.id)).j.invoice.test, false);
   assert.equal((await api('POST', '/v1/public/' + INV.id + '/simulate')).j.error, 'NOT_TEST_INVOICE');
-  const r = await api('POST', '/v1/public/' + ti.id + '/simulate'); assert.equal(r.j.invoice.status, 'paid'); assert.ok(!('fee' in r.j.invoice));
+  const h0 = hooks.length, r = await api('POST', '/v1/public/' + ti.id + '/simulate'); assert.equal(r.j.invoice.status, 'paid'); assert.ok(!('fee' in r.j.invoice));
+  await tick(); assert.equal(hooks.length, h0, 'المحاكاة من الصفحة العامة بلا مفتاح لا ترسل إشعاراً موقّعاً');
 });
 await t('إشعار تجريبي من التطبيق: يُرسل موقّعاً فوراً ويعيد رد خادم التاجر', async () => {
   const n0 = hooks.length; hookStatus = 200;
@@ -295,8 +298,11 @@ await t('إشعار تجريبي من التطبيق: يُرسل موقّعاً 
   assert.equal(mm[2], await P.hmacHex(rs.merchant.webhook_secret, mm[1] + '.' + hk.body)); assert.notEqual(mm[2], await P.hmacHex(old, mm[1] + '.' + hk.body));
   const o = db.T.pay_merchants[0].webhook_url; db.T.pay_merchants[0].webhook_url = null; assert.equal((await call(signed('pay.hooktest'))).j.error, 'NO_WEBHOOK_URL'); db.T.pay_merchants[0].webhook_url = o;
 });
-await t('تاجران على العنوان نفسه: كل دفعة تسدد فاتورتها فقط', async () => {
-  await call(signed('pay.save', { name: 'متجر ثانٍ', evm_addr: EVM }, OTHER)); const k2 = (await call(signed('pay.key', {}, OTHER))).j.api_key;
+await t('تاجران على العنوان نفسه (حسابات قديمة قبل منع ذلك): كل دفعة تسدد فاتورتها فقط', async () => {
+  assert.equal((await call(signed('pay.save', { name: 'متجر ثانٍ', evm_addr: EVM }, OTHER))).j.error, 'ADDRESS_IN_USE', 'الحفظ الجديد يُمنع');
+  await call(signed('pay.save', { name: 'متجر ثانٍ', evm_addr: '0x' + 'ef'.repeat(20) }, OTHER));
+  db.T.pay_merchants.find((x) => x.address === OTHER)!.evm_addr = EVM; // حساب قديم يشارك العنوان
+  const k2 = (await call(signed('pay.key', {}, OTHER))).j.api_key;
   const a = (await api('POST', '/v1/invoices', KEY, { amount: '9', network: 'bsc' })).j.invoice, b = (await api('POST', '/v1/invoices', k2, { amount: '9', network: 'bsc' })).j.invoice;
   assert.notEqual(a.pay_amount, b.pay_amount); assert.equal((await api('GET', '/v1/invoices/' + a.id, k2)).status, 404, 'تاجر لا يرى فاتورة غيره');
   pay('bsc', EVM, units(b.pay_amount)); await tick();
@@ -334,15 +340,37 @@ await t('v2: metadata ورابط الرجوع: يُحفظان، ويعودان �
   pay('bsc', EVM, units(inv.pay_amount)); await tick();
   const ev = JSON.parse(hooks[hooks.length - 1].body); assert.equal(ev.event, 'invoice.paid'); assert.deepEqual(ev.invoice.metadata, inv.metadata);
 });
-await t('v2: الإلغاء يرسل invoice.cancelled، وتحويل لاحق لا يسددها، ورقم الطلب يعود متاحاً', async () => {
+await t('v2: الإلغاء يرسل invoice.cancelled بعد فترة السماح، وتحويل بعدها لا يسددها، ورقم الطلب يعود متاحاً فوراً', async () => {
   const a = (await api('POST', '/v1/invoices', KEY, { amount: '4', network: 'bsc', order_id: 'ORD-CX' })).j.invoice;
   const n0 = hooks.length, c = await api('POST', '/v1/invoices/' + a.id + '/cancel', KEY);
-  assert.equal(c.j.invoice.status, 'cancelled'); assert.equal(hooks.length, n0 + 1); assert.equal(JSON.parse(hooks[n0].body).event, 'invoice.cancelled');
+  assert.equal(c.j.invoice.status, 'cancelled'); assert.equal(hooks.length, n0, 'لا إشعار قبل انتهاء فترة السماح');
   assert.equal((await api('POST', '/v1/invoices/' + a.id + '/cancel', KEY)).j.error, 'NOT_PENDING');
-  pay('bsc', EVM, units(a.pay_amount)); await tick(); assert.equal((await api('GET', '/v1/invoices/' + a.id, KEY)).j.invoice.status, 'cancelled');
   const b = (await api('POST', '/v1/invoices', KEY, { amount: '4', network: 'bsc', order_id: 'ORD-CX' })).j.invoice; assert.notEqual(b.id, a.id);
+  await tick(21); const evs = hooks.slice(n0).map((h) => JSON.parse(h.body)).filter((x) => x.invoice.id === a.id);
+  assert.deepEqual(evs.map((x) => x.event), ['invoice.cancelled']);
+  pay('bsc', EVM, units(a.pay_amount)); await tick(); assert.equal((await api('GET', '/v1/invoices/' + a.id, KEY)).j.invoice.status, 'cancelled');
   assert.deepEqual((await api('GET', '/v1/invoices?status=cancelled', KEY)).j.invoices.map((x: Row) => x.id), [a.id]);
   assert.equal((await api('POST', '/v1/invoices/inv_' + '0'.repeat(20) + '/cancel', KEY)).status, 404);
+});
+await t('إلغاء الفاتورة بعد وصول الدفع لا يتهرب من الرسوم: تُسدَّد وتُخصم الرسوم مع invoice.paid', async () => {
+  db.T.pay_merchants[0].credit = 100000000;
+  const a = (await api('POST', '/v1/invoices', KEY, { amount: '100', network: 'bsc' })).j.invoice;
+  const cr0 = BigInt(db.T.pay_merchants[0].credit), n0 = hooks.length;
+  pay('bsc', EVM, units(a.pay_amount)); // التحويل وصل، والتاجر يلغي قبل أن يمر الماسح
+  assert.equal((await api('POST', '/v1/invoices/' + a.id + '/cancel', KEY)).j.invoice.status, 'cancelled');
+  await tick(); await tick();
+  const row = db.T.pay_invoices.find((x) => x.id === a.id)!;
+  assert.equal(row.status, 'paid'); assert.equal(BigInt(db.T.pay_merchants[0].credit), cr0 - BigInt(row.fee));
+  assert.ok(hooks.slice(n0).map((h) => JSON.parse(h.body)).some((x) => x.event === 'invoice.paid' && x.invoice.id === a.id));
+  await tick(25); assert.equal(db.T.pay_invoices.find((x) => x.id === a.id)!.status, 'paid', 'لا يُلغى بعد الدفع');
+});
+await t('عنوان الاستلام لا يكون عنوان شحن البوابة ولا عنوان تاجر آخر', async () => {
+  assert.equal((await call(signed('pay.save', { name: 'Shop', evm_addr: OUR_EVM.toUpperCase().replace('0X', '0x') }))).j.error, 'ADDRESS_IN_USE');
+  db.T.pay_merchants.find((x) => x.address === OTHER)!.evm_addr = '0x' + 'ef'.repeat(20);
+  assert.equal((await call(signed('pay.save', { name: 'Thief', evm_addr: EVM }, OTHER))).j.error, 'ADDRESS_IN_USE', 'عنوان تاجر آخر');
+  assert.equal((await call(signed('pay.save', { name: 'Thief', tron_addr: ME }, OTHER))).j.error, 'ADDRESS_IN_USE');
+  const mine = db.T.pay_merchants.find((x) => x.address === ME)!;
+  assert.ok((await call(signed('pay.save', { name: mine.name, evm_addr: EVM, webhook_url: mine.webhook_url }))).j.merchant, 'صاحب العنوان يحفظه عادي');
 });
 await t('v2: انتهاء المهلة يرسل invoice.expired مرة واحدة (بعد فترة السماح)، وفواتير الشحن لا ترسل شيئاً', async () => {
   const e = (await api('POST', '/v1/invoices', KEY, { amount: '2', network: 'tron', expires_min: 10 })).j.invoice;
