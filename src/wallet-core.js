@@ -454,7 +454,7 @@
       tokenValue: num(g(5)), tokenId: num(g(6)), feeLimit: num(fee) };
   }
   async function sha256Hex(bytes) { return bytesHex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))); }
-  // exp: { ownerHex, units, native, approvalHex, pinHex, evmDest }
+  // exp: { ownerHex, units, native, approvalHex, pinHex, evmDest, toChainId, tokenHex }
   async function checkTronBridgeTx(raw, exp) {
     if (!raw || !raw.raw_data_hex || !raw.txID) throw routeBad('raw');
     // المحفظة توقّع txID؛ فنتأكد أنه بصمة البايتات التي فحصناها
@@ -469,7 +469,19 @@
     if (!exp.native && t.callValue > 50000000n) throw routeBad('value');
     if (exp.native && t.callValue > exp.units + exp.units / 50n + 50000000n) throw routeBad('value');
     if (t.data.length < 8) throw routeBad('data');
-    if (exp.evmDest && t.data.indexOf(String(exp.evmDest).toLowerCase().replace(/^0x/, '')) < 0) throw routeBad('receiver');
+    // B2: فك بيانات الاستدعاء (BridgeData) كما ستنفّذها العقود بدل البحث عن عنواننا كنص في أي مكان:
+    // المستلم والشبكة والمبلغ والعملة من الحقول نفسها، ولا استدعاء على الوجهة (قد يحوّل المال لغيرنا)
+    if (exp.evmDest) {
+      var ethers = E(); if (!ethers) throw routeBad('decode');
+      var b; try { b = ethers.AbiCoder.defaultAbiCoder().decode([LIFI_BRIDGE_DATA], '0x' + t.data.slice(8))[0]; } catch (e) { throw routeBad('decode'); }
+      if (b[9]) throw routeBad('destCall');
+      if (exp.toChainId == null || Number(b[7]) !== Number(exp.toChainId)) throw routeBad('toChain');
+      if (!sameAddr(b[5], exp.evmDest)) throw routeBad('receiver');
+      if (!b[8]) {
+        if (exp.tokenHex && String(b[4]).toLowerCase().replace(/^0x/, '') !== String(exp.tokenHex).toLowerCase().replace(/^41/, '')) throw routeBad('fromToken');
+        if (BigInt(b[6]) !== exp.units) throw routeBad('amount');
+      }
+    }
     return t;
   }
 
@@ -579,6 +591,19 @@
       if (!evmProviders[key]) evmProviders[key] = new ethers.JsonRpcProvider(url, c.id, { staticNetwork: true, batchMaxCount: 1 });
       return evmProviders[key];
     }
+    // B4: إيصال من خادم واحد لا يكفي لإعلان النجاح أو الفشل. خادم كاذب قد يُظهر «نجح» لتحويل لم يحدث،
+    // أو «فشل» لتحويل نجح فيعيده المستخدم ويدفع مرتين. نطلب خادمين متفقين، وإلا تبقى «قيد التأكيد»
+    async function evmReceiptAgreed(c, hash) {
+      var ok = 0, bad = 0;
+      for (var i = 0; i < c.rpcs.length; i++) {
+        var rc; try { rc = await evmProvider(c, c.rpcs[i]).getTransactionReceipt(hash); } catch (e) { continue; }
+        if (!rc) continue;
+        if (rc.status === 0) bad++; else ok++;
+        if (ok >= 2) return 'SUCCESS';
+        if (bad >= 2) return 'FAILED';
+      }
+      return null;
+    }
     var EVM_REJECT = /insufficient funds|underpriced|below minimum|tip cap|fee too low|max fee per gas less than|nonce too low|nonce too high|execution reverted|CALL_EXCEPTION|exceeds allowance|exceeds balance/i;
     function rawOf(e) { return e ? String(e.shortMessage || e.message || '') + ' ' + String(e.info && e.info.error && e.info.error.message || '') : ''; }
     async function evmCall(c, fn) {
@@ -649,7 +674,8 @@
       if (!opts.lifiTron) throw new Error('BRIDGE_TRON_OFF');
       await checkTronBridgeTx(raw, { ownerHex: tronHex(tw, session.address), units: q.units, native: q.token.addr === TRX_LIFI,
         approvalHex: q.approval ? tronHex(tw, q.approval) : '', pinHex: opts.lifiTron ? tronHex(tw, opts.lifiTron) : '',
-        evmDest: q.toNet !== 'tron' ? session.evm.address : '' });
+        evmDest: q.toNet !== 'tron' ? session.evm.address : '', toChainId: q.toNet !== 'tron' ? EVM_CHAINS[q.toNet].id : null,
+        tokenHex: q.token.addr === TRX_LIFI ? '' : tronHex(tw, q.token.addr) });
     }
     // بث معاملة موقّعة. «already known» = بُثّت من قبل (نجاح). «nonce too low» لا تعني نجاحاً:
     // قد يكون الخادم أعطى رقم تسلسل قديماً، فنتأكد أن معاملتنا نفسها (بنفس الـ hash) موجودة، وإلا نرفض
@@ -680,9 +706,9 @@
       await evmBroadcast(c, signed, hash);
       for (var i = 0; i < (waitHard ? 30 : 13); i++) {
         await new Promise(function (r) { setTimeout(r, 3000); });
-        try { var rc = await evmCall(c, function (p) { return p.getTransactionReceipt(hash); });
-          if (rc) { if (rc.status === 0) throw new Error('TX_FAILED'); return hash; } }
-        catch (e) { if (e.message === 'TX_FAILED') throw e; }
+        var st = await evmReceiptAgreed(c, hash);
+        if (st === 'FAILED') throw new Error('TX_FAILED');
+        if (st === 'SUCCESS') return hash;
       }
       if (waitHard) throw new Error('APPROVE_PENDING');
       return hash;
@@ -1101,10 +1127,9 @@
         var status = 'PENDING';
         for (var i = 0; i < 13; i++) {
           await new Promise(function (r) { setTimeout(r, 3000); });
-          try {
-            var rc = await evmCall(c, function (p) { return p.getTransactionReceipt(hash); });
-            if (rc) { if (rc.status === 0) throw new Error('TX_FAILED'); status = 'SUCCESS'; break; }
-          } catch (e) { if (e.message === 'TX_FAILED') throw e; }
+          var st2 = await evmReceiptAgreed(c, hash);
+          if (st2 === 'FAILED') throw new Error('TX_FAILED');
+          if (st2 === 'SUCCESS') { status = 'SUCCESS'; break; }
         }
         return { txid: hash, url: c.explorer + '/tx/' + hash, status: status };
       },
@@ -1137,6 +1162,9 @@
           if (!p.fee || e.message === 'BRIDGE_BUSY') throw e;
           delete p.fee; r = await lifi('/quote?' + new URLSearchParams(p).toString());
         }
+        // سقف بالدولار لكل العملات (لا USDT/USDC فقط): قيمة BNB أو ETH أو TRX تُقرأ من عرض الخدمة،
+        // وعرض بلا قيمة بالدولار لعملة متقلبة نرفضه بدل أن نتجاوز السقف دون علم
+        if (!/^(USDT|USDC)$/.test(sym)) { var fu = Number((r.estimate || {}).fromAmountUSD); if (!(fu > 0)) throw new Error('NO_ROUTE'); if (fu > maxU) throw new Error('BRIDGE_MAX'); }
         var est = r.estimate || {}, sum = function (xs) { return (xs || []).reduce(function (s, x) { return s + Number(x.amountUSD || 0); }, 0); };
         return { fromNet: fromNet, toNet: toNet, sym: sym, toSym: toSym, amount: amountStr, units: units, tool: (r.toolDetails && r.toolDetails.name) || r.tool || '',
           toAmount: fromUnits(BigInt(est.toAmount || 0), b.dec), toAmountMin: fromUnits(BigInt(est.toAmountMin || 0), b.dec),
@@ -1230,8 +1258,7 @@
             return info.result === 'FAILED' ? 'FAILED' : 'SUCCESS';
           }
           var c = EVM_CHAINS[netKey]; if (!c) return 'PENDING';
-          var rc = await evmCall(c, function (p) { return p.getTransactionReceipt(txid); });
-          return !rc ? 'PENDING' : rc.status === 0 ? 'FAILED' : 'SUCCESS';
+          return (await evmReceiptAgreed(c, txid)) || 'PENDING';
         } catch (e) { return 'PENDING'; }
       },
       bridgeStatus: async function (txid, fromNet, toNet) {

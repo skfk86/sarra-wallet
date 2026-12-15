@@ -21,7 +21,7 @@ async def main():
     await pg.route('https://api.coingecko.com/**', cg)
     await pg.route('https://data-api.binance.vision/**', T['binance'])
     await pg.route('https://li.quest/**', T['lifi'])
-    for host in ['bsc-dataseed.bnbchain.org','bsc-rpc.publicnode.com','ethereum-rpc.publicnode.com','polygon-bor-rpc.publicnode.com']:
+    for host in ['bsc-dataseed.bnbchain.org','bsc-rpc.publicnode.com','ethereum-rpc.publicnode.com','polygon-bor-rpc.publicnode.com','eth.drpc.org','polygon.drpc.org']:
       await pg.route(f'https://{host}/**', E.rpc); await pg.route(f'https://{host}', E.rpc)
     await pg.route('https://mock.supabase.co/**', P['handler'])
     await pg.route('https://mock.supabase.co/functions/v1/market**', lambda r: r.fulfill(status=404, json={}))

@@ -98,7 +98,8 @@ export function transitionFor(order: Order, role: string, action: string, now: n
   }
   if (role === 'admin') {
     if (action === 'admin_release') return A(['disputed', 'release_failed'], 'releasing', { release: true });
-    if (action === 'admin_refund') return A(['disputed', 'refund_failed', 'funded'], 'refunding', { refund: true });
+    // cancelled: إيداع وصل بعد الإلغاء ولم يُعِده الـ webhook (إشعار ضاع أو مبلغ مختلف). الخادم يتأكد من OxaPay قبلها
+    if (action === 'admin_refund') return A(['disputed', 'refund_failed', 'funded', 'cancelled'], 'refunding', { refund: true });
     // الدفعة وصلت فعلاً في OxaPay لكن الحالة لم تُحدَّث (انقطاع بعد الدفع، أو «نتيجة مجهولة» تبيّن أنها نجحت):
     // يسجّلها المشرف منتهية بلا أي دفع جديد. لا يُسمح بها إلا لصفقة عالقة في الدفع أو فاشلة بنتيجة مجهولة
     if (action === 'admin_mark_released') return A(['releasing', 'release_failed'], 'released', { marked: true });

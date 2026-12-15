@@ -793,6 +793,8 @@
       if (s === 'releasing' || s === 'refunding') kv(dl, 'تنبيه', 'الصفقة عالقة في منتصف الدفع منذ أكثر من 10 دقائق. راجع OxaPay ← Payouts: إن وُجدت الدفعة فلا تفعل شيئاً وأبلغ المطوّر لتحديث الحالة.');
       if (['disputed', 'release_failed'].indexOf(s) >= 0) actionBtn('حكم: حرّر للمشتري', 'primary', function () { adminDo('admin_release', 'تحرير USDT للمشتري؟'); });
       if (['disputed', 'refund_failed', 'funded'].indexOf(s) >= 0) actionBtn('حكم: أرجع للبائع', 'danger', function () { adminDo('admin_refund', s === 'funded' ? 'المشتري لم يضغط «حوّلت» بعد، لكنه قد يكون حوّل فعلاً. راسله أولاً. إرجاع USDT للبائع؟' : 'إرجاع USDT للبائع؟'); });
+      // إيداع وصل بعد إلغاء الطلب ولم يُعَد تلقائياً: الخادم يتأكد من OxaPay ويرفض إن لم يجد إيداعاً
+      if (s === 'cancelled' && o.deposit_track_id) actionBtn('إيداع وصل بعد الإلغاء · أرجعه للبائع', 'ghost', function () { adminDo('admin_refund', 'سيتأكد الخادم من OxaPay أن إيداع هذا الطلب وصل، ثم يعيده للبائع بعد خصم رسوم الشبكة. متابعة؟'); });
       // الدفعة موجودة فعلاً في OxaPay لكن الحالة عالقة: تسجيلها منتهية بلا دفع جديد (بدل «أبلغ المطوّر»)
       var stuck = (s === 'releasing' || s === 'refunding') || (unk && (s === 'release_failed' || s === 'refund_failed'));
       if (stuck) {

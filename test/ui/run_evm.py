@@ -65,7 +65,7 @@ async def main():
       if 'kind=chart' in u: CG.append(u.replace('kind=chart&','')); return await r.fulfill(json={'prices':[[1792000000000+k*3600000, 600+30*math.sin(k/5)+k] for k in range(50)]})
       return await r.fulfill(status=400, json={})
     await pg.route('https://api.coingecko.com/**', cg)
-    for host in ['bsc-dataseed.bnbchain.org','bsc-rpc.publicnode.com','ethereum-rpc.publicnode.com','polygon-bor-rpc.publicnode.com']:
+    for host in ['bsc-dataseed.bnbchain.org','bsc-rpc.publicnode.com','ethereum-rpc.publicnode.com','polygon-bor-rpc.publicnode.com','eth.drpc.org','polygon.drpc.org']:
       await pg.route(f'https://{host}/**', rpc); await pg.route(f'https://{host}', rpc)
     async def p2pmock(route):
       b=json.loads(route.request.post_data); m=json.loads(b['message']) if 'message' in b else {'action':b.get('action'),'params':{}}

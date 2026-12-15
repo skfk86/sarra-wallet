@@ -22,7 +22,7 @@ async def main():
     await pg.route('**/v1/accounts/**', lambda r: r.fulfill(status=503, json={}) if '/trc20' in r.request.url else r.fulfill(json={'data':[]})) # محفظة جديدة وسجل TRON متعذّر: يجب ألا تظهر رسالة خطأ
     await pg.route('https://api.coingecko.com/**', lambda r: r.fulfill(status=429, json={}))
     await pg.route('https://li.quest/**', lambda r: r.fulfill(status=404, json={}))
-    for host in ['bsc-dataseed.bnbchain.org','bsc-rpc.publicnode.com','ethereum-rpc.publicnode.com','polygon-bor-rpc.publicnode.com']:
+    for host in ['bsc-dataseed.bnbchain.org','bsc-rpc.publicnode.com','ethereum-rpc.publicnode.com','polygon-bor-rpc.publicnode.com','eth.drpc.org','polygon.drpc.org']:
       await pg.route(f'https://{host}/**', E.rpc); await pg.route(f'https://{host}', E.rpc)
     await pg.route('https://mock.supabase.co/**', edge)
     await pg.route('https://mock.supabase.co/rest/**', lambda r: r.fulfill(json=None))

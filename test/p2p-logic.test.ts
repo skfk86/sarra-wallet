@@ -52,7 +52,11 @@ t('البائع: يحرّر بعد الحجز، ولا يسترد قبل انت�
 t('لا تحرير مزدوج: الحالات النهائية مغلقة', () => {
   for (const st of ['released', 'releasing', 'refunded', 'refunding', 'cancelled'])
     for (const [r, a] of [['seller', 'release'], ['admin', 'admin_release'], ['admin', 'admin_refund'], ['buyer', 'mark_paid']])
-      assert.throws(() => L.transitionFor(o(st), r, a, now));
+      if (!(st === 'cancelled' && a === 'admin_refund')) assert.throws(() => L.transitionFor(o(st), r, a, now));
+  // F4: المشرف وحده يعيد إيداعاً وصل لطلب ملغى (والخادم يتأكد من OxaPay قبلها)
+  assert.equal(L.transitionFor(o('cancelled'), 'admin', 'admin_refund', now).to, 'refunding');
+  assert.throws(() => L.transitionFor(o('cancelled'), 'seller', 'cancel', now));
+  assert.throws(() => L.transitionFor(o('cancelled'), 'admin', 'admin_release', now));
 });
 
 t('النزاع: بعد الدفع فقط، والمشرف يحكم', () => {

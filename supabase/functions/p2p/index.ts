@@ -606,7 +606,12 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       seller_payout: network === 'BEP20' ? sellerEvm : seller, buyer_payout: network === 'BEP20' ? buyerEvm : buyer,
       price_sdg: offer.price_sdg, total_sdg: total, fee_usdt: fee, pay_name: payName, pay_account: payAccount
     }).select().single();
-    if (error) { await db.rpc('p2p_unreserve', { p_offer: offer.id, p_amount: amount }); throw new Error('DB_ERROR'); }
+    if (error) {
+      await db.rpc('p2p_unreserve', { p_offer: offer.id, p_amount: amount });
+      // قيود ترحيل 035 (طلبات متزامنة تجاوزت الحد): نفس رسائل الفحص أعلاه بدل خطأ عام
+      const lim = /TOO_MANY_OPEN|ALREADY_WAITING|OFFER_BUSY/.exec(error.message || '');
+      throw new Error(lim ? lim[0] : 'DB_ERROR');
+    }
     try {
       const d = await createDeposit(order.id, amount, network);
       const expires = new Date(d.expired_at ? Number(d.expired_at) * 1000 : Date.now() + DEPOSIT_LIFETIME * 60000).toISOString();
@@ -649,6 +654,13 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       if (role === 'admin' && L.payoutRetryBlocked(o as any, String(p.action), p.confirmed_unpaid)) throw new Error('PAYOUT_UNKNOWN_CONFIRM');
       if (role === 'admin') { const mb = L.markSettledBlocked(o as any, String(p.action), p.confirmed_paid, Date.now()); if (mb) throw new Error(mb); }
       const tr = L.transitionFor(o as L.Order, role, String(p.action), Date.now());
+      // F4: استرداد إيداع وصل لطلب ملغى. بلا إيداع مؤكد في OxaPay لهذا الطلب = رفض قبل تغيير الحالة (لا refund_failed وهمي)
+      if (role === 'admin' && p.action === 'admin_refund' && o.status === 'cancelled') {
+        if (!o.deposit_track_id) throw new Error('NO_DEPOSIT');
+        const info = await paymentInfo(o.deposit_track_id).catch(() => null);
+        if (!info) throw new Error('DEPOSIT_CHECK_FAILED');
+        if (!L.paymentMatches(info, o)) throw new Error('NO_DEPOSIT');
+      }
       if (p.action === 'cancel') await limit(me, 'order_cancel');
       // إلغاء طلب بانتظار الإيداع: نسأل OxaPay أولاً. إيداع وصل = يُعلَّم مموّلاً بدل إلغاء طلب فيه أموال البائع،
       // وإيداع في الطريق = ننتظره. تعذّر السؤال = لا إلغاء الآن (كما في الإلغاء التلقائي عند انتهاء المهلة)
