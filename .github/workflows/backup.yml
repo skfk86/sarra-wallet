@@ -1,6 +1,8 @@
 name: Database backup (encrypted)
 
 # نسخة احتياطية أسبوعية مشفّرة لقاعدة بيانات Supabase (مجانية، تُحفظ 30 يوماً في GitHub)
+# تُرفع كملف في إصدار مسودة مخفي اسمه db-backups داخل هذا المستودع الخاص، لأن مساحة Artifacts في الحساب ممتلئة
+# المسودة لا تظهر لأحد غير أصحاب المستودع، ولا تُنشر كإصدار للتطبيق
 # الأسرار: SUPABASE_DB_URL (من Supabase ← Connect ← Session pooler)، BACKUP_PASSPHRASE (كلمة سر طويلة تحفظها عندك)
 on:
   schedule:
@@ -8,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write   # لرفع النسخة في إصدار المسودة فقط
 
 jobs:
   backup:
@@ -39,8 +41,27 @@ jobs:
           SZ=$(stat -c %s "$F"); [ "$SZ" -gt 20000 ] || { echo "::error::النسخة صغيرة جداً ($SZ بايت)"; exit 1; }
           gpg --batch --pinentry-mode loopback --passphrase "$PP" -d "$F" 2>/dev/null | gunzip | grep -cE 'CREATE TABLE public\.orders' >/dev/null || { echo "::error::النسخة لا تحتوي جدول orders"; exit 1; }
           ls -lh "$F"; echo "F=$F" >> $GITHUB_ENV
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: db-backup
-          path: ${{ env.F }}
-          retention-days: 30
+      - name: Upload to hidden draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          # إصدار مسودة ثابت؛ يُنشأ مرة واحدة. المسودات لا تظهر في /releases/latest ولا للزوار
+          ID=$(gh api "repos/$R/releases?per_page=100" --jq '[.[] | select(.draft and .name=="db-backups")][0].id // empty')
+          if [ -z "$ID" ]; then
+            ID=$(gh api -X POST "repos/$R/releases" -f tag_name=db-backups -f name=db-backups -F draft=true \
+              -f body="نسخ احتياطية مشفّرة لقاعدة البيانات. لا تنشر هذا الإصدار." --jq .id)
+          fi
+          gh api "repos/$R/releases/$ID/assets?per_page=100" --jq ".[] | select(.name==\"$F\") | .id" \
+            | while read -r A; do gh api -X DELETE "repos/$R/releases/assets/$A"; done
+          UP=$(gh api "repos/$R/releases/$ID" --jq .upload_url | sed 's/{.*//')
+          curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
+            --data-binary @"$F" "$UP?name=$F" >/dev/null
+          gh api "repos/$R/releases/$ID/assets?per_page=100" --jq ".[] | select(.name==\"$F\") | .size" | grep -q . \
+            || { echo "::error::لم تُرفع النسخة"; exit 1; }
+          echo "✓ رُفعت $F"
+          # حذف النسخ الأقدم من 30 يوماً
+          CUT=$(date -u -d '30 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          gh api "repos/$R/releases/$ID/assets?per_page=100" --jq ".[] | select(.created_at < \"$CUT\") | .id" \
+            | while read -r A; do gh api -X DELETE "repos/$R/releases/assets/$A"; echo "حُذفت نسخة قديمة $A"; done

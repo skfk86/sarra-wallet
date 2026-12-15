@@ -31,7 +31,7 @@ async def lifi(route):
     buy=q['fromToken'].lower()=='0x55d398326f99059ff775485246999027b3197955'
     to=fa*10**18//(60000*10**18) if buy else fa*60000   # USDT→BTC أو BTC→USDT بسعر 60,000 (18 خانة على BSC)
     if BADP[0]: to=to*80//100   # مسار بسعر أسوأ من السوق بـ 20%
-    return await route.fulfill(json={'tool':'pancakeswap','toolDetails':{'name':'PancakeSwap'},'estimate':{'toAmount':str(to),'toAmountMin':str(to*99//100),'approvalAddress':DIA,
+    return await route.fulfill(json={'tool':'pancakeswap','toolDetails':{'name':'PancakeSwap'},'estimate':{'toAmount':str(to),'toAmountMin':str(to*99//100),'fromAmountUSD':str(fa/10**18*(1 if buy else 60000)),'approvalAddress':DIA,
       'feeCosts':[],'gasCosts':[{'amountUSD':'0.03','amount':'50000000000000'}],'executionDuration':10},
       'action':{'fromAmount':q['fromAmount'],'toAddress':q['toAddress'],'fromChainId':int(q['fromChain']),'toChainId':int(q['toChain']),'fromToken':{'address':q['fromToken']},'toToken':{'address':q['toToken']},'slippage':0.005},
       'transactionRequest':{'to':DIA,'data':LA.swap(q['toAddress'],to*99//100,q['fromToken'],q['toToken'],fa),'value':'0x0','gasLimit':'0x30d40','chainId':56}})
@@ -45,7 +45,7 @@ async def main():
     await pg.route('https://api.coingecko.com/**', lambda r: r.fulfill(json={}))
     await pg.route('https://data-api.binance.vision/**', binance)
     await pg.route('https://li.quest/**', lifi)
-    for host in ['bsc-dataseed.bnbchain.org','bsc-rpc.publicnode.com','ethereum-rpc.publicnode.com','polygon-bor-rpc.publicnode.com']:
+    for host in ['bsc-dataseed.bnbchain.org','bsc-rpc.publicnode.com','ethereum-rpc.publicnode.com','polygon-bor-rpc.publicnode.com','eth.drpc.org','polygon.drpc.org']:
       await pg.route(f'https://{host}/**', E.rpc); await pg.route(f'https://{host}', E.rpc)
     # بث Binance اللحظي (WebSocket) وهمي: نرسل منه رسائل miniTicker وkline كما يرسلها الخادم الحقيقي
     import re as _re, json as _json

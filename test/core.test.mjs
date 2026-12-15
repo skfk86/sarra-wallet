@@ -386,14 +386,17 @@ const { createHash } = await import('node:crypto');
 const vi = (n) => { n = BigInt(n); const o = []; for (;;) { const b = Number(n & 127n); n >>= 7n; if (n) o.push(b | 128); else { o.push(b); return Buffer.from(o); } } };
 const pb = (f, v) => Buffer.isBuffer(v) ? Buffer.concat([vi(f << 3 | 2), vi(v.length), v]) : Buffer.concat([vi(f << 3), vi(v)]);
 const OWNER = '41' + 'aa'.repeat(20), LIFI_T = '41' + 'bb'.repeat(20);
+const TOK_T = '41' + 'dd'.repeat(20);
+// بيانات جسر ترون حقيقية الشكل (BridgeData): العملة بصيغة 20 بايت بلا البادئة 41
+const trData = (o = {}) => brData({ asset: '0x' + TOK_T.slice(2), amount: 5000000n, ...o }).slice(2);
 const tronRaw = (o = {}) => {
   const trig = Buffer.concat([pb(1, Buffer.from(o.owner || OWNER, 'hex')), pb(2, Buffer.from(o.contract || LIFI_T, 'hex')), o.callValue ? pb(3, o.callValue) : Buffer.alloc(0),
-    pb(4, Buffer.from(o.data || 'deadbeef' + '00'.repeat(12) + ME.slice(2).toLowerCase(), 'hex')), o.tokenValue ? pb(5, o.tokenValue) : Buffer.alloc(0)]);
+    pb(4, Buffer.from(o.data || trData(), 'hex')), o.tokenValue ? pb(5, o.tokenValue) : Buffer.alloc(0)]);
   const ct = pb(11, Buffer.concat([pb(1, o.type || 31), pb(2, Buffer.concat([pb(1, Buffer.from('type.googleapis.com/protocol.TriggerSmartContract')), pb(2, trig)]))]));
   const raw = Buffer.concat([pb(1, Buffer.from('1234', 'hex')), pb(4, Buffer.alloc(8, 1)), pb(8, 1700000000000), ct, o.second ? ct : Buffer.alloc(0), pb(14, 1700000000000), pb(18, o.fee || 150000000)]);
   return { raw_data_hex: raw.toString('hex'), txID: o.txID || createHash('sha256').update(raw).digest('hex'), raw_data: {} };
 };
-const exp = { ownerHex: OWNER, units: 5000000n, native: false, approvalHex: LIFI_T, pinHex: '', evmDest: ME };
+const exp = { ownerHex: OWNER, units: 5000000n, native: false, approvalHex: LIFI_T, pinHex: '', evmDest: ME, toChainId: 137, tokenHex: TOK_T };
 const badT = async (o, why, e2) => assert.rejects(W.checkTronBridgeTx(tronRaw(o), Object.assign({}, exp, e2)), (e) => e.message === 'ROUTE_MISMATCH' && e.raw === why, why);
 await t('معاملة جسر ترون سليمة تُقبل وتُقرأ من البايتات الموقَّعة', async () => {
   const r = await W.checkTronBridgeTx(tronRaw(), exp);
@@ -410,7 +413,14 @@ await t('معاملة ترون متلاعَب بها تُرفض قبل أي تو
   await badT({ fee: 600000000 }, 'feeLimit');
   await badT({ type: 1 }, 'type');
   await badT({ second: true }, 'contracts');
-  await badT({ data: 'deadbeef' + '00'.repeat(12) + '99'.repeat(20) }, 'receiver');
+  // B2: عنواننا كنص داخل البيانات لا يكفي، الحقول نفسها تُفك
+  await badT({ data: 'deadbeef' + '00'.repeat(12) + ME.slice(2).toLowerCase() }, 'decode');
+  await badT({ data: trData({ receiver: '0x' + '9'.repeat(40), extra: '00'.repeat(12) + ME.slice(2).toLowerCase() }) }, 'receiver');
+  await badT({ data: trData({ destCall: true }) }, 'destCall');
+  await badT({ data: trData({ chain: 1 }) }, 'toChain');
+  await badT({ data: trData({ amount: 6000000n }) }, 'amount');
+  await badT({ data: trData({ asset: '0x' + '9'.repeat(40) }) }, 'fromToken');
+  await badT({}, 'toChain', { toChainId: null });
   await assert.rejects(W.checkTronBridgeTx({ txID: 'x', raw_data: {} }, exp), /ROUTE_MISMATCH/);
   await assert.rejects(W.checkTronBridgeTx({ txID: 'x', raw_data_hex: 'zz' }, exp), /ROUTE_MISMATCH/);
 });
