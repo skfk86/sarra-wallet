@@ -562,8 +562,8 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const side = offer.side === 'buy' ? 'buy' : 'sell';
     const { seller, buyer } = L.orderParties(offer, me);
     // حد الطلبات المفتوحة يخص الطلبات التي فتحتها أنت (لا الطلبات التي وصلت لإعلاناتك)
-    const { data: open } = await db.from('orders').select('id').or(`and(side.eq.sell,buyer.eq.${me}),and(side.eq.buy,seller.eq.${me})`).in('status', ['awaiting_deposit', 'funded', 'paid']);
-    if ((open || []).length >= 3) throw new Error('TOO_MANY_OPEN');
+    const { data: open } = await db.from('orders').select('id').or(`and(side.eq.sell,buyer.eq.${me}),and(side.eq.buy,seller.eq.${me})`).in('status', L.LIMIT_OPEN_STATUSES);
+    if ((open || []).length >= L.MAX_OPEN_ORDERS) throw new Error('TOO_MANY_OPEN');
     // حد الطلبات المعلّقة (بانتظار الإيداع) على الإعلان الواحد: يمنع إخفاء إعلان بائع بطلبات وهمية متكررة
     const { data: waitingRows } = await db.from('orders').select('id,buyer,seller').eq('offer_id', offer.id).eq('status', 'awaiting_deposit');
     // طلب واحد بانتظار الإيداع لكل شخص على الإعلان نفسه: لا يحجز شخص واحد الإعلان بطلبين

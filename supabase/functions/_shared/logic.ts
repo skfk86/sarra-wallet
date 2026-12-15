@@ -69,6 +69,10 @@ export function payoutRetryBlocked(order: { status: string; payout_error?: strin
 }
 
 export const MAX_WAITING_PER_OFFER = 2;
+// الحالات التي تُحسب في حد الطلبات المفتوحة (3 لكل من يفتح الطلب). النزاع يُحسب بقرار علوش (15 ديسمبر):
+// من عنده نزاع لم يُحل لا يفتح طلبات جديدة فوق الحد. يجب أن تطابق ترحيل 036 في القاعدة.
+export const MAX_OPEN_ORDERS = 3;
+export const LIMIT_OPEN_STATUSES = ['awaiting_deposit', 'funded', 'paid', 'disputed'];
 
 export function transitionFor(order: Order, role: string, action: string, now: number): Transition {
   const st = order.status;
