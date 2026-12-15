@@ -1,5 +1,6 @@
 // اختبار منطق P2P: node --experimental-strip-types test/p2p-logic.test.ts
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as L from '../supabase/functions/_shared/logic.ts';
 import * as H from '../supabase/functions/history/normalize.ts';
 
@@ -8,6 +9,16 @@ const t = (name: string, fn: () => void) => { fn(); pass++; console.log('✓', n
 const S = 'TSe' + 'A'.repeat(31), B = 'TBu' + 'A'.repeat(31), ADM = 'TAd' + 'A'.repeat(31), X = 'TSt' + 'A'.repeat(31);
 const now = Date.parse('2026-10-24T10:00:00Z');
 const o = (status: string, extra: Partial<L.Order> = {}): L.Order => ({ id: '1', seller: S, buyer: B, status, amount_usdt: '100', ...extra });
+
+t('حد الطلبات المفتوحة يحسب النزاع ويطابق ترحيل 036', () => {
+  assert.equal(L.MAX_OPEN_ORDERS, 3);
+  assert.deepEqual([...L.LIMIT_OPEN_STATUSES].sort(), ['awaiting_deposit', 'disputed', 'funded', 'paid']);
+  const sql = readFileSync(new URL('../supabase/migrations/036_disputed_counts_open.sql', import.meta.url), 'utf8');
+  const m = /status in \(([^)]*)\)/.exec(sql);
+  assert.ok(m, 'قائمة الحالات في 036');
+  assert.deepEqual(m![1].split(',').map((x) => x.trim().replace(/'/g, '')).sort(), [...L.LIMIT_OPEN_STATUSES].sort());
+  assert.ok(sql.includes('>= ' + L.MAX_OPEN_ORDERS));
+});
 
 t('حساب العمولة بدقة', () => {
   assert.equal(L.feeFor('100', 50), '0.5');
