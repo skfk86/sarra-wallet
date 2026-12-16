@@ -372,25 +372,24 @@
 </section>
 
 <!-- ===== P2P: السوق ===== -->
-<section class="screen with-tabs" id="s-p2p" aria-label="سوق P2P" style="gap:14px;padding-bottom:calc(max(env(safe-area-inset-bottom), var(--safe-area-inset-bottom, 0px)) + 150px)">
-  <div class="row between" style="gap:8px">
-    <div style="display:flex;flex-direction:column;min-width:0">
-      <h1 style="font-size:22px">سوق P2P</h1>
-      <span class="muted" style="font-size:12px">اشترِ وبِع USDT بالجنيه عبر بنكك، بضمان</span>
+<section class="screen with-tabs" id="s-p2p" aria-label="سوق P2P" style="gap:12px">
+  <!-- تصميم 1 و2 و6: الرأس يجمع العنوان وسعر الصرف واسمك في سطرين، و«طلباتي» و«+ إعلان» أزرار مكتوبة فوق (زر الإعلان العائم كان يغطي زر الشراء) -->
+  <div class="p2p-head">
+    <div class="p2p-head-t">
+      <h1>سوق P2P</h1>
+      <div class="p2p-sub">
+        <span class="p2p-rate" id="p2p-rate" hidden><span class="live" aria-hidden="true"></span><b id="p2p-rate-val"></b><span class="muted" id="p2p-rate-range"></span></span>
+        <button type="button" class="p2p-nick" id="p2p-nick-btn" hidden aria-label="تعديل اسمك في السوق"></button>
+      </div>
     </div>
-    <div class="row" style="gap:8px;flex-shrink:0">
-      <button type="button" class="icon-btn" id="p2p-admin-btn" hidden aria-label="لوحة الأدمن"><svg class="i" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg></button>
-      <button type="button" class="icon-btn" id="p2p-orders-btn" aria-label="طلباتي" style="position:relative"><svg class="i" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg><span class="nbadge" id="orders-badge" hidden style="top:-6px;left:-6px"></span></button>
+    <div class="p2p-head-b">
+      <button type="button" class="icon-btn" id="p2p-admin-btn" hidden aria-label="لوحة الأدمن" title="لوحة الأدمن"><svg class="i" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg></button>
+      <button type="button" class="hbtn" id="p2p-orders-btn" aria-label="طلباتي"><svg class="i" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg><span>طلباتي</span><span class="nbadge" id="orders-badge" hidden style="top:-6px;left:-6px"></span></button>
+      <button type="button" class="hbtn hbtn-ac" id="p2p-new-btn" aria-label="نشر إعلان"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span>إعلان</span></button>
     </div>
   </div>
 
   <div class="p2p-active" id="p2p-active" hidden aria-live="polite"></div>
-
-  <div class="rate-strip" id="p2p-rate" hidden>
-    <span class="live" aria-hidden="true"></span>
-    <div style="display:flex;flex-direction:column;min-width:0;flex-grow:1"><span class="muted" style="font-size:11px">سعر الصرف المرجعي</span><b style="font-size:18px" id="p2p-rate-val"></b></div>
-    <span class="muted" style="font-size:11px;text-align:left;line-height:1.6" id="p2p-rate-range"></span>
-  </div>
 
   <div class="side-tog" role="tablist" aria-label="نوع الصفقة">
     <button type="button" role="tab" class="on" data-p2ptab="market" aria-selected="true">أريد الشراء</button>
@@ -402,14 +401,18 @@
     <button type="button" class="chip" role="tab" data-p2ptab="mine" aria-selected="false" style="height:44px;flex-shrink:0;border-radius:14px">إعلاناتي</button>
   </div>
 
-  <div class="row" style="gap:8px;align-items:center;justify-content:space-between">
-    <div class="info-line" id="p2p-hint"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px;flex-shrink:0;color:var(--ac)"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg><span>حوّل الجنيهات فقط بعد أن يظهر في طلبك «محجوز في الضمان»: عندها تكون USDT مقفلة لك، ولا يستطيع البائع سحبها.</span></div>
+  <!-- تصميم 4: ترتيب الإعلانات -->
+  <div class="p2p-sort" id="p2p-sort" role="radiogroup" aria-label="ترتيب الإعلانات">
+    <button type="button" class="on" data-p2psort="price" role="radio" aria-checked="true">أحسن سعر</button>
+    <button type="button" data-p2psort="fast" role="radio" aria-checked="false">أسرع تحرير</button>
+    <button type="button" data-p2psort="trades" role="radio" aria-checked="false">أكتر صفقات</button>
   </div>
-  <button type="button" class="chip" id="p2p-nick-btn" hidden style="align-self:flex-start;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;height:32px;font-size:12px" aria-label="تعديل اسمك في السوق"></button>
+
+  <!-- تصميم 2: التنبيه سطر واحد، والضغط يفتحه كاملاً -->
+  <button type="button" class="info-line p2p-hint" id="p2p-hint" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px;flex-shrink:0;color:var(--ac)"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg><span>حوّل الجنيهات فقط بعد أن يظهر في طلبك «محجوز في الضمان»: عندها تكون USDT مقفلة لك، ولا يستطيع البائع سحبها.</span></button>
 
   <div id="p2p-list"><p class="muted">جارٍ التحميل…</p></div>
 
-  <button type="button" class="fab" id="p2p-new-btn" aria-label="نشر إعلان"><svg class="i" viewBox="0 0 24 24" style="width:22px;height:22px;stroke-width:2.4"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span>إعلان</span></button>
 </section>
 
 <!-- ===== P2P: شراء من إعلان ===== -->
@@ -1345,6 +1348,7 @@
 <script src="logic/records.js"></script>
 <script src="logic/registry.js"></script>
 <script src="logic/rxmatch.js"></script>
+<script src="logic/p2psort.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

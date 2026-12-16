@@ -682,6 +682,7 @@
     var canSee = role === 'admin' ? rb.buyer + rb.seller : role === 'seller' ? rb.buyer + rb.seller : rb.buyer;
     if (canSee) mk('عرض الأدلة (' + canSee + ')', 'btn-ghost', showReceipts);
   }
+  var TM = { box: $('ord-timer'), lbl: $('ord-timer-lbl'), val: $('ord-timer-val') };
   function renderOrder(r) {
     state.p2p.lastOrder = r;
     var o = r.order, role = r.role; state.p2p.order = o; state.p2p.role = role;
@@ -747,10 +748,12 @@
     document.querySelectorAll('#ord-steps span').forEach(function (x, i) { x.classList.toggle('on', stepIdx != null && i <= Math.min(stepIdx, 2) && !(dsp && i >= 1)); x.classList.toggle('bad', dsp && i === 1); });
     // بعد «حوّلت»: عدّاد التحرير. إن انتهى دون تحرير يُفتح نزاع تلقائياً ويُبلَّغ المشرف
     state.p2p.deadline = o.status === 'funded' ? o.pay_deadline : o.status === 'awaiting_deposit' ? o.deposit_expires_at : o.status === 'paid' ? o.release_deadline || null : null;
-    $('ord-timer-lbl').textContent = o.status === 'funded' ? 'ادفع خلال' : o.status === 'paid' ? (role === 'seller' ? 'حرّر خلال' : 'يحرّر البائع خلال') : 'إيداع البائع خلال';
+    TM.lbl.textContent = o.status === 'funded' ? 'ادفع خلال' : o.status === 'paid' ? (role === 'seller' ? 'حرّر خلال' : 'يحرّر البائع خلال') : 'إيداع البائع خلال';
     tickTimer();
 
     $('ord-actions').textContent = '';
+    // تصميم 5: العدّاد ثابت تحت مع الزر الأساسي، فيظهر مهما نزلت في الصفحة
+    if (state.p2p.deadline) $('ord-actions').appendChild(TM.box); else $('ord-hero').querySelector('.bn-st-txt').appendChild(TM.box);
     // التقييم بعد الصفقة (تحسين 6): 👍 أو 👎 للطرف الآخر، مرة واحدة
     if (o.status === 'released' && role !== 'admin' && (o.can_rate || o.my_rating != null)) {
       var rbox = el('div', 'display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line);border-radius:14px;margin-bottom:8px');
@@ -1020,12 +1023,12 @@
   }
   $('ord-win-go').onclick = function () { resetTo('home'); };
   function tickTimer() {
-    var d = state.p2p.deadline; $('ord-timer').hidden = !d;
+    var d = state.p2p.deadline; TM.box.hidden = !d;
     if (!d) return;
     var left = Math.max(0, Math.floor((Date.parse(d) - Date.now()) / 1000));
     var hh = Math.floor(left / 3600), mm = Math.floor(left % 3600 / 60), ss = left % 60, p2 = function (x) { return String(x).padStart(2, '0'); };
-    $('ord-timer-val').textContent = (hh ? hh + ':' + p2(mm) : p2(mm)) + ':' + p2(ss);
-    $('ord-timer-val').style.color = left < 120 ? 'var(--err)' : '';
+    TM.val.textContent = (hh ? hh + ':' + p2(mm) : p2(mm)) + ':' + p2(ss);
+    TM.box.classList.toggle('late', left < 120);
   }
   setInterval(function () { if (state.stack[state.stack.length - 1] === 'order') tickTimer(); }, 1000);
   // تحديث تلقائي للطلب المفتوح كل 6 ثوانٍ
