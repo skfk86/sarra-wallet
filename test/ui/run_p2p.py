@@ -148,6 +148,17 @@ async def main():
     assert 'مستخدم-' in await pg.inner_text('#p2p-nick-btn'); step('اسم تلقائي بدون سؤال المستخدم')
     await no_overflow('السوق')
     if len(sys.argv)>2: await pg.screenshot(path=sys.argv[2]+'/p2p.png')
+    # الشراء من إعلان بيع يتطلب التوثيق: البائع يطابق اسم المشتري الموثّق باسم المحوِّل في بنكك
+    await pg.click('#p2p-list button:text-is("شراء")'); await pg.wait_for_timeout(800)
+    assert await vis('s-p2p-verify') and not await vis('s-p2p-buy'); step('لا شراء قبل التوثيق: يفتح شاشة التوثيق')
+    await pg.click('#s-p2p-verify [data-back]'); await pg.wait_for_timeout(300)
+    # حساب جديد (صفقتان): أقصى صفقة 20 USDT
+    st['profile'].update({'verify_status':'approved','full_name':'محمد أحمد علي','trades_completed':2})
+    await pg.click('#p2p-list button:text-is("شراء")'); await pg.wait_for_timeout(800)
+    assert await vis('s-p2p-buy') and 'محمد أحمد علي' in await pg.inner_text('#buy-sellnote') and '20 USDT' in await pg.inner_text('#buy-sellnote'); step('المشتري يعرف أن البائع سيرى اسمه الموثّق، وسقف الحساب الجديد')
+    assert 'و 20' in await pg.inner_text('#buy-range'); await pg.fill('#buy-amt','50'); assert await pg.is_disabled('#buy-go'); step('سقف 20 USDT للحساب الجديد')
+    await pg.click('#s-p2p-buy [data-back]'); await pg.wait_for_timeout(300)
+    st['profile']['trades_completed']=5
     await pg.click('#p2p-list button:text-is("شراء")'); assert await vis('s-p2p-buy'); step('فتح شاشة الشراء')
     if len(sys.argv)>2: await pg.wait_for_timeout(300); await pg.screenshot(path=sys.argv[2]+'/p2p-buy.png', full_page=True)
     await pg.fill('#buy-amt','5'); assert await pg.is_disabled('#buy-go'); step('رفض كمية أقل من حد الإعلان')
@@ -227,6 +238,7 @@ async def main():
     await pg.click('#s-order [data-back]'); await pg.click('#orders-list button:has-text("شراء 50")') if await vis('s-p2p-orders') else None; await pg.wait_for_timeout(1000)
     if len(sys.argv)>2: await pg.wait_for_timeout(400); await pg.screenshot(path=sys.argv[2]+'/p2p-success.png', full_page=True)
     # إعلان جديد
+    st['profile'].update({'verify_status':'none','full_name':None,'trades_completed':5})  # نعود لحساب غير موثّق لاختبار تدفق التوثيق كاملاً
     await pg.click('#s-order [data-back]'); await pg.click('#s-p2p-orders [data-back]'); await pg.click('#p2p-new-btn'); await pg.wait_for_timeout(800)
     assert await vis('s-p2p-verify') and not await vis('s-p2p-new'); step('لا إعلان قبل التوثيق: يفتح شاشة التوثيق')
     await no_overflow('التوثيق')

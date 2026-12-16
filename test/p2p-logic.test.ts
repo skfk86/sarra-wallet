@@ -485,3 +485,19 @@ t('رموز الأخطاء الجديدة لها نص عربي في التطبي
   for (const c of ['NEW_ACCOUNT_LIMIT', 'OWNER_NEW_LIMIT', 'NEW_ACCOUNT_MAX']) assert.ok(app.includes(c + ':'), c);
 });
 console.log(`\n${pass} اختبارات إضافية (سقف الجديد ومطابقة الاسم) نجحت`);
+
+t('السمعة: وسيط زمن التحرير والتقييم وصلاحية التقييم', () => {
+  const at = (m: number) => new Date(now + m * 60000).toISOString(), p0 = new Date(now).toISOString();
+  assert.equal(L.releaseMinutes([{ from: p0, at: at(5) }]), null); // عينة واحدة لا تكفي
+  assert.equal(L.releaseMinutes([{ from: p0, at: at(4) }, { from: p0, at: at(6) }, { from: p0, at: at(600) }]), 6); // الوسيط لا يتأثر بالشاذ
+  assert.equal(L.releaseMinutes([{ from: p0, at: at(0.2) }, { from: p0, at: at(0.3) }]), 1);
+  assert.equal(L.releaseMinutes([{ from: null, at: at(5) }, { from: p0, at: at(-3) }]), null);
+  assert.deepEqual(L.ratingSummary([{ positive: true }, { positive: true }, { positive: false }]), { up: 2, total: 3, pct: 67 });
+  assert.deepEqual(L.ratingSummary([]), { up: 0, total: 0, pct: null });
+  const done = { ...o('released'), updated_at: new Date(now - 3 * 864e5).toISOString() };
+  assert.equal(L.canRate(done, B, now), true); assert.equal(L.canRate(done, S, now), true);
+  assert.equal(L.canRate(done, X, now), false); assert.equal(L.canRate(o('paid'), B, now), false);
+  assert.equal(L.canRate({ ...done, updated_at: new Date(now - 20 * 864e5).toISOString() }, B, now), false);
+  assert.equal(L.rateeOf(done, B), S); assert.equal(L.rateeOf(done, S), B);
+});
+console.log('✓ اختبارات السمعة نجحت');

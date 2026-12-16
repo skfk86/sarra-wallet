@@ -315,12 +315,45 @@ async function limit(addr: string, kind: string) {
   if (!data) throw new Error('RATE_LIMITED_' + kind.toUpperCase());
 }
 
+// السمعة (تحسين 6): زمن التحرير المعتاد، صفقات آخر 30 يوماً، والتقييم. كل جزء مستقل: فشله لا يعطّل عرض الملف
+async function traderStats(addrs: string[]) {
+  const out: Record<string, { release_min: number | null; trades_30d: number; rating: ReturnType<typeof L.ratingSummary> | null }> = {};
+  for (const a of addrs) out[a] = { release_min: null, trades_30d: 0, rating: null };
+  if (!addrs.length) return out;
+  try {
+    const { data: rel } = await db.from('audit_log').select('order_id,actor,created_at').eq('event', 'action_release').in('actor', addrs).order('created_at', { ascending: false }).limit(400);
+    const ids = [...new Set((rel || []).map((r) => r.order_id).filter(Boolean))];
+    if (ids.length) {
+      const { data: os } = await db.from('orders').select('id,paid_at,funded_at').in('id', ids);
+      const byId = Object.fromEntries((os || []).map((x) => [x.id, x]));
+      const per: Record<string, Array<{ from: unknown; at: unknown }>> = {};
+      for (const r of rel || []) { const x = byId[r.order_id]; if (x && (per[r.actor] ||= []).length < 20) per[r.actor].push({ from: x.paid_at || x.funded_at, at: r.created_at }); }
+      for (const a of addrs) out[a].release_min = L.releaseMinutes(per[a] || []);
+    }
+  } catch (e) { console.error('stats release', e); }
+  try {
+    const since = new Date(Date.now() - 30 * 864e5).toISOString(), list = addrs.join(',');
+    const { data: r30 } = await db.from('orders').select('buyer,seller').eq('status', 'released').gte('created_at', since).or(`buyer.in.(${list}),seller.in.(${list})`).limit(2000);
+    for (const r of r30 || []) { if (out[r.buyer]) out[r.buyer].trades_30d++; if (out[r.seller]) out[r.seller].trades_30d++; }
+  } catch (e) { console.error('stats 30d', e); }
+  try {
+    const { data: rt, error } = await db.from('p2p_ratings').select('ratee,positive').in('ratee', addrs).limit(5000);
+    if (!error) { const g: Record<string, Array<{ positive: unknown }>> = {}; for (const r of rt || []) (g[r.ratee] ||= []).push(r); for (const a of addrs) out[a].rating = L.ratingSummary(g[a] || []); }
+  } catch (e) { console.error('stats rating', e); }
+  return out;
+}
+
 async function profilesMap(addresses: string[]) {
-  const { data } = await db.from('profiles').select('address,nickname,trades_completed,disputes_lost,cancels,verify_status,last_seen_at').in('address', [...new Set(addresses)]);
+  const addrs = [...new Set(addresses)];
+  const [{ data }, stats] = await Promise.all([
+    db.from('profiles').select('address,nickname,trades_completed,disputes_lost,cancels,verify_status,last_seen_at,created_at').in('address', addrs),
+    traderStats(addrs)
+  ]);
   return Object.fromEntries((data || []).map((p) => [p.address, {
     nickname: p.nickname, trades_completed: p.trades_completed, disputes_lost: p.disputes_lost,
     verified: p.verify_status === 'approved', completion: L.completionRate(p.trades_completed, p.cancels),
-    presence: L.presence(p.last_seen_at), last_seen: p.last_seen_at || null
+    presence: L.presence(p.last_seen_at), last_seen: p.last_seen_at || null,
+    joined_at: p.created_at || null, ...stats[p.address]
   }]));
 }
 
@@ -652,7 +685,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     return { orders: list.map((o) => ({ ...publicOrder(o, null, me), buyer_profile: profs[o.buyer], seller_profile: profs[o.seller] })) };
   }
 
-  if (action === 'order.get' || action === 'order.action' || action === 'message.send' || action === 'order.refresh' || action === 'receipt.upload' || action === 'receipt.list') {
+  if (action === 'order.get' || action === 'order.action' || action === 'message.send' || action === 'order.refresh' || action === 'receipt.upload' || action === 'receipt.list' || action === 'order.rate') {
     const { data: o0 } = await db.from('orders').select('*').eq('id', p.id).maybeSingle();
     if (!o0) throw new Error('NOT_FOUND');
     const role = L.roleOf(o0 as L.Order, me, ADMINS);
@@ -750,6 +783,16 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
 
     if (o.status !== o0.status) await pushNow(o as any);
 
+    // التقييم بعد الصفقة: 👍 أو 👎 للطرف الآخر، مرة واحدة، خلال 14 يوماً من اكتمالها
+    if (action === 'order.rate') {
+      if (role === 'admin' && me !== o.buyer && me !== o.seller) throw new Error('NOT_ALLOWED');
+      if (!L.canRate(o as L.Order, me)) throw new Error('CANNOT_RATE');
+      await limit(me, 'message');
+      const { error } = await db.from('p2p_ratings').insert({ order_id: o.id, rater: me, ratee: L.rateeOf(o as L.Order, me), positive: p.positive === true });
+      if (error) throw new Error(error.code === '23505' ? 'ALREADY_RATED' : 'RATING_UNAVAILABLE');
+      await audit(o.id, me, 'rate', { positive: p.positive === true });
+    }
+
     if (action === 'message.send') {
       const body = L.cleanChatBody(p.body);
       await limit(me, 'message');
@@ -768,7 +811,13 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const rb = (rup || []).filter((x) => x.uploader === o.buyer).length, rsl = (rup || []).filter((x) => x.uploader === o.seller).length;
     const rmine = role === 'admin' ? rb + rsl : role === 'seller' ? rb + rsl : rb;
     const kyc = L.canSeeBuyerName(o as L.Order, me, ADMINS) ? (await db.from('profiles').select('full_name,verify_status').eq('address', o.buyer).maybeSingle()).data : null;
-    return { order: { ...publicOrder(o, offer, me, kyc), buyer_profile: profs[o.buyer], seller_profile: profs[o.seller], receipts: rmine, receipts_by: { buyer: rb, seller: rsl } }, role, messages: msgs.map((m: any) => ({ ...m, sys: (m.sender === o.buyer || m.sender === o.seller) && String(m.body).startsWith(L.SYS_PREFIX) })) };
+    // تقييمك لهذه الصفقة (null = لم تقيّم بعد)، ومتى يُسمح بالتقييم
+    let myRating: boolean | null = null;
+    if (o.status === 'released' && (me === o.buyer || me === o.seller)) {
+      const { data: mr } = await db.from('p2p_ratings').select('positive').eq('order_id', o.id).eq('rater', me).maybeSingle().then((r) => r, () => ({ data: null }));
+      myRating = mr ? mr.positive : null;
+    }
+    return { order: { ...publicOrder(o, offer, me, kyc), buyer_profile: profs[o.buyer], seller_profile: profs[o.seller], receipts: rmine, receipts_by: { buyer: rb, seller: rsl }, my_rating: myRating, can_rate: myRating === null && L.canRate(o as L.Order, me) }, role, messages: msgs.map((m: any) => ({ ...m, sys: (m.sender === o.buyer || m.sender === o.seller) && String(m.body).startsWith(L.SYS_PREFIX) })) };
   }
 
   if (action === 'admin.queue') {

@@ -570,3 +570,27 @@ export function canSeeBuyerName(order: Order, viewer: string, admins: string[]):
   if (admins.includes(viewer)) return true;
   return viewer === order.seller && BUYER_NAME_STATUSES.includes(order.status);
 }
+
+// ===== السمعة (التحسين 6) =====
+// زمن التحرير المعتاد: وسيط الدقائق من «حوّلت» (أو من الحجز إن حرّر البائع قبلها) إلى ضغطة التحرير.
+// الوسيط لا يتأثر بصفقة شاذة واحدة. أقل من عينتين = لا نعرض رقماً.
+export function releaseMinutes(samples: Array<{ from: unknown; at: unknown }>): number | null {
+  const mins = samples.map((s) => (Date.parse(String(s.at)) - Date.parse(String(s.from))) / 60000)
+    .filter((m) => Number.isFinite(m) && m >= 0 && m < 7 * 24 * 60).sort((a, b) => a - b);
+  if (mins.length < 2) return null;
+  const mid = mins.length >> 1;
+  const med = mins.length % 2 ? mins[mid] : (mins[mid - 1] + mins[mid]) / 2;
+  return Math.max(1, Math.round(med));
+}
+// التقييم بعد الصفقة: 👍 أو 👎 من كل طرف للآخر، مرة واحدة لكل صفقة مكتملة
+export function ratingSummary(rows: Array<{ positive: unknown }>): { up: number; total: number; pct: number | null } {
+  const total = rows.length, up = rows.filter((r) => r.positive === true).length;
+  return { up, total, pct: total ? Math.round((up / total) * 100) : null };
+}
+export const RATE_WINDOW_DAYS = 14;
+export function canRate(order: Order & { updated_at?: string | null }, me: string, now = Date.now()): boolean {
+  if (order.status !== 'released' || (me !== order.buyer && me !== order.seller)) return false;
+  const t = Date.parse(String(order.updated_at || ''));
+  return !Number.isFinite(t) || now - t <= RATE_WINDOW_DAYS * 864e5;
+}
+export function rateeOf(order: Order, me: string): string { return me === order.buyer ? order.seller : order.buyer; }

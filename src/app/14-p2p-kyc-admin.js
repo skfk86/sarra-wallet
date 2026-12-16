@@ -751,6 +751,25 @@
     tickTimer();
 
     $('ord-actions').textContent = '';
+    // التقييم بعد الصفقة (تحسين 6): 👍 أو 👎 للطرف الآخر، مرة واحدة
+    if (o.status === 'released' && role !== 'admin' && (o.can_rate || o.my_rating != null)) {
+      var rbox = el('div', 'display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line);border-radius:14px;margin-bottom:8px');
+      var oth = (role === 'buyer' ? o.seller_profile : o.buyer_profile) || {};
+      if (o.can_rate) {
+        rbox.appendChild(el('b', 'font-size:14px', 'كيف كانت الصفقة مع ' + (oth.nickname || 'الطرف الآخر') + '؟'));
+        var rrow = el('div', 'display:flex;gap:8px');
+        [[true, '👍 تمام'], [false, '👎 فيه مشكلة']].forEach(function (x) {
+          var b = el('button', 'flex:1', x[1]); b.type = 'button'; b.className = 'btn btn-ghost';
+          b.onclick = async function () {
+            if (!x[0] && !(await askConfirm('تقييم سلبي لـ ' + (oth.nickname || 'الطرف الآخر') + '؟ يظهر في ملفه للجميع ولا يمكن تغييره. لو في مشكلة في المبلغ اكتب للمشرف في المحادثة.'))) return;
+            await refreshOrder('order.rate', { positive: x[0] }); toast('شكراً على تقييمك');
+          };
+          rrow.appendChild(b);
+        });
+        rbox.appendChild(rrow);
+      } else rbox.appendChild(el('span', 'font-size:13px;color:var(--mu)', 'قيّمت هذه الصفقة ' + (o.my_rating ? '👍' : '👎')));
+      $('ord-actions').appendChild(rbox);
+    }
     var s = o.status;
     var depKey = 'sarra.dep.' + o.id, depSent = null; try { depSent = localStorage.getItem(depKey); } catch (e) {}
     if (role === 'seller' && s === 'awaiting_deposit' && o.deposit_address && depSent) {
@@ -954,7 +973,19 @@
   $('oc-order').onclick = function () { state.stack.pop(); show('order', false); };
   $('oc-attach').onclick = function () { pickReceipt(); };
   function msgSize() { var t = $('ord-msg'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 120) + 'px'; var n = t.value.length; $('oc-count').hidden = n < 800; $('oc-count').textContent = n + '/1000'; $('ord-send').disabled = !t.value.trim(); }
-  $('ord-send').onclick = function () { var v = $('ord-msg').value.trim(); if (!v) return; $('ord-msg').value = ''; msgSize(); sendMsg(v); $('ord-msg').focus(); };
+  // تحسين 7: تنبيه المرسل نفسه قبل أن يشارك رقم هاتف أو يدعو للتواصل خارج التطبيق (المشرف لا يرى إلا محادثة التطبيق)
+  function leavesApp(v, o) {
+    var t = String(v).replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 1632); });
+    if (SCAM[0][0].test(t)) return true;
+    var acct = String((o && o.bankak_account) || '').replace(/\D/g, '');
+    var nums = t.match(/(\+?249|0)[\s-]*[19](?:[\s-]*\d){8}/g) || [];
+    return nums.some(function (n) { var d = n.replace(/\D/g, ''); return d !== acct; });
+  }
+  $('ord-send').onclick = async function () {
+    var v = $('ord-msg').value.trim(); if (!v) return;
+    if (leavesApp(v, state.p2p.order) && !(await askConfirm('مشاركة رقم هاتفك أو التواصل خارج صُرّة يضيّع حقك لو حصل نزاع، لأن المشرف يراجع محادثة التطبيق فقط، وأغلب الاحتيال يبدأ هكذا. ترسل الرسالة رغم ذلك؟'))) return;
+    $('ord-msg').value = ''; msgSize(); sendMsg(v); $('ord-msg').focus();
+  };
   $('ord-msg').oninput = msgSize;
   $('ord-msg').onkeydown = function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('ord-send').click(); } };
   $('oc-down').onclick = function () { var c = $('ord-chat'); c.scrollTop = c.scrollHeight; $('oc-down').hidden = true; };

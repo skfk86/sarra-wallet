@@ -24,7 +24,7 @@
     RATE_LIMITED_ID_LOOKUP: 'محاولات بحث كثيرة اليوم، حاول غداً',
     PHONE_NOT_FOUND: 'الإرسال برقم الهاتف لم يعد متاحاً. استخدم معرّف صُرّة', PHONE_TAKEN: 'هذا الرقم مرتبط بمحفظة أخرى',
     RATE_LIMITED_PHONE_LOOKUP: 'بحثت عن أرقام كثيرة اليوم. حاول غداً أو استخدم عنوان المحفظة', SELF_SEND: 'لا يمكنك الإرسال إلى نفسك',
-    VERIFY_REQUIRED: 'وثّق حسابك أولاً. الشراء والبيع ونشر الإعلانات تحتاج حساباً موثّقاً', NEW_ACCOUNT_LIMIT: 'حسابك جديد: أقصى صفقة 20 USDT حتى تكمل 3 صفقات', OWNER_NEW_LIMIT: 'المشتري صاحب هذا الإعلان جديد: أقصى صفقة معه 20 USDT', NEW_ACCOUNT_MAX: 'حسابك جديد: أقصى حد لإعلان الشراء 20 USDT حتى تكمل 3 صفقات', VERIFY_PENDING: 'طلب توثيقك قيد المراجعة', ALREADY_VERIFIED: 'حسابك موثّق',
+    VERIFY_REQUIRED: 'وثّق حسابك أولاً. الشراء والبيع ونشر الإعلانات تحتاج حساباً موثّقاً', NEW_ACCOUNT_LIMIT: 'حسابك جديد: أقصى صفقة 20 USDT حتى تكمل 3 صفقات', OWNER_NEW_LIMIT: 'المشتري صاحب هذا الإعلان جديد: أقصى صفقة معه 20 USDT', NEW_ACCOUNT_MAX: 'حسابك جديد: أقصى حد لإعلان الشراء 20 USDT حتى تكمل 3 صفقات', CANNOT_RATE: 'التقييم متاح بعد اكتمال الصفقة ولمدة 14 يوماً', ALREADY_RATED: 'قيّمت هذه الصفقة من قبل', RATING_UNAVAILABLE: 'التقييم غير متاح الآن. حاول لاحقاً', VERIFY_PENDING: 'طلب توثيقك قيد المراجعة', ALREADY_VERIFIED: 'حسابك موثّق',
     BAD_FULL_NAME: 'اكتب اسمك كاملاً كما في الهوية', BAD_PHONE: 'رقم الهاتف غير صحيح (مثل 0912345678)', BAD_ID_IMAGE: 'صورة الهوية غير واضحة أو كبيرة جداً. التقط صورة أخرى',
     UPLOAD_FAILED: 'تعذّر رفع الصورة. حاول مرة أخرى', RATE_LIMITED_VERIFY: 'محاولات توثيق كثيرة اليوم',
     INSUFFICIENT_SELLER_USDT: 'رصيدك من USDT أقل من الكمية المعروضة (مع إعلاناتك النشطة)', SELLER_NEEDS_TRX: 'تحتاج 15 TRX على الأقل في محفظتك لرسوم الإيداع', SELLER_NEEDS_BNB: 'تحتاج 0.0003 BNB على الأقل (أقل من 0.2$) في محفظتك على BNB Chain لرسوم الإيداع', EVM_REQUIRED: 'حدّث التطبيق وافتح السوق مرة أخرى لتفعيل BNB Chain لحسابك', BAD_PAYOUT_ADDRESS: 'عنوان الاستلام غير صالح',
@@ -321,6 +321,7 @@
         meta.appendChild(el('span', null, (sp.trades_completed || 0) + ' صفقة'));
         if (sp.completion != null) meta.appendChild(el('span', null, 'إتمام ' + sp.completion + '%'));
         if (sp.disputes_lost) meta.appendChild(el('span', 'color:var(--err)', 'خسر ' + sp.disputes_lost + ' نزاع'));
+        repParts(sp, false).forEach(function (x) { meta.appendChild(el('span', null, x)); });
         wi.appendChild(meta);
         top.appendChild(wi);
         top.appendChild(el('span', null, '⏱ ' + o.pay_window_min + ' د')).className = 'ad-win';
@@ -372,6 +373,18 @@
     // إعلان شراء: صاحب الإعلان هو المشتري. إعلان بيع: أنت المشتري
     if (o.side === 'buy') return (o.seller_profile || {}).trades_completed || 0;
     var pf = state.p2p.me && state.p2p.me.profile; return pf ? pf.trades_completed || 0 : 0;
+  }
+  // السمعة (تحسين 6): نصوص قصيرة من ملف الطرف الآخر، تُعرض فقط حين تتوفر بياناتها
+  function relLabel(m) { return m == null ? '' : m < 60 ? 'يحرّر خلال ~' + m + ' د' : 'يحرّر خلال ~' + Math.round(m / 60) + ' س'; }
+  function rateLabel(r) { return r && r.total ? '👍 ' + r.pct + '% (' + r.total + ')' : ''; }
+  function joinLabel(t) { var d = new Date(t || ''); return isNaN(d) ? '' : 'عضو منذ ' + d.toLocaleDateString('ar', { month: 'long', year: 'numeric' }); }
+  function repParts(sp, full) {
+    var a = [];
+    if (sp.rating && sp.rating.total) a.push(rateLabel(sp.rating));
+    if (sp.release_min != null) a.push(relLabel(sp.release_min));
+    if (full && sp.trades_30d) a.push(sp.trades_30d + ' صفقة آخر 30 يوماً');
+    if (full && sp.joined_at) a.push(joinLabel(sp.joined_at));
+    return a;
   }
   // شارة الحساب الجديد: تنبّه الطرف الآخر أن هذه أول صفقاته (أو من أوائلها)
   function newBadge(t) {
@@ -427,6 +440,7 @@
     if (isNewTrader(sp.trades_completed)) nm.appendChild(newBadge(sp.trades_completed));
     wi.appendChild(nm);
     wi.appendChild(el('span', 'font-size:12px;color:var(--mu)', (sp.trades_completed || 0) + ' صفقة' + (sp.completion != null ? ' · إتمام ' + sp.completion + '%' : '') + (sp.disputes_lost ? ' · خسر ' + sp.disputes_lost + ' نزاع' : '')));
+    var rp = repParts(sp, true); if (rp.length) wi.appendChild(el('span', 'font-size:12px;color:var(--mu)', rp.join(' · ')));
     who.appendChild(wi);
     var tg = el('span', null, 'بنكك'); tg.className = 'tag-bk'; who.appendChild(tg);
     box.appendChild(who);
