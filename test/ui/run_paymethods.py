@@ -138,7 +138,7 @@ async def main():
     await pg.click('#s-p2p-buy [data-back]'); await pg.wait_for_timeout(400)
 
     # 4) إعلان جديد: الطرق المقبولة
-    await pg.click('[data-p2ptab=buy]'); await pg.wait_for_timeout(500)
+    await pg.click('[data-p2ptab=market]'); await pg.wait_for_timeout(500)
     await pg.click('#p2p-new-btn'); await pg.wait_for_timeout(900)
     await pg.evaluate("document.querySelector('#s-p2p-new [data-side=sell]').click()"); await pg.wait_for_timeout(700)
     if await vis('celebrate'): await pg.click('#cel-ok'); await pg.wait_for_timeout(300)

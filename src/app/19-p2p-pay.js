@@ -233,6 +233,7 @@
     $('pm-sheet').classList.add('show');
     setTimeout(function () { try { $('pm-sh-acct').focus(); } catch (e) {} }, 220);
   }
+  $('pm-sh-acct').oninput = function () { $('pm-sh-err').hidden = true; };
   $('pm-sh-no').onclick = function () { $('pm-sheet').classList.remove('show'); };
   $('pm-sheet').onclick = function (e) { if (e.target === this) this.classList.remove('show'); };
   $('pm-sh-go').onclick = async function () {
