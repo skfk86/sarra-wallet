@@ -159,6 +159,8 @@ async def main():
     assert 'و 20' in await pg.inner_text('#buy-range'); await pg.fill('#buy-amt','50'); assert await pg.is_disabled('#buy-go'); step('سقف 20 USDT للحساب الجديد')
     await pg.click('#s-p2p-buy [data-back]'); await pg.wait_for_timeout(300)
     st['profile']['trades_completed']=5
+    # التطبيق يحفظ ملفك مؤقتاً: حفظ الاسم يعيد جلبه فيرى الصفقات الخمس
+    await pg.click('#p2p-nick-btn'); await pg.wait_for_timeout(300); await pg.click('#nick-go'); await pg.wait_for_timeout(1000)
     await pg.click('#p2p-list button:text-is("شراء")'); assert await vis('s-p2p-buy'); step('فتح شاشة الشراء')
     if len(sys.argv)>2: await pg.wait_for_timeout(300); await pg.screenshot(path=sys.argv[2]+'/p2p-buy.png', full_page=True)
     await pg.fill('#buy-amt','5'); assert await pg.is_disabled('#buy-go'); step('رفض كمية أقل من حد الإعلان')
