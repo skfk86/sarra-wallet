@@ -688,7 +688,8 @@
     var st = STATUS[o.status] || [o.status, 'warn'];
     $('ord-title').textContent = (role === 'buyer' ? 'شراء ' : role === 'seller' ? 'بيع ' : 'نزاع ') + fmt(o.amount_usdt) + ' USDT';
     var other = role === 'buyer' ? o.seller_profile : o.buyer_profile;
-    $('ord-sub').textContent = role === 'admin' ? (o.buyer_profile || {}).nickname + ' ← ' + (o.seller_profile || {}).nickname : 'مع ' + ((other || {}).nickname || '—');
+    $('ord-sub').textContent = role === 'admin' ? (o.buyer_profile || {}).nickname + ' ← ' + (o.seller_profile || {}).nickname : 'مع ' + ((other || {}).nickname || '—') +
+      (role !== 'admin' && other && isNewTrader(other.trades_completed) ? ' · ' + (Number(other.trades_completed) > 0 ? 'حساب جديد' : 'أول صفقة له') : '');
     $('ord-status').textContent = titleOf(o, role) || st[0];
     // بطاقة الحالة: ماذا حدث، وماذا بعد، لكل طرف (بدل سطر حالة صغير)
     var H = heroOf(o, role); $('ord-hero').className = 'bn-status ord-hero ' + st[1]; $('ord-hero-i').textContent = ''; $('ord-hero-i').appendChild(oIcon(H[0], 22)); $('ord-hero-d').textContent = H[1];
@@ -708,6 +709,17 @@
     kv(dl, 'الكمية', fmt(o.amount_usdt, 6) + ' USDT', true);
     kv(dl, 'رقم الطلب', String(o.id).slice(0, 8).toUpperCase());
     if (o.created_at) kv(dl, 'وقت الإنشاء', new Date(o.created_at).toLocaleString('ar', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }));
+    // مطابقة اسم المحوِّل: البائع يقارن اسم المرسل في إشعار بنكك بالاسم الموثّق للمشتري قبل أن يحرّر
+    if ((role === 'seller' || role === 'admin') && ['funded', 'paid', 'disputed'].indexOf(o.status) >= 0 && 'buyer_verified' in o) {
+      if (o.buyer_name) kv(dl, 'اسم المشتري الموثّق', o.buyer_name, true);
+      if (role === 'seller') {
+        var bnw = el('div', 'margin-top:4px;line-height:1.8;font-size:13px'); bnw.className = 'note warn';
+        bnw.textContent = o.buyer_name
+          ? '⚠️ قبل التحرير: تأكد أن التحويل وصلك في بنكك من حساب باسم «' + o.buyer_name + '». لو جاك من حساب باسم مختلف لا تحرّر، وافتح نزاعاً.'
+          : '⚠️ هذا المشتري غير موثّق (طلب قديم). لا تحرّر قبل أن تتأكد من وصول المبلغ كاملاً ومن هوية المحوِّل.';
+        dl.appendChild(bnw);
+      }
+    }
     if (o.pay_deadline && o.status === 'funded') kv(dl, 'آخر موعد للدفع', new Date(o.pay_deadline).toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' }));
     if (o.deposit_address && o.status === 'awaiting_deposit') {
       var gw = Math.max(0, Math.round((Number(o.deposit_amount) - Number(o.amount_usdt)) * 1e6) / 1e6);
@@ -733,8 +745,9 @@
     var stepIdx = { awaiting_deposit: 0, funded: 1, paid: 2, releasing: 2, released: 3, disputed: 2 }[o.status];
     var dsp = o.status === 'disputed';
     document.querySelectorAll('#ord-steps span').forEach(function (x, i) { x.classList.toggle('on', stepIdx != null && i <= Math.min(stepIdx, 2) && !(dsp && i >= 1)); x.classList.toggle('bad', dsp && i === 1); });
-    state.p2p.deadline = o.status === 'funded' ? o.pay_deadline : o.status === 'awaiting_deposit' ? o.deposit_expires_at : null;
-    $('ord-timer-lbl').textContent = o.status === 'funded' ? 'ادفع خلال' : 'إيداع البائع خلال';
+    // بعد «حوّلت»: عدّاد التحرير. إن انتهى دون تحرير يُفتح نزاع تلقائياً ويُبلَّغ المشرف
+    state.p2p.deadline = o.status === 'funded' ? o.pay_deadline : o.status === 'awaiting_deposit' ? o.deposit_expires_at : o.status === 'paid' ? o.release_deadline || null : null;
+    $('ord-timer-lbl').textContent = o.status === 'funded' ? 'ادفع خلال' : o.status === 'paid' ? (role === 'seller' ? 'حرّر خلال' : 'يحرّر البائع خلال') : 'إيداع البائع خلال';
     tickTimer();
 
     $('ord-actions').textContent = '';
@@ -773,7 +786,7 @@
     if (role === 'buyer' && ['funded', 'paid'].indexOf(s) >= 0 && rc < 3) actionBtn(rc ? 'رفع إيصال آخر (' + rc + '/3)' : 'رفع إيصال تحويل بنكك', s === 'funded' ? 'ghost' : 'primary', pickReceipt, 'clip');
     if ((role === 'seller' || role === 'admin') && rc && s !== 'disputed') actionBtn('عرض إيصال الدفع (' + rc + ')', 'ghost', showReceipts, 'receipt');
     if (role === 'buyer' && s === 'funded') actionBtn('حوّلت المبلغ عبر بنكك', 'primary', function () { doAction('mark_paid', 'هل حوّلت ' + fmt(o.total_sdg) + ' ج.س فعلاً إلى حساب البائع؟ الادعاء الكاذب يؤدي لحظر حسابك.'); });
-    if (role === 'seller' && (s === 'funded' || s === 'paid')) actionBtn('استلمت المبلغ · حرّر USDT', 'primary', function () { doAction('release', 'تأكد أن ' + fmt(o.total_sdg) + ' ج.س وصلت فعلاً إلى حسابك في بنكك. لا يمكن التراجع بعد التحرير.', true); });
+    if (role === 'seller' && (s === 'funded' || s === 'paid')) actionBtn('استلمت المبلغ · حرّر USDT', 'primary', function () { doAction('release', 'تأكد أن ' + fmt(o.total_sdg) + ' ج.س وصلت فعلاً إلى حسابك في بنكك' + (o.buyer_name ? ' من حساب باسم «' + o.buyer_name + '»' : '') + '. لا يمكن التراجع بعد التحرير.', true); });
     if ((role === 'buyer' || role === 'seller') && s === 'paid') actionBtn('فتح نزاع', 'danger', async function () {
       var reason = await askConfirm('اكتب سبب النزاع باختصار. سيراجع المشرف المحادثة وإيصال بنكك.', true);
       if (!reason) return; state.p2p.reason = reason; doAction('dispute');
@@ -964,8 +977,8 @@
     switch (o.status) {
       case 'awaiting_deposit': return ['hourglass', b ? 'ينتظر البائع إيداع USDT في الضمان. لا تحوّل أي مبلغ الآن؛ سيظهر حساب بنكك هنا بعد الحجز.' : sl ? 'أودع USDT في الضمان من الزر أدناه لتبدأ الصفقة. المشتري لن يحوّل قبل ذلك.' : 'بانتظار إيداع البائع.'];
       case 'funded': return ['lock', b ? 'USDT محجوزة لك بأمان في الضمان. حوّل ' + amt + ' إلى الحساب أدناه، ارفع الإيصال، ثم اضغط «حوّلت المبلغ».' : sl ? 'عملتك في الضمان. انتظر تحويل المشتري، ولا تحرّر قبل أن ترى المبلغ في تطبيق بنكك.' : 'محجوز في الضمان.'];
-      case 'paid': return ['clock', b ? 'أبلغنا البائع بتحويلك. سيتأكد من وصول المبلغ في بنكك ثم يحرّر USDT، وغالباً خلال دقائق. إن تأخر طويلاً أو لم يرد فافتح نزاعاً.' : sl ? 'المشتري يقول إنه حوّل ' + amt + '. افتح تطبيق بنكك وتأكد من وصول المبلغ فعلاً، ثم حرّر.' : 'المشتري أكّد الدفع.'];
-      case 'disputed': return ['scale', 'المشرف يراجع المحادثة والإيصالات. USDT محجوزة في الضمان ولن تُحرَّر لأي طرف قبل القرار. أضف أي دليل في المحادثة' + (o.dispute_reason ? '. سبب النزاع: «' + o.dispute_reason + '»' : '') + '.'];
+      case 'paid': return ['clock', b ? 'أبلغنا البائع بتحويلك. سيتأكد من وصول المبلغ في بنكك ثم يحرّر USDT، وغالباً خلال دقائق. إن لم يحرّر خلال ساعة يُفتح نزاع تلقائياً ويراجعه المشرف.' : sl ? 'المشتري يقول إنه حوّل ' + amt + '. افتح تطبيق بنكك وتأكد من وصول المبلغ فعلاً ومن اسم المحوِّل، ثم حرّر. إن لم تحرّر أو تفتح نزاعاً خلال ساعة يُفتح نزاع تلقائياً.' : 'المشتري أكّد الدفع.'];
+      case 'disputed': return ['scale', (o.dispute_by === 'system' ? 'فُتح النزاع تلقائياً لأن البائع لم يحرّر خلال ساعة من تأكيد الدفع. ' : '') + 'المشرف يراجع المحادثة والإيصالات. USDT محجوزة في الضمان ولن تُحرَّر لأي طرف قبل القرار. أضف أي دليل في المحادثة' + (o.dispute_reason ? '. سبب النزاع: «' + o.dispute_reason + '»' : '') + '.'];
       case 'releasing': return ['hourglass', 'جارٍ إرسال USDT إلى المشتري. يستغرق عادة أقل من دقيقة.'];
       case 'released': return ['check', b ? 'تمت الصفقة بنجاح، وأُرسلت USDT إلى محفظتك. تصل عادة خلال دقائق (حتى 30 دقيقة حسب الشبكة)، وستراها في السجل.' : sl ? 'تمت الصفقة بنجاح. أُرسلت USDT للمشتري.' : 'اكتملت.'];
       case 'refunding': return ['undo', 'جارٍ إعادة USDT إلى البائع.'];

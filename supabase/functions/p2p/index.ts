@@ -7,7 +7,7 @@ import { TronWeb } from 'npm:tronweb@6.0.4';
 import { verifyMessage } from 'npm:ethers@6.13.4';
 import * as L from '../_shared/logic.ts';
 import { sa, fcm } from '../_shared/fcm.ts';
-import { p2pStatusPushes } from '../push-watch/logic.ts';
+import { p2pStatusPushes, releaseDeadline, RELEASE_WINDOW_MIN } from '../push-watch/logic.ts';
 
 // نزيل المسافات والحروف المخفية التي تلتصق عند نسخ المفاتيح من الجوال (مثل U+200B)
 const env = (k: string, d = '') => (Deno.env.get(k) ?? d).replace(/[\s\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, '');
@@ -218,8 +218,14 @@ async function expireStale(o: Record<string, any>) {
   return o;
 }
 
-function publicOrder(o: Record<string, any>, offer: Record<string, any> | null, viewer: string) {
+function publicOrder(o: Record<string, any>, offer: Record<string, any> | null, viewer: string, buyerKyc: Record<string, any> | null = null) {
   const out: Record<string, any> = { ...o };
+  // اسم المشتري الموثّق: يطابقه البائع باسم المرسل في بنكك قبل التحرير (بعد الحجز فقط، وللبائع والمشرف فقط)
+  if (buyerKyc && L.canSeeBuyerName(o as L.Order, viewer, ADMINS)) {
+    out.buyer_verified = buyerKyc.verify_status === 'approved';
+    out.buyer_name = out.buyer_verified ? buyerKyc.full_name || null : null;
+  }
+  if (o.status === 'paid') out.release_deadline = releaseDeadline(o.paid_at);
   if (!ADMINS.includes(viewer)) delete out.payout_error;
   out.buyer_receives = L.buyerReceives(o.amount_usdt, o.fee_usdt);
   if (L.canSeeBankDetails(o as L.Order, viewer, ADMINS)) {
@@ -390,7 +396,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const pub = { ...profile, bankak_account: L.maskAccount(profile.bankak_account), completion: L.completionRate(profile.trades_completed, profile.cancels) };
     pub.phone_masked = L.maskPhone(profile.phone);
     delete pub.id_doc_path; delete pub.phone; delete pub.prev_kyc;
-    return { profile: pub, is_admin: ADMINS.includes(me), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range: L.priceRange(rate), max_offers: L.MAX_ACTIVE_OFFERS, max_window: MAX_WINDOW, max_trade: Number(MAX_PAYOUT) };
+    return { profile: pub, is_admin: ADMINS.includes(me), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range: L.priceRange(rate), max_offers: L.MAX_ACTIVE_OFFERS, max_window: MAX_WINDOW, max_trade: Number(MAX_PAYOUT), new_buyer_max: Number(L.NEW_BUYER_MAX_USDT), new_buyer_trades: L.NEW_BUYER_TRADES, release_window_min: RELEASE_WINDOW_MIN };
   }
 
   // إشعارات Firebase: الجهاز يسجّل رمزه، والعناوين تؤخذ من الطلب الموقّع وملفك (لا يمكن تسجيل محفظة غيرك)
@@ -513,6 +519,8 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     if (v.pay_window_min > MAX_WINDOW) throw new Error('BAD_WINDOW');
     // سقف التحويل (payoutGuard): إعلان أو صفقة فوقه تتموّل ثم يفشل تحريرها، فنرفضها من البداية
     if (Number(v.max_usdt) > Number(MAX_PAYOUT)) throw new Error('MAX_TOO_HIGH');
+    // إعلان شراء من حساب جديد: صاحبه هو المشتري، فحدّه الأعلى لا يتجاوز سقف المشتري الجديد
+    if (v.side === 'buy' && L.newBuyerLimitHit(profile.trades_completed, v.max_usdt)) throw new Error('NEW_ACCOUNT_MAX');
     L.checkPrice(v.price_sdg, await getRate());
     // إعلان البيع: لا يمكن عرض مبلغ غير موجود في المحفظة فعلاً
     const network = L.requireP2pNetwork(p.network);
@@ -561,6 +569,13 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     if (range && (Number(offer.price_sdg) < range.min || Number(offer.price_sdg) > range.max)) throw new Error('OFFER_UNAVAILABLE');
     const side = offer.side === 'buy' ? 'buy' : 'sell';
     const { seller, buyer } = L.orderParties(offer, me);
+    // الشراء من إعلان بيع يتطلب التوثيق: البائع يرى اسمك الموثّق ويطابقه باسم المحوِّل في بنكك (يمنع التحويل من حساب مسروق)
+    if (side === 'sell' && profile.verify_status !== 'approved') throw new Error('VERIFY_REQUIRED');
+    // سقف المشتري الجديد: أقل من 3 صفقات مكتملة = 20 USDT كحد أقصى للصفقة
+    {
+      const bt = buyer === me ? profile.trades_completed : (await db.from('profiles').select('trades_completed').eq('address', buyer).maybeSingle()).data?.trades_completed;
+      if (L.newBuyerLimitHit(bt, amount)) throw new Error(buyer === me ? 'NEW_ACCOUNT_LIMIT' : 'OWNER_NEW_LIMIT');
+    }
     // حد الطلبات المفتوحة يخص الطلبات التي فتحتها أنت (لا الطلبات التي وصلت لإعلاناتك)
     const { data: open } = await db.from('orders').select('id').or(`and(side.eq.sell,buyer.eq.${me}),and(side.eq.buy,seller.eq.${me})`).in('status', L.LIMIT_OPEN_STATUSES);
     if ((open || []).length >= L.MAX_OPEN_ORDERS) throw new Error('TOO_MANY_OPEN');
@@ -752,7 +767,8 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const { data: rup } = await db.from('order_receipts').select('uploader').eq('order_id', o.id);
     const rb = (rup || []).filter((x) => x.uploader === o.buyer).length, rsl = (rup || []).filter((x) => x.uploader === o.seller).length;
     const rmine = role === 'admin' ? rb + rsl : role === 'seller' ? rb + rsl : rb;
-    return { order: { ...publicOrder(o, offer, me), buyer_profile: profs[o.buyer], seller_profile: profs[o.seller], receipts: rmine, receipts_by: { buyer: rb, seller: rsl } }, role, messages: msgs.map((m: any) => ({ ...m, sys: (m.sender === o.buyer || m.sender === o.seller) && String(m.body).startsWith(L.SYS_PREFIX) })) };
+    const kyc = L.canSeeBuyerName(o as L.Order, me, ADMINS) ? (await db.from('profiles').select('full_name,verify_status').eq('address', o.buyer).maybeSingle()).data : null;
+    return { order: { ...publicOrder(o, offer, me, kyc), buyer_profile: profs[o.buyer], seller_profile: profs[o.seller], receipts: rmine, receipts_by: { buyer: rb, seller: rsl } }, role, messages: msgs.map((m: any) => ({ ...m, sys: (m.sender === o.buyer || m.sender === o.seller) && String(m.body).startsWith(L.SYS_PREFIX) })) };
   }
 
   if (action === 'admin.queue') {

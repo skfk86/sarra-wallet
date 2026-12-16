@@ -463,3 +463,25 @@ console.log(`\n${pass} اختبارات P2P نجحت`);
   assert.equal(L.buyerCancelBlocked(['bad', now - h], now), false);
   console.log('✓ حد إلغاء المشتري بعد إيداع البائع');
 }
+
+t('سقف المشتري الجديد: 20 USDT حتى 3 صفقات مكتملة', () => {
+  assert.equal(L.newBuyerLimitHit(0, '20'), false);
+  assert.equal(L.newBuyerLimitHit(0, '20.000001'), true);
+  assert.equal(L.newBuyerLimitHit(2, '500'), true);
+  assert.equal(L.newBuyerLimitHit(3, '500'), false);
+  assert.equal(L.newBuyerLimitHit(undefined, '50'), true); // ملف ناقص = جديد
+  assert.equal(L.isNewTrader('7'), false);
+});
+t('اسم المشتري الموثّق: للبائع والمشرف فقط، وبعد الحجز فقط', () => {
+  assert.equal(L.canSeeBuyerName(o('paid'), S, [ADM]), true);
+  assert.equal(L.canSeeBuyerName(o('funded'), S, [ADM]), true);
+  assert.equal(L.canSeeBuyerName(o('awaiting_deposit'), S, [ADM]), false); // قبل الإيداع لا داعي لكشف الاسم
+  assert.equal(L.canSeeBuyerName(o('cancelled'), S, [ADM]), false);
+  assert.equal(L.canSeeBuyerName(o('paid'), X, [ADM]), false);
+  assert.equal(L.canSeeBuyerName(o('awaiting_deposit'), ADM, [ADM]), true);
+});
+t('رموز الأخطاء الجديدة لها نص عربي في التطبيق', () => {
+  const app = readFileSync(new URL('../src/app/13-p2p.js', import.meta.url), 'utf8');
+  for (const c of ['NEW_ACCOUNT_LIMIT', 'OWNER_NEW_LIMIT', 'NEW_ACCOUNT_MAX']) assert.ok(app.includes(c + ':'), c);
+});
+console.log(`\n${pass} اختبارات إضافية (سقف الجديد ومطابقة الاسم) نجحت`);

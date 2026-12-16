@@ -165,6 +165,35 @@ async function scan(req: Request): Promise<Response> {
     }
     report.p2p = { changes: ch?.length || 0, messages: msgs?.length || 0, sent: ps };
   } catch (e) { report.p2p = 'error: ' + String((e as Error)?.message || e).slice(0, 120); }
+  // ===== P2P: تذكيرات المهلات والنزاع التلقائي =====
+  // المفتاح يُسجَّل في audit_log قبل الإرسال (مرة واحدة لكل طلب)، وفشل هذه الخطوة لا يمس ما قبلها
+  try {
+    const { data: live } = await db.from('orders').select('id,status,buyer,seller,amount_usdt,total_sdg,deposit_expires_at,pay_deadline,paid_at')
+      .in('status', ['awaiting_deposit', 'funded', 'paid']).limit(300);
+    let reminders = 0, disputes = 0;
+    if (live && live.length) {
+      const { data: prev } = await db.from('audit_log').select('order_id,event').in('order_id', live.map((o) => o.id)).in('event', L.P2P_TIMER_KEYS);
+      const doneOf: Record<string, Set<string>> = {};
+      for (const r of prev || []) (doneOf[r.order_id] ||= new Set()).add(r.event);
+      const now = Date.now();
+      for (const o of live) {
+        for (const s of L.p2pTimerSteps(o as L.TimedOrder, now, doneOf[o.id] || new Set())) {
+          if (s.dispute) {
+            const { data: d } = await db.from('orders').update({ status: 'disputed', dispute_by: 'system', dispute_reason: L.AUTO_DISPUTE_REASON })
+              .eq('id', o.id).eq('status', 'paid').select('id').maybeSingle();
+            if (d) { disputes++; await db.from('audit_log').insert({ order_id: o.id, actor: 'system', event: 'auto_dispute', detail: { paid_at: o.paid_at } }); }
+            continue; // إشعار النزاع للطرفين والمشرفين يرسله مسح تغيّر الحالة في الدورة التالية
+          }
+          const { error } = await db.from('audit_log').insert({ order_id: o.id, actor: 'system', event: s.key, detail: null });
+          if (error || !s.push) continue;
+          const tokens = toksByAddr[s.push.to] || [];
+          const res = await Promise.all(tokens.map((t) => fcm(t, { title: s.push!.title, body: s.push!.body }, { kind: 'p2p', order: s.push!.order }, s.push!.tag).catch(() => 'err' as const)));
+          res.forEach((r, i) => { if (r === 'ok') reminders++; if (r === 'gone') gone.add(tokens[i]); });
+        }
+      }
+    }
+    report.p2p_timers = { open: live?.length || 0, reminders, disputes };
+  } catch (e) { report.p2p_timers = 'error: ' + String((e as Error)?.message || e).slice(0, 120); }
   if (gone.size) await db.from('push_tokens').delete().in('token', [...gone]);
   console.log('push-scan', JSON.stringify(report));
   return Response.json({ ok: true, sent, removed: gone.size, report });

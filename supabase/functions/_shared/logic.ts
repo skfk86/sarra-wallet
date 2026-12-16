@@ -549,3 +549,24 @@ export function offerOutOfFunds(usdtMicro: bigint, minUsdt: string | number): bo
   return usdtMicro < withEscrowFee(minUsdt);
 }
 export const OUT_OF_FUNDS_REASON = 'نفد رصيد USDT في محفظتك، فأُوقف الإعلان تلقائياً. اشحن محفظتك ثم أنشئ إعلاناً جديداً';
+
+// ===== سقف الحسابات الجديدة =====
+// المشتري الذي لم يكمل NEW_BUYER_TRADES صفقات لا يتجاوز NEW_BUYER_MAX_USDT في الصفقة الواحدة.
+// الخطر في P2P على البائع (تحويل بنكك من حساب مسروق أو إيصال مزوّر)، فالسقف على المشتري الجديد وحده
+export const NEW_BUYER_TRADES = 3;
+export const NEW_BUYER_MAX_USDT = '20';
+export function isNewTrader(tradesCompleted: unknown): boolean {
+  const n = Number(tradesCompleted); return !Number.isFinite(n) || n < NEW_BUYER_TRADES;
+}
+export function newBuyerLimitHit(buyerTrades: unknown, amount: unknown): boolean {
+  return isNewTrader(buyerTrades) && Number(amount) > Number(NEW_BUYER_MAX_USDT);
+}
+
+// ===== اسم المحوِّل =====
+// البائع (والمشرف) يرى الاسم الموثّق للمشتري ليطابقه باسم المرسل في تطبيق بنكك قبل التحرير.
+// يظهر فقط بعد أن يُحجز المبلغ في الضمان (حين يبدأ المشتري التحويل)، ولا يظهر للمشتري نفسه ولا لغيره
+export const BUYER_NAME_STATUSES = ['funded', 'paid', 'disputed', 'releasing', 'released', 'release_failed'];
+export function canSeeBuyerName(order: Order, viewer: string, admins: string[]): boolean {
+  if (admins.includes(viewer)) return true;
+  return viewer === order.seller && BUYER_NAME_STATUSES.includes(order.status);
+}

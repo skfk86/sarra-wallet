@@ -24,7 +24,7 @@
     RATE_LIMITED_ID_LOOKUP: 'محاولات بحث كثيرة اليوم، حاول غداً',
     PHONE_NOT_FOUND: 'الإرسال برقم الهاتف لم يعد متاحاً. استخدم معرّف صُرّة', PHONE_TAKEN: 'هذا الرقم مرتبط بمحفظة أخرى',
     RATE_LIMITED_PHONE_LOOKUP: 'بحثت عن أرقام كثيرة اليوم. حاول غداً أو استخدم عنوان المحفظة', SELF_SEND: 'لا يمكنك الإرسال إلى نفسك',
-    VERIFY_REQUIRED: 'وثّق حسابك أولاً لتنشر إعلان بيع', VERIFY_PENDING: 'طلب توثيقك قيد المراجعة', ALREADY_VERIFIED: 'حسابك موثّق',
+    VERIFY_REQUIRED: 'وثّق حسابك أولاً. الشراء والبيع ونشر الإعلانات تحتاج حساباً موثّقاً', NEW_ACCOUNT_LIMIT: 'حسابك جديد: أقصى صفقة 20 USDT حتى تكمل 3 صفقات', OWNER_NEW_LIMIT: 'المشتري صاحب هذا الإعلان جديد: أقصى صفقة معه 20 USDT', NEW_ACCOUNT_MAX: 'حسابك جديد: أقصى حد لإعلان الشراء 20 USDT حتى تكمل 3 صفقات', VERIFY_PENDING: 'طلب توثيقك قيد المراجعة', ALREADY_VERIFIED: 'حسابك موثّق',
     BAD_FULL_NAME: 'اكتب اسمك كاملاً كما في الهوية', BAD_PHONE: 'رقم الهاتف غير صحيح (مثل 0912345678)', BAD_ID_IMAGE: 'صورة الهوية غير واضحة أو كبيرة جداً. التقط صورة أخرى',
     UPLOAD_FAILED: 'تعذّر رفع الصورة. حاول مرة أخرى', RATE_LIMITED_VERIFY: 'محاولات توثيق كثيرة اليوم',
     INSUFFICIENT_SELLER_USDT: 'رصيدك من USDT أقل من الكمية المعروضة (مع إعلاناتك النشطة)', SELLER_NEEDS_TRX: 'تحتاج 15 TRX على الأقل في محفظتك لرسوم الإيداع', SELLER_NEEDS_BNB: 'تحتاج 0.0003 BNB على الأقل (أقل من 0.2$) في محفظتك على BNB Chain لرسوم الإيداع', EVM_REQUIRED: 'حدّث التطبيق وافتح السوق مرة أخرى لتفعيل BNB Chain لحسابك', BAD_PAYOUT_ADDRESS: 'عنوان الاستلام غير صالح',
@@ -314,6 +314,7 @@
         var nm = el('div', 'display:flex;align-items:center;gap:6px;min-width:0');
         nm.appendChild(el('b', 'font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', sp.nickname || 'بائع'));
         if (sp.verified) { var vb = el('span', null, 'موثّق ✓'); vb.className = 'vbadge'; nm.appendChild(vb); }
+        if (isNewTrader(sp.trades_completed)) nm.appendChild(newBadge(sp.trades_completed));
         wi.appendChild(nm);
         var meta = el('div'); meta.className = 'ad-meta';
         if (PR) { var ps = el('span', null, PR[0]); ps.className = 'pres ' + PR[1]; meta.appendChild(ps); }
@@ -364,6 +365,22 @@
   });
 
   // ===== الشراء =====
+  // سقف المشتري الجديد (أقل من 3 صفقات مكتملة): نفس قاعدة الخادم، حتى لا يفتح طلباً يرفضه الخادم
+  function newBuyerMax() { var m = state.p2p.me || {}; return Number(m.new_buyer_max || 20); }
+  function isNewTrader(t) { var m = state.p2p.me || {}, n = Number(t); return !isFinite(n) || n < Number(m.new_buyer_trades || 3); }
+  function buyerTradesOf(o) {
+    // إعلان شراء: صاحب الإعلان هو المشتري. إعلان بيع: أنت المشتري
+    if (o.side === 'buy') return (o.seller_profile || {}).trades_completed || 0;
+    var pf = state.p2p.me && state.p2p.me.profile; return pf ? pf.trades_completed || 0 : 0;
+  }
+  // شارة الحساب الجديد: تنبّه الطرف الآخر أن هذه أول صفقاته (أو من أوائلها)
+  function newBadge(t) {
+    return el('span', 'font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn-bd);white-space:nowrap', Number(t) > 0 ? 'حساب جديد' : 'أول صفقة');
+  }
+  function offerMax(o) {
+    var mx = Math.min(Number(o.max_usdt), Number(o.available_usdt));
+    return isNewTrader(buyerTradesOf(o)) ? Math.min(mx, newBuyerMax()) : mx;
+  }
   async function openBuy(prefill) {
     var o = state.p2p.offer, sp = o.seller_profile || {}, sell = o.side === 'buy';
     if (sell) {
@@ -384,7 +401,17 @@
         state.p2p.myBal = { usdt: Number(WalletCore.fromUnits(u == null ? 0n : u, evmDec('bsc', 'USDT'))), bnb: Number(WalletCore.fromUnits(nb == null ? 0n : nb, 18)) };
         calcBuy();
       }).catch(function () { $('buy-mybal').hidden = true; });
-    } else { $('buy-sellnote').hidden = true; $('buy-mybal').hidden = true; state.p2p.myBal = null; }
+    } else {
+      // الشراء من إعلان بيع يتطلب التوثيق: البائع يرى اسمك الموثّق ويطابقه باسم المحوِّل في بنكك قبل أن يحرّر
+      if (!(await ensureProfile())) return;
+      var bpf = state.p2p.me.profile;
+      if (bpf.verify_status !== 'approved') { try { state.p2p.me = await fetchMe(true); renderMe(); bpf = state.p2p.me.profile; } catch (e) {} }
+      if (bpf.verify_status !== 'approved') { toast('وثّق حسابك أولاً لتشتري', true); openVerify(); return; }
+      $('buy-sellnote').hidden = false;
+      $('buy-sellnote').firstChild.textContent = 'سيرى البائع اسمك الموثّق: ' + bpf.full_name + '. حوّل من حسابك في بنكك بنفس هذا الاسم، وإلا لن يحرّر البائع.' +
+        (isNewTrader(bpf.trades_completed) ? ' حسابك جديد: أقصى صفقة ' + newBuyerMax() + ' USDT حتى تكمل 3 صفقات.' : '');
+      $('buy-mybal').hidden = true; state.p2p.myBal = null;
+    }
     $('buy-title').textContent = sell ? 'بيع USDT' : 'شراء USDT';
     $('buy-total-l').textContent = sell ? 'ستستلم عبر بنكك' : 'ستحوّل عبر بنكك';
     $('buy-recv-l').textContent = sell ? 'يستلم المشتري' : 'ستستلم في محفظتك';
@@ -397,6 +424,7 @@
     var nm = el('div', 'display:flex;align-items:center;gap:6px;min-width:0');
     nm.appendChild(el('b', 'font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', sp.nickname || (sell ? 'مشترٍ' : 'بائع')));
     if (sp.verified) { var vb = el('span', null, 'موثّق ✓'); vb.className = 'vbadge'; nm.appendChild(vb); }
+    if (isNewTrader(sp.trades_completed)) nm.appendChild(newBadge(sp.trades_completed));
     wi.appendChild(nm);
     wi.appendChild(el('span', 'font-size:12px;color:var(--mu)', (sp.trades_completed || 0) + ' صفقة' + (sp.completion != null ? ' · إتمام ' + sp.completion + '%' : '') + (sp.disputes_lost ? ' · خسر ' + sp.disputes_lost + ' نزاع' : '')));
     who.appendChild(wi);
@@ -411,7 +439,7 @@
     hl.appendChild(hp); hero.appendChild(hl);
     var hn = el('span', null, netLabel(o.network)); hn.className = 'ad-net' + (o.network === 'BEP20' ? ' bsc' : ''); hero.appendChild(hn);
     box.appendChild(hero);
-    var maxNow = Math.min(Number(o.max_usdt), Number(o.available_usdt));
+    var maxNow = offerMax(o);
     var grid = el('div'); grid.className = 'stat-grid';
     [[sell ? 'يريد شراء' : 'المتاح', fmt(o.available_usdt) + ' USDT'],
      ['الحدود', fmt(o.min_usdt) + ' – ' + fmt(maxNow) + ' USDT'], ['مهلة الدفع', o.pay_window_min + ' دقيقة'], ['رسوم الشبكة', netFeeOf(o) + ' USDT']].forEach(function (x) {
@@ -434,7 +462,7 @@
   function calcBuy() {
     var o = state.p2p.offer; if (!o) return;
     var v = 0; try { v = Number(WalletCore.fromUnits(WalletCore.toUnitsFloor($('buy-amt').value, 6), 6)); } catch (e) {}
-    var ok = v >= Number(o.min_usdt) && v <= Math.min(Number(o.max_usdt), Number(o.available_usdt));
+    var ok = v >= Number(o.min_usdt) && v <= offerMax(o);
     var net = netFeeOf(o);
     var fee = Math.round((Math.floor(v * (state.p2p.feeBps || 50) / 10000 * 1e6) / 1e6 + net) * 1e6) / 1e6;
     $('buy-total').textContent = v ? fmt(v * o.price_sdg) + ' ج.س' : '—';
@@ -475,7 +503,7 @@
   };
   $('buy-max').onclick = function () {
     var o = state.p2p.offer; if (!o) return;
-    var mx = Math.min(Number(o.max_usdt), Number(o.available_usdt));
+    var mx = offerMax(o);
     if (o.side === 'buy' && state.p2p.myBal) mx = Math.min(mx, Math.floor(state.p2p.myBal.usdt * 1e6) / 1e6);
     $('buy-amt').value = String(mx);
     if (state.p2p.buyUnit === 'sdg') $('buy-sdg').value = String(Math.round(mx * o.price_sdg * 100) / 100);
