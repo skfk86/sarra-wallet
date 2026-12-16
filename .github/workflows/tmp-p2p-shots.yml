@@ -1,0 +1,31 @@
+# مؤقت: صور شاشات طرق الدفع. يُحذف هذا الفرع بعد أخذ الصور
+name: tmp p2p shots
+on:
+  push:
+    branches: [tmp/p2p-shots]
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts
+      - run: |
+          pip install --quiet playwright==1.65.3
+          python3 -m playwright install --with-deps chromium
+      - name: paymethods
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
+          ONLY=run_paymethods.py SHOTS="$RUNNER_TEMP/shots" bash test/ui/run.sh
+      - name: p2p
+        run: ONLY=run_p2p.py bash test/ui/run.sh
+      - name: crawl
+        run: ONLY=run_crawl.py bash test/ui/run.sh
+      - name: dump
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/shots" || exit 0; ls -la
+          for f in *.png; do [ -f "$f" ] && echo "IMG $f $(base64 -w0 "$f")"; done
