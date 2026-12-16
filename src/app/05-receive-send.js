@@ -95,7 +95,7 @@
       var e = await core.estimateTronFee(to, coin).catch(function () { return null; });
       if (!e || seq !== feeSeq || state.sendNet !== 'tron' || state.coin !== coin) return;
       var u = usdOf(e.trx, 'TRX'), b = state.balances;
-      $('send-fee-note').firstChild.textContent = '⛽ الرسوم المتوقعة ≈ ' + e.trx + ' TRX' + (u != null ? ' (≈ $' + u.toFixed(2) + ')' : '') + ' · متاح ' + (b ? b.trx : '—') + (e.freshRecipient && coin === 'USDT' ? ' · مضاعفة لأن المستلم لم يستلم USDT من قبل' : '');
+      $('send-fee-note').firstChild.textContent = '⛽ الرسوم المتوقعة \u2066≈ ' + e.trx + ' TRX' + (u != null ? ' (≈ $' + u.toFixed(2) + ')' : '') + '\u2069 · متاح ' + (b ? b.trx : '—') + (e.freshRecipient && coin === 'USDT' ? ' · مضاعفة لأن المستلم لم يستلم USDT من قبل' : '');
     }, 500);
   }
   $('to').addEventListener('input', liveFee);
@@ -346,7 +346,7 @@
       var needSun = BigInt(Math.round(est.trx * 1e6)) + (state.coin === 'TRX' ? units : 0n);
       if (needSun > state.balances.trxUnits) return sendError('رصيد TRX لا يكفي لرسوم الشبكة: تحتاج تقريباً ' + est.trx + ' TRX' + (state.coin === 'TRX' ? ' فوق المبلغ' : '') + '، ومتاح ' + state.balances.trx + ' TRX');
     }
-    $('c-fee').textContent = est ? (est.trx > 0 ? '≈ ' + est.trx + ' TRX' + (usdOf(est.trx, 'TRX') != null ? ' (≈ $' + usdOf(est.trx, 'TRX').toFixed(2) + ')' : '') : 'مجاناً (من طاقتك المجانية)') + (est.freshRecipient && state.coin === 'USDT' ? ' · المستلم لم يستلم USDT من قبل فالرسوم مضاعفة' : '') : 'تُدفع بعملة TRX من رصيدك';
+    $('c-fee').textContent = est ? (est.trx > 0 ? '\u2066≈ ' + est.trx + ' TRX' + (usdOf(est.trx, 'TRX') != null ? ' (≈ $' + usdOf(est.trx, 'TRX').toFixed(2) + ')' : '') + '\u2069' : 'مجاناً (من طاقتك المجانية)') + (est.freshRecipient && state.coin === 'USDT' ? ' · المستلم لم يستلم USDT من قبل فالرسوم مضاعفة' : '') : 'تُدفع بعملة TRX من رصيدك';
     var bscU = evmUnits('bsc', 'USDT'), cheap = state.coin === 'USDT' && est && est.trx >= 3 && netOf('bsc').key === 'bsc' && EVM.bsc;
     $('c-cheaper').hidden = !cheap; $('c-cheaper-go').hidden = !(cheap && bscU != null && bscU >= units * 1000000000000n);
     if (cheap) $('c-cheaper-t').textContent = '💡 نفس التحويل على BNB Chain (BEP20) يكلّف عادة أقل من $0.05. إن كان المستلم يقبل BEP20 (مثل Binance) فاطلب منه عنوانه على BNB Chain.';

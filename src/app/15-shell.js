@@ -116,7 +116,7 @@
     $('drawer').classList.toggle('show', on); $('drawer-bg').classList.toggle('show', on);
     $('drawer').setAttribute('aria-hidden', on ? 'false' : 'true'); $('menu-btn').setAttribute('aria-expanded', on ? 'true' : 'false');
   }
-  $('menu-btn').onclick = function () { $('drawer-ver').textContent = APP_VERSION ? 'الإصدار ' + APP_VERSION : ''; openDrawer(true); };
+  $('menu-btn').onclick = function () { $('drawer-ver').textContent = APP_VERSION ? ' · الإصدار ' + APP_VERSION : ''; openDrawer(true); };
   $('drawer-bg').onclick = function () { openDrawer(false); };
   document.querySelectorAll('[data-menu]').forEach(function (b) {
     b.onclick = function () {

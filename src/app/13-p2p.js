@@ -149,7 +149,7 @@
   }
   function renderMe() {
     var me = state.p2p.me; if (!me || !me.profile) return;
-    $('p2p-nick-btn').textContent = 'اسمك في السوق: ' + me.profile.nickname + ' ✎';
+    $('p2p-nick-btn').textContent = 'اسمك في السوق: ' + me.profile.nickname + ' ✎'; $('p2p-nick-btn').hidden = false;
     $('p2p-admin-btn').hidden = !me.is_admin;
     if (me.rate) { state.p2p.rate = me.rate; state.p2p.range = me.range; }
     if (me.fee_bps != null) state.p2p.feeBps = me.fee_bps;

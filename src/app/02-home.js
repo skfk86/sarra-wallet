@@ -191,6 +191,8 @@
   function usd(n) { n = Number(n); if (n > 0 && n < 0.01) return '<$0.01'; return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   // ≈ القيمة بالدولار لمبلغ من عملة (لا شيء إن لم يتوفر السعر)
   function usdOf(amount, sym) { var c = COINS.filter(function (x) { return x.sym === sym; })[0], p = c && priceOf(c), n = Number(String(amount || '').replace(/,/g, '')); return p && p.usd != null && isFinite(n) && n > 0 ? n * p.usd : null; }
+  // العملات المستقرة بخانتين دائماً (125.50 لا 125.5) لتطابق قيمتها بالدولار تحتها
+  function fmt2(v) { var s = fmt(v, 2); if (Math.abs(Number(v)) >= 1 && !/[eₓ₀-₉]/.test(s)) { if (s.indexOf('.') < 0) s += '.00'; else if (/\.\d$/.test(s)) s += '0'; } return s; }
   function usdEq(elm, amount, sym) { if (!elm) return; var v = usdOf(amount, sym); elm.textContent = v == null ? '' : '≈ ' + usd(v); }
   function coinPill(elm, sym) { elm.textContent = ''; var im = document.createElement('img'); im.src = symLogo(sym); im.alt = sym; elm.appendChild(im); elm.appendChild(document.createTextNode(sym)); }
   function chgEl(chg) { if (chg == null || !isFinite(chg)) return null; var e = el('em', null, (chg >= 0 ? '+' : '') + chg.toFixed(2) + '%'); e.className = 'chg ' + (chg >= 0 ? 'up' : 'dn'); return e; }
@@ -211,7 +213,7 @@
       mid.appendChild(sub); row.appendChild(mid);
       var sp = state.spark && state.spark[c.cg]; if (sp) row.appendChild(sparkSvg(sp));
       var end = el('div'); end.className = 'cr-end';
-      end.appendChild(el('b', null, state.hidden ? '••••' : r.t == null ? '—' : fmt(r.t, c.stable ? 2 : 6)));
+      end.appendChild(el('b', null, state.hidden ? '••••' : r.t == null ? '—' : c.stable ? fmt2(r.t) : fmt(r.t, 6)));
       end.appendChild(el('span', null, state.hidden ? '' : r.v == null ? '' : '≈ ' + usd(r.v)));
       row.appendChild(end);
       row.onclick = function () { openCoin(c); };
