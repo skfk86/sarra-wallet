@@ -106,6 +106,7 @@
     go.querySelector('.t').firstChild.textContent = st === 'approved' ? 'تعديل البيانات' : 'وثّق حسابك';
     go.querySelector('small').textContent = st === 'approved' ? 'يُراجَع التعديل قبل اعتماده' : 'الاسم ورقم الهاتف وحساب بنكك وصورة الهوية';
     $('acc-data').hidden = st === 'pending'; $('acc-data-h').hidden = st === 'pending';
+    renderAccPm(pf, st);
     var on = !!pf.phone_link, pb = $('acc-phone-btn');
     pb.setAttribute('aria-checked', on ? 'true' : 'false');
     $('acc-phone-on').textContent = on ? 'من يعرف رقمك ' + (pf.phone_masked || '') + ' يرسل لك على كل الشبكات' : st === 'approved' ? 'غير مفعّل' : 'يتطلب توثيق الحساب';

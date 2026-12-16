@@ -595,3 +595,72 @@ export function canRate(order: Order & { updated_at?: string | null }, me: strin
   return !Number.isFinite(t) || now - t <= RATE_WINDOW_DAYS * 864e5;
 }
 export function rateeOf(order: Order, me: string): string { return me === order.buyer ? order.seller : order.buyer; }
+
+// ===== طرق الدفع في P2P (ديسمبر 2026): زي بايننس، بس أسرع =====
+// القائمة ثابتة هنا، والمشرف يشغّل أو يقفل كل طريقة (settings: pay_methods = { on: [...] }).
+// بنكك يأخذ رقمه من التوثيق نفسه، والطرق الأخرى يحفظها المستخدم مرة في ملفه (profiles.pay_methods).
+// صاحب الحساب في كل الطرق هو الاسم الموثّق نفسه، فتبقى حماية مطابقة الاسم في كل طريقة.
+export const PAY_METHODS: Record<string, string> = {
+  bankak: 'بنكك', bravo: 'برافو', fawry: 'فوري', ocash: 'أوكاش', mycashi: 'ماي كاشي', bank: 'تحويل بنكي'
+};
+export const PAY_METHOD_IDS = Object.keys(PAY_METHODS);
+export const DEFAULT_PAY_ON = ['bankak', 'bravo'];
+export const MAX_SAVED_METHODS = 5;
+// الطرق المفعّلة من إعداد المشرف. إعداد ناقص أو فارغ = الافتراضي (لا يُقفل السوق كله بخطأ)
+export function payOn(setting: unknown): string[] {
+  const on = (setting as { on?: unknown } | null)?.on;
+  const list = Array.isArray(on) ? PAY_METHOD_IDS.filter((m) => on.includes(m)) : [];
+  return list.length ? list : DEFAULT_PAY_ON.slice();
+}
+// قائمة المشرف الجديدة: طريقة واحدة على الأقل، ومن القائمة الثابتة فقط
+export function cleanPayOn(on: unknown): string[] {
+  if (!Array.isArray(on)) throw new Error('BAD_INPUT');
+  const list = PAY_METHOD_IDS.filter((m) => on.includes(m));
+  if (!list.length) throw new Error('NO_PAY_METHOD');
+  return list;
+}
+// طرق المستخدم المحفوظة (غير بنكك): رقم المحفظة أو الحساب أرقام فقط، طريقة واحدة لكل نوع
+export function cleanSavedMethods(list: unknown): Array<{ m: string; acct: string }> {
+  if (!Array.isArray(list) || list.length > MAX_SAVED_METHODS) throw new Error('BAD_PAY_METHOD');
+  const seen = new Set<string>(), out: Array<{ m: string; acct: string }> = [];
+  for (const x of list) {
+    const m = String((x as { m?: unknown })?.m || ''), acct = String((x as { acct?: unknown })?.acct || '').replace(/[\s-]/g, '');
+    if (m === 'bankak' || !PAY_METHODS[m] || seen.has(m)) throw new Error('BAD_PAY_METHOD');
+    if (!/^\d{6,20}$/.test(acct)) throw new Error('BAD_PAY_ACCOUNT');
+    seen.add(m); out.push({ m, acct });
+  }
+  return out;
+}
+// الطرق التي يملكها المستخدم: بنكك من التوثيق، والباقي من المحفوظ
+export function ownedMethods(profile: { bankak_account?: unknown; pay_methods?: unknown }): string[] {
+  const own = new Set<string>();
+  if (profile?.bankak_account) own.add('bankak');
+  for (const x of Array.isArray(profile?.pay_methods) ? profile.pay_methods : []) if (PAY_METHODS[(x as { m: string })?.m]) own.add((x as { m: string }).m);
+  return PAY_METHOD_IDS.filter((m) => own.has(m));
+}
+// طرق الإعلان: من المفعّلة فقط. إعلان البيع: من طرق البائع نفسه (يستلم عليها). إعلان الشراء: الطرق التي يدفع بها صاحبه.
+// تطبيق قديم لا يرسل الطرق = بنكك كما كان
+export function offerPayMethods(req: unknown, side: string, on: string[], owned: string[]): string[] {
+  if (req == null) return ['bankak'];
+  if (!Array.isArray(req)) throw new Error('BAD_PAY_METHOD');
+  const list = PAY_METHOD_IDS.filter((m) => req.includes(m));
+  if (!list.length || list.length !== new Set(req).size) throw new Error(list.length ? 'BAD_PAY_METHOD' : 'NO_PAY_METHOD');
+  if (list.some((m) => !on.includes(m))) throw new Error('PAY_METHOD_OFF');
+  if (side === 'sell' && list.some((m) => !owned.includes(m))) throw new Error('PAY_METHOD_NOT_SAVED');
+  return list;
+}
+// طريقة الطلب: من طرق الإعلان المفعّلة. تطبيق قديم لا يرسلها = بنكك إن كان الإعلان يقبله
+export function pickPayMethod(req: unknown, offerMethods: unknown, on: string[]): string {
+  const offer = Array.isArray(offerMethods) && offerMethods.length ? offerMethods as string[] : ['bankak'];
+  const m = req == null || req === '' ? 'bankak' : String(req);
+  if (!PAY_METHODS[m] || !offer.includes(m)) throw new Error('PAY_METHOD_UNAVAILABLE');
+  if (!on.includes(m)) throw new Error('PAY_METHOD_OFF');
+  return m;
+}
+// تفاصيل الدفع للطريقة: الاسم الموثّق دائماً، والرقم من التوثيق (بنكك) أو من المحفوظ
+export function payDetails(m: string, profile: { full_name?: unknown; bankak_account?: unknown; pay_methods?: unknown }): { name: string; acct: string } | null {
+  const name = String(profile?.full_name || '');
+  const acct = m === 'bankak' ? String(profile?.bankak_account || '')
+    : String(((Array.isArray(profile?.pay_methods) ? profile.pay_methods : []) as Array<{ m: string; acct: string }>).find((x) => x?.m === m)?.acct || '');
+  return name && acct ? { name, acct } : null;
+}

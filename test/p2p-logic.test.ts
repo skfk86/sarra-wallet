@@ -501,3 +501,34 @@ t('السمعة: وسيط زمن التحرير والتقييم وصلاحية 
   assert.equal(L.rateeOf(done, B), S); assert.equal(L.rateeOf(done, S), B);
 });
 console.log('✓ اختبارات السمعة نجحت');
+
+t('طرق الدفع: المفعّلة، المحفوظة، طرق الإعلان، طريقة الطلب وتفاصيلها', () => {
+  assert.deepEqual(L.payOn(null), ['bankak', 'bravo']);
+  assert.deepEqual(L.payOn({ on: [] }), ['bankak', 'bravo']); // إعداد فارغ لا يقفل السوق
+  assert.deepEqual(L.payOn({ on: ['fawry', 'bankak', 'xx'] }), ['bankak', 'fawry']);
+  assert.throws(() => L.cleanPayOn([]), /NO_PAY_METHOD/); assert.deepEqual(L.cleanPayOn(['bravo', 'zz']), ['bravo']);
+  assert.deepEqual(L.cleanSavedMethods([{ m: 'bravo', acct: '0912 345 678' }]), [{ m: 'bravo', acct: '0912345678' }]);
+  assert.throws(() => L.cleanSavedMethods([{ m: 'bankak', acct: '12345678' }]), /BAD_PAY_METHOD/); // بنكك من التوثيق فقط
+  assert.throws(() => L.cleanSavedMethods([{ m: 'bravo', acct: '12345678' }, { m: 'bravo', acct: '87654321' }]), /BAD_PAY_METHOD/);
+  assert.throws(() => L.cleanSavedMethods([{ m: 'bravo', acct: '12ab' }]), /BAD_PAY_ACCOUNT/);
+  const prof = { full_name: 'محمد أحمد', bankak_account: '1234567', pay_methods: [{ m: 'bravo', acct: '0912345678' }] };
+  assert.deepEqual(L.ownedMethods(prof), ['bankak', 'bravo']);
+  const on = ['bankak', 'bravo'];
+  assert.deepEqual(L.offerPayMethods(undefined, 'sell', on, ['bankak']), ['bankak']); // تطبيق قديم
+  assert.deepEqual(L.offerPayMethods(['bravo', 'bankak'], 'sell', on, ['bankak', 'bravo']), ['bankak', 'bravo']);
+  assert.throws(() => L.offerPayMethods(['bravo'], 'sell', on, ['bankak']), /PAY_METHOD_NOT_SAVED/);
+  assert.deepEqual(L.offerPayMethods(['bravo'], 'buy', on, []), ['bravo']); // المشتري يدفع بها، لا يستلم
+  assert.throws(() => L.offerPayMethods(['fawry'], 'buy', on, []), /PAY_METHOD_OFF/);
+  assert.throws(() => L.offerPayMethods([], 'sell', on, ['bankak']), /NO_PAY_METHOD/);
+  assert.equal(L.pickPayMethod(undefined, ['bankak', 'bravo'], on), 'bankak');
+  assert.equal(L.pickPayMethod('bravo', ['bankak', 'bravo'], on), 'bravo');
+  assert.throws(() => L.pickPayMethod(undefined, ['bravo'], on), /PAY_METHOD_UNAVAILABLE/); // تطبيق قديم وإعلان برافو فقط
+  assert.throws(() => L.pickPayMethod('bravo', ['bravo'], ['bankak']), /PAY_METHOD_OFF/);
+  assert.equal(L.pickPayMethod(undefined, null, on), 'bankak'); // إعلان قديم بلا طرق
+  assert.deepEqual(L.payDetails('bravo', prof), { name: 'محمد أحمد', acct: '0912345678' });
+  assert.deepEqual(L.payDetails('bankak', prof), { name: 'محمد أحمد', acct: '1234567' });
+  assert.equal(L.payDetails('fawry', prof), null);
+  const app = readFileSync(new URL('../src/app/13-p2p.js', import.meta.url), 'utf8');
+  for (const c of ['BAD_PAY_METHOD', 'BAD_PAY_ACCOUNT', 'NO_PAY_METHOD', 'PAY_METHOD_OFF', 'PAY_METHOD_NOT_SAVED', 'PAY_METHOD_UNAVAILABLE', 'METHOD_IN_USE']) assert.ok(app.includes(c + ':'), c);
+});
+console.log('✓ اختبارات طرق الدفع نجحت');

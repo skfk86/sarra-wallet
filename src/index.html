@@ -408,6 +408,9 @@
     <button type="button" data-p2psort="trades" role="radio" aria-checked="false">أكتر صفقات</button>
   </div>
 
+  <!-- طرق الدفع: فلتر سريع (يظهر لما الأدمن يفعّل أكتر من طريقة) -->
+  <div class="pm-filter" id="p2p-pm" role="radiogroup" aria-label="طريقة الدفع" hidden></div>
+
   <!-- تصميم 2: التنبيه سطر واحد، والضغط يفتحه كاملاً -->
   <button type="button" class="info-line p2p-hint" id="p2p-hint" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px;flex-shrink:0;color:var(--ac)"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg><span>حوّل الجنيهات فقط بعد أن يظهر في طلبك «محجوز في الضمان»: عندها تكون USDT مقفلة لك، ولا يستطيع البائع سحبها.</span></button>
 
@@ -450,6 +453,12 @@
 
   <!-- الطرف الآخر والإعلان -->
   <div class="card" id="buy-offer" style="display:flex;flex-direction:column;gap:14px;padding:16px"></div>
+
+  <!-- طريقة الدفع لهذه الصفقة -->
+  <div class="card pm-pick" id="buy-pm" hidden>
+    <div class="row between"><b style="font-size:14px" id="buy-pm-t">ادفع عن طريق</b><span class="muted" style="font-size:12px" id="buy-pm-n"></span></div>
+    <div class="pm-opts" id="buy-pm-opts" role="radiogroup" aria-labelledby="buy-pm-t"></div>
+  </div>
 
   <!-- الكمية -->
   <div class="card" style="display:flex;flex-direction:column;gap:12px;padding:16px">
@@ -504,18 +513,35 @@
     <div style="display:flex;flex-direction:column;gap:6px"><label class="lbl" for="new-amount">الكمية المعروضة</label><div class="field"><input id="new-amount" inputmode="decimal" placeholder="USDT" dir="ltr"><button type="button" class="chip" id="new-all" style="height:30px;padding:0 10px;flex-shrink:0">الكل</button></div></div>
     <div style="display:flex;flex-direction:column;gap:6px"><label class="lbl" for="new-min">أقل صفقة</label><div class="field"><input id="new-min" inputmode="decimal" placeholder="USDT" dir="ltr"></div></div>
   </div>
-  <div class="card" id="new-payee-card" style="display:flex;flex-direction:column;gap:6px;padding:12px 16px">
-    <div class="row between"><span class="muted" style="font-size:13px">تستلم الدفع على</span><span class="tag-bk">بنكك</span></div>
-    <b id="new-payee" style="font-size:15px"></b>
-    <div class="row between"><span class="muted" style="font-size:12px">حساب بنكك الموثّق باسمك</span><button type="button" class="chip" id="new-change-acct" style="height:30px;flex-shrink:0">تغيير الحساب</button></div>
+  <div class="card pm-pick" id="new-payee-card">
+    <div class="row between"><b style="font-size:14px" id="new-pm-t">طرق الدفع</b><button type="button" class="pm-link" id="new-pm-manage">حساباتي ‹</button></div>
+    <span class="muted" style="font-size:12px;margin-top:-4px" id="new-pm-hint">اختر الطرق التي تقبلها. المشتري يختار واحدة منها.</span>
+    <div class="pm-chips" id="new-pm" role="group" aria-labelledby="new-pm-t"></div>
+    <div class="pm-recv" id="new-pm-recv">
+      <span class="muted" style="font-size:12px">تستلم الدفع على</span>
+      <div class="pm-recv-row" data-pm="bankak"><span class="pm-mark sm" style="--pm:#E53935">ب</span><b id="new-payee"></b><button type="button" class="chip" id="new-change-acct" style="height:28px;padding:0 10px;font-size:12px;flex-shrink:0">تغيير</button></div>
+      <div id="new-pm-rows" style="display:contents"></div>
+    </div>
   </div>
   <fieldset style="margin:0;padding:0;border:0"><legend class="lbl" style="padding:0;margin-bottom:8px">مهلة الدفع للمشتري</legend>
     <div class="chips" id="new-win"><button type="button" class="chip on" data-win="15">15 دقيقة</button><button type="button" class="chip" data-win="30">30 دقيقة</button><button type="button" class="chip" data-win="60">60 دقيقة</button></div>
   </fieldset>
-  <div class="note ok" id="new-buynote" hidden><span>البائع يحجز USDT في الضمان أولاً، ثم تحوّل له بالجنيه عبر بنكك وتستلم USDT في محفظتك على الشبكة التي اخترتها. لا يلزمك رصيد الآن.</span></div>
+  <div class="note ok" id="new-buynote" hidden><span>البائع يحجز USDT في الضمان أولاً، ثم تحوّل له بالجنيه بالطريقة اللي اخترتها وتستلم USDT في محفظتك على الشبكة التي اخترتها. لا يلزمك رصيد الآن.</span></div>
   <div class="note ok" id="new-sellnote"><span id="new-sellnote-t">عند كل صفقة تودع الكمية + رسوم بوابة الضمان (بـ USDT، يظهر المبلغ الدقيق قبل الإيداع)، وتحتاج قليلاً من BNB لرسوم الشبكة. لذلك يعرض التطبيق أقصى كمية يمكنك بيعها فعلاً.</span></div>
   <div class="note err" id="new-err" hidden></div>
   <button class="btn btn-primary" id="new-go">نشر الإعلان</button>
+</section>
+
+<!-- ===== P2P: طرق الدفع (حساباتي) ===== -->
+<section class="screen" id="s-p2p-pay" aria-label="طرق الدفع">
+  <div class="row"><button class="icon-btn" data-back aria-label="رجوع"><svg class="i" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button><h1 style="font-size:20px">طرق الدفع</h1></div>
+  <div class="pm-hero">
+    <span class="pm-hero-i" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/></svg></span>
+    <div style="display:flex;flex-direction:column;gap:3px;min-width:0"><b style="font-size:15px">احفظ حساباتك مرة واحدة</b><span style="font-size:12.5px;line-height:1.7" id="pay-hero-s">تختار منها في كل إعلان، والمشتري يشوف الطريقة اللي اختارها بس.</span></div>
+  </div>
+  <div class="pm-holder"><span class="muted" style="font-size:12px">الاسم في كل الحسابات</span><b id="pay-holder">—</b><span class="vbadge">موثّق</span></div>
+  <div class="pm-list" id="pay-list"></div>
+  <p class="muted" style="font-size:12px;line-height:1.8;margin:0">لازم كل حساب يكون باسمك الموثّق. لو المشتري حوّل لحساب باسم مختلف، الضمان ما بيحميه.</p>
 </section>
 
 <!-- ===== P2P: التوثيق ===== -->
@@ -578,6 +604,11 @@
     <div class="li" style="cursor:default;padding:4px 0"><span class="t">بوابة الدفع<small>يوقف الفواتير الحقيقية الجديدة فقط</small></span>
       <button type="button" class="switch" role="switch" id="adm-pause-pay" aria-checked="false" aria-label="إيقاف بوابة الدفع"><span></span></button></div>
     <small class="muted" id="adm-pause-note" style="font-size:11.5px;line-height:1.7">الصفقات والفواتير القائمة تكمل عادياً: الإفراج والإرجاع والإلغاء والنزاع والمحادثة. يسري خلال 15 ثانية.</small>
+  </div>
+  <div class="card" id="adm-pm" style="display:flex;flex-direction:column;gap:8px">
+    <div class="row between"><h2 style="font-size:16px">طرق الدفع</h2><span class="muted" style="font-size:12px" id="adm-pm-n"></span></div>
+    <div id="adm-pm-list" style="display:flex;flex-direction:column"></div>
+    <small class="muted" style="font-size:11.5px;line-height:1.7">الطريقة المقفولة تختفي من السوق وما بتنفتح بيها طلبات جديدة. الطلبات القائمة تكمل عادياً.</small>
   </div>
   <button class="btn btn-ghost" id="adm-tickets">تذاكر الدعم</button>
   <div id="adm-tickets-list" style="display:flex;flex-direction:column;gap:10px"></div>
@@ -677,14 +708,14 @@
   <div class="bn-sec"><h3>معلومات الطلب</h3><div class="bn-amt"><span>المبلغ الإجمالي</span><b class="ltr" id="ord-big"></b></div><dl class="kv bn-kv" id="ord-kv"></dl></div>
   <div class="bn-sec" id="ord-bank" hidden>
     <h3>طريقة الدفع</h3>
-    <div class="bn-pm"><span class="bn-pm-bar"></span><b>بنكك</b><span class="muted" style="font-size:12px">تحويل من تطبيق بنكك فقط</span></div>
+    <div class="bn-pm pm-card" id="ord-pm"><span class="pm-mark" id="ord-pm-mark" aria-hidden="true">ب</span><span class="pm-t"><b id="ord-pm-name">بنكك</b><small class="muted" id="ord-pm-sub">حوّل من بنكك باسمك الموثّق فقط</small></span></div>
     <ol class="bn-steps">
       <li><span>حوّل المبلغ الظاهر بالضبط إلى هذا الحساب</span>
         <div class="bn-row"><span>المبلغ</span><span class="bn-v"><b class="ltr" id="ord-bamt"></b><button type="button" class="bn-copy" id="ord-copy-amt" aria-label="نسخ المبلغ"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button></span></div>
         <div class="bn-row"><span>اسم الحساب</span><span class="bn-v"><b id="ord-bname"></b><span class="vbadge">موثّق</span></span></div>
-        <div class="bn-row"><span>رقم الحساب</span><span class="bn-v"><b class="ltr" id="ord-bacct"></b><button type="button" class="bn-copy" id="ord-copy" aria-label="نسخ رقم الحساب"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button></span></div>
+        <div class="bn-row"><span id="ord-bacct-l">رقم الحساب</span><span class="bn-v"><b class="ltr" id="ord-bacct"></b><button type="button" class="bn-copy" id="ord-copy" aria-label="نسخ رقم الحساب"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button></span></div>
       </li>
-      <li><span>ارفع صورة إيصال التحويل من بنكك</span></li>
+      <li><span id="ord-step-rc">ارفع صورة إيصال التحويل من بنكك</span></li>
       <li><span>اضغط «حوّلت المبلغ» لإبلاغ البائع</span></li>
     </ol>
     <div class="bn-warn"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 2 21h20z"/><path d="M12 10v4M12 17.5v.5"/></svg><span>لا تكتب في ملاحظة التحويل كلمات مثل USDT أو عملات رقمية. ولا تحوّل من حساب باسم شخص آخر.</span></div>
@@ -781,6 +812,20 @@
   </div>
 </div>
 
+<!-- ===== P2P: إضافة طريقة دفع ===== -->
+<div class="sheet-bg" id="pm-sheet" role="dialog" aria-modal="true" aria-labelledby="pm-sh-title">
+  <div class="sheet pm-sheet">
+    <div class="pm-sh-head"><span class="pm-mark lg" id="pm-sh-mark" aria-hidden="true">Br</span><div style="display:flex;flex-direction:column;gap:2px;min-width:0"><h2 id="pm-sh-title" style="font-size:18px">إضافة برافو</h2><span class="muted" style="font-size:12px" id="pm-sh-sub">مرة واحدة، وتستخدمه في كل إعلاناتك</span></div></div>
+    <div class="pm-chips" id="pm-sh-pick" role="radiogroup" aria-label="الطريقة" hidden></div>
+    <div class="pm-holder"><span class="muted" style="font-size:12px">باسم</span><b id="pm-sh-holder">—</b><span class="vbadge">موثّق</span></div>
+    <label class="lbl" for="pm-sh-acct" id="pm-sh-l">رقم المحفظة</label>
+    <div class="field"><input id="pm-sh-acct" inputmode="numeric" dir="ltr" autocomplete="off" maxlength="26" placeholder="0912345678"></div>
+    <div class="note err" id="pm-sh-err" hidden></div>
+    <button class="btn btn-primary" id="pm-sh-go">حفظ</button>
+    <button class="btn btn-ghost" id="pm-sh-no">إلغاء</button>
+  </div>
+</div>
+
 <!-- ===== القائمة الجانبية ===== -->
 <div class="drawer-bg" id="drawer-bg"></div>
 <aside class="drawer" id="drawer" aria-label="القائمة" aria-hidden="true">
@@ -828,6 +873,10 @@
     <div class="li" style="cursor:default"><span class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg></span><span class="t">رقم الهاتف<small class="ltr" style="text-align:right" id="acc-phone">—</small></span></div>
     <div class="li" style="cursor:default"><span class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg></span><span class="t">حساب بنكك<small class="ltr" style="text-align:right" id="acc-bank">—</small></span></div>
     <button type="button" class="li" id="acc-go"><span class="ic" style="color:var(--ac)"><svg class="i" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span><span class="t" style="color:var(--ac)">تعديل البيانات<small>يُراجَع التعديل قبل اعتماده</small></span><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px;color:var(--mu)"><path d="m15 18-6-6 6-6"/></svg></button>
+  </div>
+  <h2 class="muted" style="font-size:13px" id="acc-pm-h" hidden>الدفع في السوق</h2>
+  <div class="list" id="acc-pm-card" hidden>
+    <button type="button" class="li" id="acc-pm"><span class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/></svg></span><span class="t">طرق الدفع<small id="acc-pm-sum">بنكك</small></span><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px;color:var(--mu)"><path d="m15 18-6-6 6-6"/></svg></button>
   </div>
   <h2 class="muted" style="font-size:13px" hidden>الاستلام</h2>
   <div class="list" id="acc-phone-card" hidden>
@@ -1358,6 +1407,7 @@
 <script src="logic/registry.js"></script>
 <script src="logic/rxmatch.js"></script>
 <script src="logic/p2psort.js"></script>
+<script src="logic/paymethods.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

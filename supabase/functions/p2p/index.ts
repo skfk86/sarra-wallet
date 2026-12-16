@@ -228,11 +228,14 @@ function publicOrder(o: Record<string, any>, offer: Record<string, any> | null, 
   if (o.status === 'paid') out.release_deadline = releaseDeadline(o.paid_at);
   if (!ADMINS.includes(viewer)) delete out.payout_error;
   out.buyer_receives = L.buyerReceives(o.amount_usdt, o.fee_usdt);
+  out.pay_method = o.pay_method || 'bankak';
   if (L.canSeeBankDetails(o as L.Order, viewer, ADMINS)) {
-    out.bankak_name = o.pay_name || offer?.bankak_name; out.bankak_account = o.pay_account || offer?.bankak_account;
+    out.pay_holder = o.pay_name || offer?.bankak_name; out.pay_acct = o.pay_account || offer?.bankak_account;
+    // التطبيقات القديمة تقرأ bankak_*: تُرسل فقط لطلبات بنكك
+    if (out.pay_method === 'bankak') { out.bankak_name = out.pay_holder; out.bankak_account = out.pay_acct; }
   }
   delete out.pay_name; delete out.pay_account;
-  if (!out.bankak_account) { delete out.bankak_name; delete out.bankak_account; }
+  if (!out.pay_acct) { delete out.pay_holder; delete out.pay_acct; delete out.bankak_name; delete out.bankak_account; }
   if (viewer !== o.seller && !ADMINS.includes(viewer)) { delete out.deposit_address; delete out.deposit_amount; }
   return out;
 }
@@ -307,6 +310,16 @@ async function getRate(): Promise<L.RateSetting> {
   const { data } = await db.from('settings').select('value').eq('key', 'rate').maybeSingle();
   return (data?.value as L.RateSetting) || { sdg_per_usdt: null, band_pct: 3 };
 }
+// طرق الدفع المفعّلة (يحددها المشرف). تُقرأ كل 15 ثانية على الأكثر
+let payOnV: string[] = L.DEFAULT_PAY_ON.slice(), payOnAt = 0;
+async function getPayOn(force = false): Promise<string[]> {
+  if (force || Date.now() - payOnAt > 15000) {
+    try { const { data } = await db.from('settings').select('value').eq('key', 'pay_methods').maybeSingle(); payOnV = L.payOn(data?.value); } catch { payOnV = L.DEFAULT_PAY_ON.slice(); }
+    payOnAt = Date.now();
+  }
+  return payOnV;
+}
+const usesOn = (o: { pay_methods?: unknown }, on: string[]) => (Array.isArray(o.pay_methods) && o.pay_methods.length ? o.pay_methods as string[] : ['bankak']).some((m) => on.includes(m));
 // يرمي RATE_LIMITED إن تجاوزت المحفظة حد هذا النوع من العمليات
 async function limit(addr: string, kind: string) {
   const [max, win] = L.LIMITS[kind];
@@ -365,12 +378,12 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     // sell = إعلانات بيع (تبويب "شراء")، buy = إعلانات شراء (تبويب "بيع")
     const side = p.side === 'buy' ? 'buy' : 'sell';
     const { data } = await db.from('offers')
-      .select('id,seller,side,network,price_sdg,min_usdt,max_usdt,available_usdt,pay_window_min,created_at')
+      .select('id,seller,side,network,price_sdg,min_usdt,max_usdt,available_usdt,pay_window_min,created_at,pay_methods')
       .eq('active', true).eq('side', side).eq('network', 'BEP20').gte('available_usdt', MIN_TRADE).order('price_sdg', { ascending: side === 'sell' }).limit(50);
-    const rate = await getRate();
+    const rate = await getRate(), payOn = await getPayOn();
     const range = L.priceRange(rate);
-    // الإعلانات خارج نطاق سعر الصرف الحالي لا تظهر (مثلاً بعد أن يغيّر المشرف السعر)
-    const shown = (data || []).filter((o) => Number(o.available_usdt) >= Number(o.min_usdt) &&
+    // الإعلانات خارج نطاق سعر الصرف الحالي لا تظهر (مثلاً بعد أن يغيّر المشرف السعر)، ولا إعلان كل طرق دفعه مقفولة
+    const shown = (data || []).filter((o) => Number(o.available_usdt) >= Number(o.min_usdt) && usesOn(o, payOn) &&
       (!range || (Number(o.price_sdg) >= range.min && Number(o.price_sdg) <= range.max)));
     // الإعلانات القديمة المكررة: أفضل إعلان واحد لكل بائع (القائمة مرتبة بالأفضل سعراً)
     const seen = new Set();
@@ -396,7 +409,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       }
     }
     const profs = await profilesMap(uniq.map((o) => o.seller));
-    return { offers: uniq.map((o) => ({ ...o, seller_profile: profs[o.seller] || null })), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range };
+    return { offers: uniq.map((o) => ({ ...o, seller_profile: profs[o.seller] || null })), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range, pay_on: payOn };
   }
   // ملف التاجر العام: سمعته كاملة وإعلاناته النشطة. قراءة عامة بلا توقيع (نفس ما يظهر في إعلاناته أصلاً)
   if (action === 'trader.get') {
@@ -406,14 +419,14 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     if (!pr) throw new Error('NOT_FOUND');
     const [profs, { data: offs }, rate] = await Promise.all([
       profilesMap([addr]),
-      db.from('offers').select('id,seller,side,network,price_sdg,min_usdt,max_usdt,available_usdt,pay_window_min,created_at')
+      db.from('offers').select('id,seller,side,network,price_sdg,min_usdt,max_usdt,available_usdt,pay_window_min,created_at,pay_methods')
         .eq('seller', addr).eq('active', true).eq('network', 'BEP20').gte('available_usdt', MIN_TRADE).order('created_at', { ascending: false }).limit(10),
       getRate()
     ]);
-    const range = L.priceRange(rate), sp = profs[addr] || null;
-    const offers = (offs || []).filter((o) => Number(o.available_usdt) >= Number(o.min_usdt) &&
+    const range = L.priceRange(rate), sp = profs[addr] || null, payOn = await getPayOn();
+    const offers = (offs || []).filter((o) => Number(o.available_usdt) >= Number(o.min_usdt) && usesOn(o, payOn) &&
       (!range || (Number(o.price_sdg) >= range.min && Number(o.price_sdg) <= range.max))).map((o) => ({ ...o, seller_profile: sp }));
-    return { address: addr, profile: sp, offers };
+    return { address: addr, profile: sp, offers, pay_on: payOn };
   }
   // رسالة المشرف العامة: قراءة عامة بلا توقيع (تظهر شريطاً في الرئيسية)
   if (action === 'broadcast.get') {
@@ -445,8 +458,23 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const rate = await getRate();
     const pub = { ...profile, bankak_account: L.maskAccount(profile.bankak_account), completion: L.completionRate(profile.trades_completed, profile.cancels) };
     pub.phone_masked = L.maskPhone(profile.phone);
+    pub.pay_methods = Array.isArray(profile.pay_methods) ? profile.pay_methods : [];
     delete pub.id_doc_path; delete pub.phone; delete pub.prev_kyc;
-    return { profile: pub, is_admin: ADMINS.includes(me), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range: L.priceRange(rate), max_offers: L.MAX_ACTIVE_OFFERS, max_window: MAX_WINDOW, max_trade: Number(MAX_PAYOUT), new_buyer_max: Number(L.NEW_BUYER_MAX_USDT), new_buyer_trades: L.NEW_BUYER_TRADES, release_window_min: RELEASE_WINDOW_MIN };
+    return { profile: pub, is_admin: ADMINS.includes(me), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range: L.priceRange(rate), max_offers: L.MAX_ACTIVE_OFFERS, max_window: MAX_WINDOW, max_trade: Number(MAX_PAYOUT), new_buyer_max: Number(L.NEW_BUYER_MAX_USDT), new_buyer_trades: L.NEW_BUYER_TRADES, release_window_min: RELEASE_WINDOW_MIN, pay_on: await getPayOn(), pay_owned: L.ownedMethods(profile) };
+  }
+
+  // طرق الدفع المحفوظة (زي بايننس): تُحفظ مرة وتُختار لكل إعلان. بنكك من التوثيق، والاسم دائماً الاسم الموثّق
+  if (action === 'paymethods.set') {
+    if (profile.verify_status !== 'approved') throw new Error('VERIFY_REQUIRED');
+    const list = L.cleanSavedMethods(p.methods);
+    const owned = L.ownedMethods({ bankak_account: profile.bankak_account, pay_methods: list });
+    // لا تُحذف طريقة يستلم عليها إعلان بيع نشط (المشتري سيحوّل لرقم غير موجود)
+    const { data: act } = await db.from('offers').select('pay_methods').eq('seller', me).eq('side', 'sell').eq('active', true);
+    if ((act || []).some((o) => (Array.isArray(o.pay_methods) && o.pay_methods.length ? o.pay_methods : ['bankak']).some((m: string) => !owned.includes(m)))) throw new Error('METHOD_IN_USE');
+    const { error } = await db.from('profiles').update({ pay_methods: list }).eq('address', me);
+    if (error) throw new Error('DB_ERROR');
+    await audit(null, me, 'paymethods_set', { methods: list.map((x) => x.m) });
+    return { pay_methods: list, pay_owned: owned };
   }
 
   // إشعارات Firebase: الجهاز يسجّل رمزه، والعناوين تؤخذ من الطلب الموقّع وملفك (لا يمكن تسجيل محفظة غيرك)
@@ -567,6 +595,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     if (profile.verify_status !== 'approved') throw new Error('VERIFY_REQUIRED');
     const v = L.validateOffer({ ...p, bankak_name: profile.full_name, bankak_account: profile.bankak_account }, MIN_TRADE);
     if (v.pay_window_min > MAX_WINDOW) throw new Error('BAD_WINDOW');
+    const payMethods = L.offerPayMethods(p.pay_methods, v.side, await getPayOn(), L.ownedMethods(profile));
     // سقف التحويل (payoutGuard): إعلان أو صفقة فوقه تتموّل ثم يفشل تحريرها، فنرفضها من البداية
     if (Number(v.max_usdt) > Number(MAX_PAYOUT)) throw new Error('MAX_TOO_HIGH');
     // إعلان شراء من حساب جديد: صاحبه هو المشتري، فحدّه الأعلى لا يتجاوز سقف المشتري الجديد
@@ -588,7 +617,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const { count } = await db.from('offers').select('id', { count: 'exact', head: true }).eq('seller', me).eq('active', true);
     if ((count || 0) >= L.MAX_ACTIVE_OFFERS) throw new Error('MAX_OFFERS');
     await limit(me, 'offer_create');
-    const { data, error } = await db.from('offers').insert({ ...v, network, seller: me }).select().single();
+    const { data, error } = await db.from('offers').insert({ ...v, network, seller: me, pay_methods: payMethods }).select().single();
     if (error) throw new Error('DB_ERROR');
     await audit(null, me, 'offer_create', { id: data.id });
     return { offer: data };
@@ -618,6 +647,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const range = L.priceRange(await getRate());
     if (range && (Number(offer.price_sdg) < range.min || Number(offer.price_sdg) > range.max)) throw new Error('OFFER_UNAVAILABLE');
     const side = offer.side === 'buy' ? 'buy' : 'sell';
+    const payMethod = L.pickPayMethod(p.pay_method, offer.pay_methods, await getPayOn());
     const { seller, buyer } = L.orderParties(offer, me);
     // الشراء من إعلان بيع يتطلب التوثيق: البائع يرى اسمك الموثّق ويطابقه باسم المحوِّل في بنكك (يمنع التحويل من حساب مسروق)
     if (side === 'sell' && profile.verify_status !== 'approved') throw new Error('VERIFY_REQUIRED');
@@ -646,13 +676,22 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const { data: bp } = await db.from('profiles').select('evm_address').eq('address', buyer).maybeSingle();
     const sellerEvm = seller === me ? profile.evm_address : sp?.evm_address, buyerEvm = buyer === me ? profile.evm_address : bp?.evm_address;
     if (network === 'BEP20' && (!L.isEvmAddr(sellerEvm) || !L.isEvmAddr(buyerEvm))) throw new Error(L.isEvmAddr(me === seller ? sellerEvm : buyerEvm) ? 'OFFER_UNAVAILABLE' : 'EVM_REQUIRED');
+    // تفاصيل الدفع لطريقة الطلب: الاسم الموثّق للبائع ورقمه في هذه الطريقة (لقطة ثابتة داخل الطلب)
     let payName = offer.bankak_name, payAccount = offer.bankak_account;
+    if (side === 'sell' && payMethod !== 'bankak') {
+      const { data: spf } = await db.from('profiles').select('full_name,bankak_account,pay_methods').eq('address', seller).maybeSingle();
+      const d = spf && L.payDetails(payMethod, spf);
+      if (!d) throw new Error('OFFER_UNAVAILABLE');
+      payName = d.name; payAccount = d.acct;
+    }
     if (side === 'buy') {
       if (profile.verify_status !== 'approved') throw new Error('VERIFY_REQUIRED');
+      const d = L.payDetails(payMethod, profile);
+      if (!d) throw new Error('PAY_METHOD_NOT_SAVED');
       const f = await sellerFunds(network, me, profile.evm_address);
       if (f.usdt < L.withEscrowFee(amount)) throw new Error('INSUFFICIENT_SELLER_USDT');
       f.check('0');
-      payName = profile.full_name; payAccount = profile.bankak_account;
+      payName = d.name; payAccount = d.acct;
     }
     await limit(me, 'order_create');
     if (side === 'sell') {
@@ -669,7 +708,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const { data: order, error } = await db.from('orders').insert({
       offer_id: offer.id, seller, buyer, amount_usdt: amount, side, network,
       seller_payout: network === 'BEP20' ? sellerEvm : seller, buyer_payout: network === 'BEP20' ? buyerEvm : buyer,
-      price_sdg: offer.price_sdg, total_sdg: total, fee_usdt: fee, pay_name: payName, pay_account: payAccount
+      price_sdg: offer.price_sdg, total_sdg: total, fee_usdt: fee, pay_name: payName, pay_account: payAccount, pay_method: payMethod
     }).select().single();
     if (error) {
       await db.rpc('p2p_unreserve', { p_offer: offer.id, p_amount: amount });
@@ -916,6 +955,13 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     await db.from('settings').upsert({ key: 'broadcast', value: v, updated_by: me, updated_at: new Date().toISOString() });
     await audit(null, me, 'admin_broadcast', { text, hours });
     return { broadcast: v };
+  }
+  // طرق الدفع: المشرف يشغّل ويقفل كل طريقة. الطلبات القائمة تكمل بطريقتها
+  if (action === 'admin.paymethods.set') {
+    const on = L.cleanPayOn(p.on), before = await getPayOn(true);
+    await db.from('settings').upsert({ key: 'pay_methods', value: { on }, updated_by: me, updated_at: new Date().toISOString() });
+    await audit(null, me, 'admin_paymethods_set', { before, after: on });
+    return { pay_on: await getPayOn(true) };
   }
   if (action === 'admin.rate.set') {
     const v = L.validateRateSetting(p);

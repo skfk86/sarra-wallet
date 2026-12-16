@@ -43,6 +43,8 @@ async function handle(action: string, p: Record<string, any>, me: string) {
     await db.from('offers').update({ active: false }).eq('seller', me);
     await db.from('profiles').update({ full_name: null, phone: null, bankak_account: null, id_doc_path: null, prev_kyc: null,
       phone_link: false, verify_status: 'none', verified_at: null, verify_note: null, nickname: 'محذوف-' + me.slice(-4) }).eq('address', me);
+    // أرقام طرق الدفع المحفوظة (برافو وغيرها، ترحيل 039): تحديث منفصل حتى لا يفشل الحذف كله قبل الترحيل
+    await db.from('profiles').update({ pay_methods: [] }).eq('address', me).then(() => {}, () => {});
     await db.from('support_tickets').delete().eq('address', me);
     await db.from('push_tokens').delete().eq('address', me);
     await db.from('user_vault').delete().eq('address', me); // لا إشعارات بعد حذف البيانات

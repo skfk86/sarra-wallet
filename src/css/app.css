@@ -1042,3 +1042,78 @@ html.drawer-open,html.drawer-open body{overflow:hidden;overscroll-behavior:none}
 .tr-cell b{font-size:15px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tr-cell b.err{color:var(--err)}
 .tr-sec{font-size:15px;margin:6px 0 0}
+
+/* ===== طرق الدفع (ديسمبر 2026): بنكك + برافو + ما يفعّله الأدمن، زي بايننس بس أسرع ===== */
+.pm-mark{--pm:var(--ac);width:36px;height:36px;flex-shrink:0;border-radius:11px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;letter-spacing:-.3px;color:#fff;background:var(--pm);box-shadow:0 2px 8px -2px color-mix(in srgb,var(--pm) 60%,transparent)}
+.pm-mark.sm{width:24px;height:24px;border-radius:8px;font-size:11px;box-shadow:none}
+.pm-mark.xs{width:20px;height:20px;border-radius:50%;font-size:9px;box-shadow:0 0 0 2px var(--s1)}
+.pm-mark.lg{width:44px;height:44px;border-radius:14px;font-size:15px}
+.pm-stack{display:inline-flex;flex-shrink:0;align-items:center}
+.pm-stack .pm-mark+.pm-mark{margin-inline-start:-6px}
+/* السوق: فلتر الطريقة */
+.pm-filter{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin-top:-4px}
+.pm-filter::-webkit-scrollbar{display:none}
+.pm-f{flex:none;height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--s1);color:var(--tx2);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:background-color .2s,border-color .2s,color .2s,transform .12s}
+.pm-f i{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.pm-f:active{transform:scale(.96)}
+.pm-f.on{background:var(--tx);border-color:var(--tx);color:var(--bg)}
+/* وسوم الطرق في الكرت */
+.ad-pm{display:flex;flex-wrap:wrap;gap:6px 12px}
+.pm-tag{--pm:var(--ac);display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--tx2);font-weight:600}
+.pm-tag i{width:3px;height:12px;border-radius:2px;background:var(--pm)}
+.pm-tag.hit{color:var(--tx)}
+/* شاشة الطلب: اختيار الطريقة */
+.pm-pick{display:flex;flex-direction:column;gap:10px;padding:14px 16px}
+.pm-opts{display:flex;flex-direction:column;gap:8px}
+.pm-opt{--pm:var(--ac);display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border-radius:14px;border:1.5px solid var(--line);background:var(--s1);color:var(--tx);font:inherit;text-align:start;cursor:pointer;transition:border-color .2s,background-color .2s,transform .12s}
+.pm-opt:active{transform:scale(.985)}
+.pm-opt.on{border-color:var(--pm);background:color-mix(in srgb,var(--pm) 8%,var(--s1))}
+.pm-t{display:flex;flex-direction:column;gap:2px;min-width:0;flex-grow:1}
+.pm-t b{font-size:14px}
+.pm-t small{font-size:12px;color:var(--mu);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pm-ck{width:22px;height:22px;flex-shrink:0;border-radius:50%;border:2px solid var(--line);display:inline-flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;color:var(--mu);transition:all .2s}
+.pm-opt.on .pm-ck{border-color:var(--pm);background:var(--pm)}
+.pm-opt.on .pm-ck::after{content:'';width:6px;height:10px;border:solid #fff;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg);animation:pmPop .25s cubic-bezier(.3,1.6,.5,1)}
+.pm-opt.need{border-style:dashed}
+.pm-opt.need .pm-t small{color:var(--ac);font-weight:600}
+/* إعلان جديد: شرائح متعددة */
+.pm-chips{display:flex;flex-wrap:wrap;gap:8px}
+.pm-chip{--pm:var(--ac);position:relative;height:40px;padding:0 12px 0 8px;border-radius:12px;border:1.5px solid var(--line);background:var(--s1);color:var(--tx2);font:inherit;font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:8px;transition:border-color .2s,background-color .2s,color .2s,transform .12s}
+.pm-chip:active{transform:scale(.96)}
+.pm-chip.on{border-color:var(--pm);color:var(--tx);background:color-mix(in srgb,var(--pm) 10%,var(--s1))}
+.pm-chip.on::after{content:'✓';position:absolute;top:-7px;inset-inline-end:-7px;width:18px;height:18px;border-radius:50%;background:var(--pm);color:#fff;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px var(--s1);animation:pmPop .25s cubic-bezier(.3,1.6,.5,1)}
+.pm-chip.need{border-style:dashed}
+.pm-plus{font-size:16px;font-weight:700;color:var(--ac);margin-inline-start:-2px}
+.pm-link{background:none;border:0;padding:4px 0;font:inherit;font-size:12.5px;font-weight:700;color:var(--ac);cursor:pointer}
+.pm-recv{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--div);padding-top:10px}
+.pm-recv-row{display:flex;align-items:center;gap:10px;min-width:0;animation:pmIn .25s both}
+.pm-recv-row b{font-size:13.5px;flex-grow:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* شاشة حساباتي */
+.pm-hero{display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:18px;background:var(--hero);border:1px solid var(--line)}
+.pm-hero-i{width:42px;height:42px;flex-shrink:0;border-radius:13px;background:var(--ok-bg);color:var(--ac);display:flex;align-items:center;justify-content:center}
+.pm-holder{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;border-radius:12px;background:var(--s2)}
+.pm-holder b{font-size:14px}
+.pm-list{display:flex;flex-direction:column;gap:8px}
+.pm-row{--pm:var(--ac);display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:var(--s1);border:1px solid var(--line);animation:pmIn .3s both;animation-delay:calc(var(--i,0) * 45ms)}
+.pm-row.empty{border-style:dashed;background:transparent}
+.pm-row.empty .pm-mark{filter:saturate(.35);opacity:.75}
+.pm-row.off{opacity:.6}
+.pm-row small.ltr{direction:ltr;text-align:right;font-variant-numeric:tabular-nums;letter-spacing:.3px}
+.pm-acts{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.pm-sm{height:32px;padding:0 12px;font-size:12px}
+.pm-add{height:34px;padding:0 14px;border-radius:999px;border:0;background:var(--ac);color:var(--on-ac);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;transition:transform .12s}
+.pm-add:active{transform:scale(.95)}
+.pm-del{width:34px;height:34px;border-radius:10px;border:0;background:var(--err-bg);color:var(--err);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.pm-del .i{width:17px;height:17px}
+.pm-off{font-size:10.5px;padding:1px 6px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:700}
+/* نافذة الإضافة */
+.pm-sheet{animation:pmUp .3s cubic-bezier(.2,.8,.2,1)}
+.pm-sh-head{display:flex;align-items:center;gap:12px}
+/* بطاقة الطريقة في شاشة الطلب */
+.pm-card{--pm:var(--ac);gap:12px;padding:10px 12px;border-radius:14px;background:color-mix(in srgb,var(--pm) 8%,var(--s1));border:1px solid color-mix(in srgb,var(--pm) 30%,var(--line))}
+.pm-card .pm-mark{background:var(--pm)}
+.pm-card .pm-t b{font-size:15px}
+@keyframes pmPop{from{transform:scale(.3);opacity:0}to{opacity:1}}
+@keyframes pmIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes pmUp{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.pm-row,.pm-recv-row,.pm-sheet,.pm-chip.on::after,.pm-opt.on .pm-ck::after{animation:none}}
