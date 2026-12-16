@@ -303,52 +303,103 @@
     list = SarraLogic.sortOffers(list, state.p2p.sort, state.p2p.listSide);
     box.textContent = '';
     if (!list.length) { emptyMsg(box, want ? 'لا إعلان يناسب ' + fmt(want) + ' USDT' : state.p2p.listSide === 'buy' ? 'لا توجد طلبات شراء متاحة حالياً' : 'لا توجد عروض بيع متاحة حالياً'); var he = box.querySelector('.hempty span'); if (he) { he.replaceWith(mascot('idle', 80)); } return; }
-    list.forEach(function (o) {
-        var sp = o.seller_profile || {}, isBuyAd = o.side === 'buy';
-        var c = el('div'); c.className = 'ad' + (isBuyAd ? ' ad-b' : '');
-        var top = el('div'); top.className = 'ad-top';
-        var av = top.appendChild(el('span', null, (sp.nickname || '؟').charAt(0))); av.className = 'ad-av';
-        // آخر ظهور (قرار المالك: الوقت الفعلي): متصل = خلال دقيقتين، فالتطبيق المفتوح يسجّل ظهوره كل 30 ثانية لمن له إعلان
-        var PR = seenLabel(sp.last_seen, sp.presence);
-        if (PR) { var dot = el('i'); dot.className = 'pdot ' + PR[1]; dot.title = PR[0]; av.appendChild(dot); }
-        var wi = el('div', 'display:flex;flex-direction:column;gap:2px;min-width:0;flex-grow:1');
-        var nm = el('div', 'display:flex;align-items:center;gap:6px;min-width:0');
-        nm.appendChild(el('b', 'font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', sp.nickname || 'بائع'));
-        if (sp.verified) { var vb = el('span', null, 'موثّق ✓'); vb.className = 'vbadge'; nm.appendChild(vb); }
-        if (isNewTrader(sp.trades_completed)) nm.appendChild(newBadge(sp.trades_completed));
-        wi.appendChild(nm);
-        // تصميم 3: السمعة في سطر واحد مختصر (الصفقات، الإتمام، التقييم، زمن التحرير، وآخر ظهور)
-        var rep = [(sp.trades_completed || 0) + ' صفقة'];
-        if (sp.completion != null) rep.push('إتمام ' + sp.completion + '%');
-        rep = rep.concat(repParts(sp, false));
-        var meta = el('div'); meta.className = 'ad-meta';
-        if (PR) { var ps = el('span', null, PR[0]); ps.className = 'pres ' + PR[1]; meta.appendChild(ps); }
-        meta.appendChild(el('span', 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0', rep.join(' · ')));
-        wi.appendChild(meta);
-        if (sp.disputes_lost) wi.appendChild(el('span', 'font-size:12px;color:var(--err)', 'خسر ' + sp.disputes_lost + ' نزاع'));
-        top.appendChild(wi);
-        c.appendChild(top);
-        // تصميم 3: السعر كبير وزر الشراء جنبه في سطر واحد (بلا وسوم «BNB Chain» و«بنكك» المكررة في كل إعلان)
-        var mid = el('div'); mid.className = 'ad-mid';
-        var price = el('div', 'display:flex;flex-direction:column;gap:2px;min-width:0');
-        price.appendChild(el('span', 'font-size:11px;color:var(--mu)', 'السعر لكل USDT'));
-        var pv = el('div', 'display:flex;align-items:baseline;gap:4px');
-        pv.appendChild(el('b', null, fmt(o.price_sdg))).className = 'ad-price';
-        pv.appendChild(el('span', 'font-size:13px;color:var(--mu);font-weight:600', 'ج.س'));
-        price.appendChild(pv); mid.appendChild(price);
-        var go = el('button', null, isBuyAd ? 'بيع له' : 'شراء');
-        go.className = 'ad-go' + (isBuyAd ? ' btn-sell' : '');
-        go.type = 'button';
-        go.onclick = function () { state.p2p.offer = o; openBuy(want); };
-        mid.appendChild(go);
-        c.appendChild(mid);
-        var inf = el('div'); inf.className = 'ad-info';
-        [[isBuyAd ? 'يشتري حتى' : 'المتاح', fmt(o.available_usdt) + ' USDT'], ['الحدود', fmt(o.min_usdt) + ' – ' + fmt(Math.min(o.max_usdt, o.available_usdt))], ['مهلة الدفع', o.pay_window_min + ' د']].forEach(function (x) {
-          var d = el('div'); d.appendChild(el('span', null, x[0])); d.appendChild(el('b', null, x[1])); inf.appendChild(d);
-        });
-        c.appendChild(inf);
-        box.appendChild(c);
+    list.forEach(function (o) { box.appendChild(adCard(o, want, true)); });
+  }
+  // كرت الإعلان: في السوق يفتح الضغط على الاسم أو الصورة ملف التاجر؛ في ملف التاجر نفسه لا (linkWho = false)
+  function adCard(o, want, linkWho) {
+    var sp = o.seller_profile || {}, isBuyAd = o.side === 'buy';
+    var c = el('div'); c.className = 'ad' + (isBuyAd ? ' ad-b' : '');
+    var top = el(linkWho ? 'button' : 'div'); top.className = 'ad-top' + (linkWho ? ' ad-who' : '');
+    if (linkWho) { top.type = 'button'; top.setAttribute('aria-label', 'ملف ' + (sp.nickname || 'التاجر')); top.onclick = function () { openTrader(o.seller, sp); }; }
+    var av = top.appendChild(el('span', null, (sp.nickname || '؟').charAt(0))); av.className = 'ad-av';
+    // آخر ظهور (قرار المالك: الوقت الفعلي): متصل = خلال دقيقتين، فالتطبيق المفتوح يسجّل ظهوره كل 30 ثانية لمن له إعلان
+    var PR = seenLabel(sp.last_seen, sp.presence);
+    if (PR) { var dot = el('i'); dot.className = 'pdot ' + PR[1]; dot.title = PR[0]; av.appendChild(dot); }
+    var wi = el('div', 'display:flex;flex-direction:column;gap:2px;min-width:0;flex-grow:1');
+    var nm = el('div', 'display:flex;align-items:center;gap:6px;min-width:0');
+    nm.appendChild(el('b', 'font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', sp.nickname || 'بائع'));
+    if (sp.verified) { var vb = el('span', null, 'موثّق ✓'); vb.className = 'vbadge'; nm.appendChild(vb); }
+    if (isNewTrader(sp.trades_completed)) nm.appendChild(newBadge(sp.trades_completed));
+    wi.appendChild(nm);
+    // الكرت مختصر: الصفقات والإتمام وآخر ظهور. بقية السمعة في ملف التاجر (وزمن التحرير يظهر هنا عند الترتيب بأسرع تحرير)
+    var rep = [(sp.trades_completed || 0) + ' صفقة'];
+    if (sp.completion != null) rep.push('إتمام ' + sp.completion + '%');
+    if (state.p2p.sort === 'fast' && sp.release_min != null) rep.push(relLabel(sp.release_min));
+    var meta = el('div'); meta.className = 'ad-meta';
+    if (PR) { var ps = el('span', null, PR[0]); ps.className = 'pres ' + PR[1]; meta.appendChild(ps); }
+    meta.appendChild(el('span', 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0', rep.join(' · ')));
+    wi.appendChild(meta);
+    if (sp.disputes_lost) wi.appendChild(el('span', 'font-size:12px;color:var(--err)', 'خسر ' + sp.disputes_lost + ' نزاع'));
+    top.appendChild(wi);
+    if (linkWho) { var chev = el('span', null, '‹'); chev.className = 'ad-chev'; chev.setAttribute('aria-hidden', 'true'); top.appendChild(chev); }
+    c.appendChild(top);
+    // تصميم 3: السعر كبير وزر الشراء جنبه في سطر واحد (بلا وسوم «BNB Chain» و«بنكك» المكررة في كل إعلان)
+    var mid = el('div'); mid.className = 'ad-mid';
+    var price = el('div', 'display:flex;flex-direction:column;gap:2px;min-width:0');
+    price.appendChild(el('span', 'font-size:11px;color:var(--mu)', 'السعر لكل USDT'));
+    var pv = el('div', 'display:flex;align-items:baseline;gap:4px');
+    pv.appendChild(el('b', null, fmt(o.price_sdg))).className = 'ad-price';
+    pv.appendChild(el('span', 'font-size:13px;color:var(--mu);font-weight:600', 'ج.س'));
+    price.appendChild(pv); mid.appendChild(price);
+    var go = el('button', null, isBuyAd ? 'بيع له' : 'شراء');
+    go.className = 'ad-go' + (isBuyAd ? ' btn-sell' : '');
+    go.type = 'button';
+    go.onclick = function () { state.p2p.offer = o; openBuy(want); };
+    mid.appendChild(go);
+    c.appendChild(mid);
+    var inf = el('div'); inf.className = 'ad-info';
+    [[isBuyAd ? 'يشتري حتى' : 'المتاح', fmt(o.available_usdt) + ' USDT'], ['الحدود', fmt(o.min_usdt) + ' – ' + fmt(Math.min(o.max_usdt, o.available_usdt))], ['مهلة الدفع', o.pay_window_min + ' د']].forEach(function (x) {
+      var d = el('div'); d.appendChild(el('span', null, x[0])); d.appendChild(el('b', null, x[1])); inf.appendChild(d);
     });
+    c.appendChild(inf);
+    return c;
+  }
+  // ===== ملف التاجر =====
+  // يفتح فوراً بما في الكرت، ثم يكمّل السمعة والإعلانات من الخادم. لو الخادم ما ردّ (قديم أو بلا شبكة) يبقى ما في الكرت
+  function renderTrader(addr, sp, offers) {
+    var head = $('tr-head'), grid = $('tr-grid'), ads = $('tr-ads');
+    head.textContent = ''; grid.textContent = ''; ads.textContent = '';
+    var av = head.appendChild(el('span', null, (sp.nickname || '؟').charAt(0))); av.className = 'ad-av tr-av';
+    var PR = seenLabel(sp.last_seen, sp.presence);
+    if (PR) { var dot = el('i'); dot.className = 'pdot ' + PR[1]; av.appendChild(dot); }
+    var wi = el('div', 'display:flex;flex-direction:column;gap:4px;min-width:0;flex-grow:1');
+    var nm = el('div', 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0');
+    nm.appendChild(el('b', 'font-size:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%', sp.nickname || 'تاجر'));
+    if (sp.verified) { var vb = el('span', null, 'موثّق ✓'); vb.className = 'vbadge'; nm.appendChild(vb); }
+    if (isNewTrader(sp.trades_completed)) nm.appendChild(newBadge(sp.trades_completed));
+    wi.appendChild(nm);
+    if (PR) { var ps = el('span', 'font-size:12.5px', PR[0]); ps.className = 'pres ' + PR[1]; wi.appendChild(ps); }
+    if (sp.joined_at) wi.appendChild(el('span', 'font-size:12.5px;color:var(--mu)', joinLabel(sp.joined_at)));
+    head.appendChild(wi);
+    var cells = [
+      ['الصفقات المكتملة', String(sp.trades_completed || 0)],
+      ['نسبة الإتمام', sp.completion != null ? sp.completion + '%' : '—'],
+      ['آخر 30 يوماً', sp.trades_30d != null ? sp.trades_30d + ' صفقة' : '—'],
+      ['زمن التحرير', sp.release_min != null ? relLabel(sp.release_min).replace('يحرّر خلال ', '') : '—'],
+      ['التقييم', sp.rating && sp.rating.total ? rateLabel(sp.rating) : 'لا تقييم بعد'],
+      ['نزاعات خسرها', String(sp.disputes_lost || 0), sp.disputes_lost ? 'err' : '']
+    ];
+    cells.forEach(function (x) {
+      var d = el('div'); d.className = 'tr-cell'; d.appendChild(el('span', null, x[0]));
+      var v = d.appendChild(el('b', null, x[1])); if (x[2]) v.className = x[2]; grid.appendChild(d);
+    });
+    $('tr-ads-t').textContent = offers.length ? 'إعلاناته (' + offers.length + ')' : 'إعلاناته';
+    if (!offers.length) { emptyMsg(ads, 'ما عنده إعلانات نشطة الآن'); return; }
+    offers.forEach(function (o) { ads.appendChild(adCard(o, 0, false)); });
+  }
+  async function openTrader(addr, sp) {
+    state.p2p.trader = addr;
+    var local = (state.p2p.offers || []).filter(function (o) { return o.seller === addr; });
+    renderTrader(addr, sp || {}, local);
+    show('p2p-trader');
+    try {
+      var r = await p2p('trader.get', { address: addr }, true);
+      if (state.p2p.trader !== addr) return; // فتح ملفاً آخر أثناء التحميل
+      // ما يأتي من الخادم أحدث، وما ينقصه يكمَّل مما في الكرت
+      var full = Object.assign({}, sp || {}, r.profile || {});
+      var offs = (r.offers || []).filter(function (o) { return o.network === 'BEP20'; });
+      renderTrader(addr, full, offs);
+    } catch (e) { /* يبقى ما في الكرت */ }
   }
   $('p2p-amt').oninput = renderOffers;
   // تصميم 2: التنبيه سطر واحد، والضغط يعرضه كاملاً

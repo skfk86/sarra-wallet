@@ -21,12 +21,16 @@ def view(o):
   return {'order':v,'role':role,'messages':st['msgs'].get(o['id'],[])}
 async def handler(route):
   b=json.loads(route.request.post_data)
-  if 'action' in b: a,p=b['action'],{'side':b.get('side')}
+  if 'action' in b: a,p=b['action'],{'side':b.get('side'),'address':b.get('address')}
   else:
     m=json.loads(b['message']); assert m['address']==ME and b['signature'].startswith('0x'); st['signed']+=1; a,p=m['action'],m['params']
   def ok(d): return route.fulfill(status=200,json=d)
   def err(c): return route.fulfill(status=400,json={'error':c})
   r=st['rate']; rg={'min':round(r['sdg_per_usdt']*(1-r['band_pct']/100),2),'max':round(r['sdg_per_usdt']*(1+r['band_pct']/100),2)}
+  if a=='trader.get':
+    assert p['address']==SELLER, p
+    sp=dict(st['offers'][0]['seller_profile'],rating={'up':19,'total':20,'pct':95},release_min=3,trades_30d=9,joined_at='2026-03-01T00:00:00Z')
+    return await ok({'address':SELLER,'profile':sp,'offers':[dict(st['offers'][0],seller_profile=sp)]})
   if a=='offers.list': return await ok({'offers':st['buyads'] if p.get('side')=='buy' else st['offers'],'fee_bps':50,'net_fee':'1','min_trade':10,'rate':r,'range':rg})
   if not st['profile']: st['profile']={'address':ME,'nickname':'مستخدم-'+ME[-4:],'verify_status':'none'}
   if a=='vault.put': st['vault']=p['blob']; return await ok({'ok':True})
@@ -149,7 +153,20 @@ async def main():
     n=await names(); assert n.index('ود_الخرطوم')<n.index('تاجر_كبير'), n; step('ترتيب افتراضي بأحسن سعر')
     await pg.click('[data-p2psort=fast]'); n=await names(); assert n.index('تاجر_كبير')<n.index('ود_الخرطوم'), n; step('ترتيب بأسرع تحرير')
     await pg.click('[data-p2psort=trades]'); n=await names(); assert n.index('ود_الخرطوم')<n.index('تاجر_كبير'), n; step('ترتيب بأكتر صفقات')
+    assert 'يحرّر خلال ~4 د' not in await pg.inner_text('#p2p-list'); await pg.click('[data-p2psort=fast]')
+    assert 'يحرّر خلال ~4 د' in await pg.inner_text('#p2p-list'); step('زمن التحرير يظهر في الكرت عند الترتيب بأسرع تحرير')
     await pg.click('[data-p2psort=price]')
+    # ملف التاجر: الضغط على الاسم يفتح سمعته كاملة وإعلاناته
+    t=await pg.inner_text('#p2p-list'); assert '👍' not in t and 'عضو منذ' not in t, t; step('الكرت مختصر: التقييم وتاريخ الانضمام في الملف')
+    await pg.click('#p2p-list .ad-who >> nth=0'); await pg.wait_for_timeout(800)
+    assert await vis('s-p2p-trader'); t=await pg.inner_text('#s-p2p-trader')
+    assert 'ود_الخرطوم' in t and 'موثّق' in t and '92.3%' in t and '👍 95% (20)' in t and '~3 د' in t and '9 صفقة' in t and 'عضو منذ' in t and 'إعلاناته (1)' in t and 'متصل الآن' in t, t
+    step('ملف التاجر: التقييم، زمن التحرير، صفقات 30 يوماً، تاريخ الانضمام وإعلاناته')
+    assert await pg.locator('#tr-ads .ad-who').count()==0 and await pg.locator('#tr-ads .ad-go').count()==1; step('إعلانات التاجر في ملفه بزر الشراء')
+    await no_overflow('ملف التاجر')
+    if len(sys.argv)>2: await pg.screenshot(path=sys.argv[2]+'/p2p-trader.png', full_page=True)
+    await pg.click('#s-p2p-trader [data-back]'); await pg.wait_for_timeout(400)
+    assert await vis('s-p2p'); step('الرجوع من الملف للسوق')
     # تصميم 1: زر «+ إعلان» في الرأس، وما بيغطي زر الشراء
     hit=await pg.evaluate("(()=>{const b=document.querySelector('#p2p-list .ad-go');b.scrollIntoView({block:'center'});const r=b.getBoundingClientRect();const e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return b.contains(e)})()")
     assert hit and await pg.evaluate("getComputedStyle(document.getElementById('p2p-new-btn')).position")!='fixed'; step('زر «+ إعلان» فوق، وزر الشراء ظاهر بلا غطاء')

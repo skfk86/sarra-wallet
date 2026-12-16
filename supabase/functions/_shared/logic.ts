@@ -215,7 +215,8 @@ export const LIMITS: Record<string, [number, number]> = {
   // المحافظ مجانية، فحد المحفظة وحده لا يمنع حجز الإعلانات بطلبات وهمية من محافظ كثيرة: حد لكل IP.
   // الحدود واسعة لأن مستخدمي شبكات الجوال في السودان يتشاركون IP واحداً (CGNAT)
   order_create_ip: [30, 86400],
-  offers_list_ip: [300, 60]
+  offers_list_ip: [300, 60],
+  trader_get_ip: [120, 60]
 };
 export const MAX_ACTIVE_OFFERS = 3;
 

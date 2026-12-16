@@ -398,6 +398,23 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const profs = await profilesMap(uniq.map((o) => o.seller));
     return { offers: uniq.map((o) => ({ ...o, seller_profile: profs[o.seller] || null })), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range };
   }
+  // ملف التاجر العام: سمعته كاملة وإعلاناته النشطة. قراءة عامة بلا توقيع (نفس ما يظهر في إعلاناته أصلاً)
+  if (action === 'trader.get') {
+    const addr = String(p.address || '');
+    if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(addr)) throw new Error('BAD_ADDRESS');
+    const { data: pr } = await db.from('profiles').select('address').eq('address', addr).eq('banned', false).maybeSingle();
+    if (!pr) throw new Error('NOT_FOUND');
+    const [profs, { data: offs }, rate] = await Promise.all([
+      profilesMap([addr]),
+      db.from('offers').select('id,seller,side,network,price_sdg,min_usdt,max_usdt,available_usdt,pay_window_min,created_at')
+        .eq('seller', addr).eq('active', true).eq('network', 'BEP20').gte('available_usdt', MIN_TRADE).order('created_at', { ascending: false }).limit(10),
+      getRate()
+    ]);
+    const range = L.priceRange(rate), sp = profs[addr] || null;
+    const offers = (offs || []).filter((o) => Number(o.available_usdt) >= Number(o.min_usdt) &&
+      (!range || (Number(o.price_sdg) >= range.min && Number(o.price_sdg) <= range.max))).map((o) => ({ ...o, seller_profile: sp }));
+    return { address: addr, profile: sp, offers };
+  }
   // رسالة المشرف العامة: قراءة عامة بلا توقيع (تظهر شريطاً في الرئيسية)
   if (action === 'broadcast.get') {
     const { data: bc } = await db.from('settings').select('value').eq('key', 'broadcast').maybeSingle();
@@ -1095,6 +1112,7 @@ Deno.serve(async (req) => {
     const ipLimit = (kind: string) => ip === 'unknown' ? Promise.resolve() : limit('ip:' + ip, kind);
     // قراءة عامة
     if (body && body.action === 'offers.list') { await ipLimit('offers_list_ip'); return json(await handle('offers.list', { side: body.side }, null)); }
+    if (body && body.action === 'trader.get') { await ipLimit('trader_get_ip'); return json(await handle('trader.get', { address: body.address }, null)); }
     if (body && body.action === 'broadcast.get') return json(await handle('broadcast.get', {}, null));
     // طلب موقّع
     const { message, signature } = body || {};
