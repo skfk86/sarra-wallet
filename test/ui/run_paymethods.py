@@ -17,6 +17,7 @@ st={'on':['bankak','bravo'],'saved':[],'signed':0,
 def prof(): return {'address':ME,'nickname':'علوش','verify_status':'approved','full_name':'محمد أحمد علي','bankak_account':'••••5566','trades_completed':6,'pay_methods':[{'m':x['m'],'acct':x['acct']} for x in st['saved']]}
 def owned(): return ['bankak']+[x['m'] for x in st['saved'] if x['m']!='bankak']
 async def handler(route):
+  if not route.request.post_data: return await route.fulfill(status=404,json={})
   b=json.loads(route.request.post_data)
   if 'action' in b: a,p=b['action'],{'side':b.get('side'),'address':b.get('address')}
   else:
@@ -60,6 +61,7 @@ async def main():
     errs=[]; pg.on('pageerror',lambda e: errs.append(str(e)))
     await pg.route('**/v1/accounts/**', lambda r: r.fulfill(json={'data':[]}))
     await pg.route('https://mock.supabase.co/**', handler)
+    await pg.route('https://mock.supabase.co/functions/v1/market**', lambda r: r.fulfill(status=404, json={}))
     await pg.add_init_script("""window.__pn={l:{}};window.Capacitor={Plugins:{PushNotifications:{
       addListener:async(n,f)=>{window.__pn.l[n]=f;return {remove(){}}},checkPermissions:async()=>({receive:'granted'}),requestPermissions:async()=>({receive:'granted'}),
       createChannel:async()=>{},register:async()=>{},unregister:async()=>{}}}}""")
