@@ -6,7 +6,13 @@
     var st = $('ver-state'), steps = document.querySelectorAll('#s-p2p-verify .steps3 span');
     steps.forEach(function (x, i) { x.classList.toggle('on', i === 0 || (i === 1 && s === 'pending')); });
     st.hidden = s === 'none' && !state.p2p.verifyChange;
-    if (state.p2p.verifyChange) { st.className = 'note warn'; st.textContent = 'لتغيير حساب بنكك أرسل بياناتك مع الحساب الجديد (بنفس اسمك). تتوقف إعلاناتك الحالية حتى يُقبل الطلب.'; if (pf.full_name) $('ver-name').value = pf.full_name; }
+    // خادم kyc_v2: التوثيق للهوية فقط (الاسم والهاتف والصورة)، وحسابات الدفع كلها من «حساباتي». الخادم القديم: بنكك جزء من التوثيق
+    var v2 = kycV2(), chg = state.p2p.verifyChange;
+    $('ver-acct-w').hidden = v2; $('ver-why-pm').hidden = !v2;
+    $('ver-name-l').textContent = v2 ? 'الاسم الرباعي كما في الهوية' : 'الاسم الرباعي كما في الهوية وبنكك';
+    $('ver-h').textContent = chg ? 'تعديل بيانات التوثيق' : 'وثّق هويتك مرة واحدة';
+    $('ver-intro').textContent = chg ? 'غيّر اسمك أو رقمك وأرسل صورة الهوية من جديد للمراجعة.' : v2 ? 'التوثيق يحمي المشترين والبائعين: كل من يتداول في السوق شخص حقيقي باسمه.' : 'التوثيق مطلوب مرة واحدة قبل نشر أي إعلان بيع. المشتري يرى اسمك وحساب بنكك فقط عند فتح طلب معك.';
+    if (chg) { st.className = 'note warn'; st.textContent = v2 ? 'التعديل يُراجَع قبل اعتماده، وتتوقف إعلاناتك الحالية حتى يُقبل. لتغيير رقم بنكك أو برافو فقط، عدّله من «حساباتي» بدون مراجعة.' : 'لتغيير حساب بنكك أرسل بياناتك مع الحساب الجديد (بنفس اسمك). تتوقف إعلاناتك الحالية حتى يُقبل الطلب.'; if (pf.full_name) $('ver-name').value = pf.full_name; }
     $('ver-pending').hidden = s !== 'pending'; document.querySelector('#s-p2p-verify .steps3').hidden = s === 'pending';
     if (s === 'pending') st.hidden = true;
     if (s === 'rejected') { st.className = 'note err'; st.textContent = 'رُفض طلب التوثيق' + (pf.verify_note ? ': ' + pf.verify_note : '') + '. صحّح البيانات وأرسل مرة أخرى.'; }
@@ -49,7 +55,7 @@
     btn.disabled = true;
     try {
       await p2p('verify.submit', {
-        full_name: $('ver-name').value, phone: asPhone($('ver-phone').value) || $('ver-phone').value, bankak_account: $('ver-acct').value,
+        full_name: $('ver-name').value, phone: asPhone($('ver-phone').value) || $('ver-phone').value, bankak_account: kycV2() ? '' : $('ver-acct').value,
         image_sha256: await sha256Hex(state.p2p.idImg), change: !!state.p2p.verifyChange,
         phone_link: $('ver-phone-link').checked, evm: (await core.evmAddress().catch(function () { return null; })) || undefined
       }, false, state.p2p.idImg);
@@ -110,9 +116,10 @@
         var c = el('div'); c.className = 'ad';
         // بطاقة مراجعة: كل بيان في سطر باسمه، بخط كبير وزر نسخ، والهوية تُكبَّر بلمسة للمقارنة
         c.appendChild(el('div', 'font-size:12px;color:var(--mu)', v.change_from ? 'طلب تغيير بيانات' : 'طلب توثيق جديد'));
-        if (v.change_from) c.appendChild(el('span', 'font-size:12px;font-weight:700;color:var(--warn)', 'حساب بنكك يتغيّر من ' + v.change_from + ' إلى ' + v.bankak_account + ' (الرفض يعيد الحساب القديم)'));
+        if (v.change_from && v.change_from !== v.bankak_account) c.appendChild(el('span', 'font-size:12px;font-weight:700;color:var(--warn)', 'حساب بنكك يتغيّر من ' + v.change_from + ' إلى ' + (v.bankak_account || '—') + ' (الرفض يعيد الحساب القديم)'));
+        else if (v.change_from) c.appendChild(el('span', 'font-size:12px;font-weight:700;color:var(--warn)', 'تعديل بيانات حساب موثّق (الرفض يعيد البيانات القديمة)'));
         var tbl = el('div', 'display:grid;gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden');
-        [['الاسم الكامل', v.full_name, false], ['رقم الهاتف', v.phone, true], ['حساب بنكك', v.bankak_account, true], ['اسم السوق', v.nickname || '—', false], ['المحفظة', v.address, true]].forEach(function (r, i) {
+        [['الاسم الكامل', v.full_name, false], ['رقم الهاتف', v.phone, true], ['حساب بنكك', v.bankak_account || 'لم يُضف بعد', !!v.bankak_account], ['اسم السوق', v.nickname || '—', false], ['المحفظة', v.address, true]].forEach(function (r, i) {
           var row = el('div', 'display:flex;align-items:center;gap:8px;padding:10px 12px' + (i ? ';border-top:1px solid var(--line)' : ''));
           var col = el('div', 'flex:1;min-width:0;display:grid;gap:2px');
           col.appendChild(el('span', 'font-size:11px;color:var(--mu)', r[0]));
@@ -628,8 +635,11 @@
       b.innerHTML = b._html; b.disabled = false; b.classList.remove('busy'); b.removeAttribute('aria-busy');
     }
   }
-  function actionBtn(label, kind, fn, icon) {
-    var b = el('button', null, label); b.type = 'button';
+  // النص داخل span في سطر واحد (كان زر الإلغاء ينكسر سطرين على 360). full: النص الكامل لقارئ الشاشة لو اختصرنا الظاهر
+  function actionBtn(label, kind, fn, icon, full) {
+    var b = el('button'); b.type = 'button';
+    var t = el('span', null, label); t.className = 'bn-bl'; b.appendChild(t);
+    if (full) { b.setAttribute('aria-label', full); b.title = full; }
     if (icon) { b.insertBefore(oIcon(icon, 18), b.firstChild); b.style.display = 'flex'; b.style.alignItems = 'center'; b.style.justifyContent = 'center'; b.style.gap = '8px'; }
     b.className = 'btn ' + (kind === 'primary' ? 'btn-primary' : 'btn-ghost');
     if (kind === 'danger') b.style.cssText = 'color:var(--err)';
@@ -816,7 +826,7 @@
       actionBtn('تحقق من الإيداع', 'ghost', function () { refreshOrder('order.refresh'); });
     }
     var rc = o.receipts || 0;
-    if (role === 'buyer' && ['funded', 'paid'].indexOf(s) >= 0 && rc < 3) actionBtn(rc ? 'رفع إيصال آخر (' + rc + '/3)' : 'رفع إيصال تحويل ' + PM.name, s === 'funded' ? 'ghost' : 'primary', pickReceipt, 'clip');
+    if (role === 'buyer' && ['funded', 'paid'].indexOf(s) >= 0 && rc < 3) actionBtn(rc ? 'رفع إيصال آخر (' + rc + '/3)' : 'رفع إيصال', s === 'funded' ? 'ghost' : 'primary', pickReceipt, 'clip', rc ? null : 'رفع إيصال تحويل ' + PM.name);
     if ((role === 'seller' || role === 'admin') && rc && s !== 'disputed') actionBtn('عرض إيصال الدفع (' + rc + ')', 'ghost', showReceipts, 'receipt');
     if (role === 'buyer' && s === 'funded') actionBtn('حوّلت المبلغ عبر ' + PM.name, 'primary', function () { doAction('mark_paid', 'هل حوّلت ' + fmt(o.total_sdg) + ' ج.س فعلاً عبر ' + PM.name + ' إلى حساب البائع؟ الادعاء الكاذب يؤدي لحظر حسابك.'); });
     if (role === 'seller' && (s === 'funded' || s === 'paid')) actionBtn('استلمت المبلغ · حرّر USDT', 'primary', function () { doAction('release', 'تأكد أن ' + fmt(o.total_sdg) + ' ج.س وصلت فعلاً إلى حسابك في ' + PM.name + (o.buyer_name ? ' من حساب باسم «' + o.buyer_name + '»' : '') + '. لا يمكن التراجع بعد التحرير.', true); });
@@ -825,7 +835,7 @@
       if (!reason) return; state.p2p.reason = reason; doAction('dispute');
     });
     if (s === 'awaiting_deposit' && role !== 'admin') actionBtn('إلغاء الطلب', 'danger', function () { doAction('cancel', 'إلغاء الطلب؟'); });
-    if (role === 'buyer' && s === 'funded') actionBtn('إلغاء الطلب (يعود USDT للبائع)', 'danger', function () { doAction('cancel', 'إلغاء الطلب؟ لا تلغِ إن كنت قد حوّلت المبلغ. يُعاد USDT للبائع بعد خصم ' + netFeeOf(o) + ' USDT رسوم الشبكة. بعد إلغاءين كهذين في اليوم يتوقف فتح طلبات جديدة مؤقتاً.'); });
+    if (role === 'buyer' && s === 'funded') actionBtn('إلغاء الطلب', 'danger', function () { doAction('cancel', 'إلغاء الطلب؟ لا تلغِ إن كنت قد حوّلت المبلغ. يُعاد USDT للبائع بعد خصم ' + netFeeOf(o) + ' USDT رسوم الشبكة. بعد إلغاءين كهذين في اليوم يتوقف فتح طلبات جديدة مؤقتاً.'); }, null, 'إلغاء الطلب، يعود USDT للبائع');
     if (role === 'seller' && s === 'funded' && o.pay_deadline && Date.now() > Date.parse(o.pay_deadline)) actionBtn('انتهت المهلة · استرد USDT', 'danger', function () { doAction('cancel', 'استرداد USDT وإلغاء الطلب؟ يُخصم ' + netFeeOf(o) + ' USDT رسوم شبكة الإرسال من المبلغ المُعاد.', true); });
     if (role === 'admin') {
       // فشل سابق مجهول النتيجة: قد يكون OxaPay أرسل المال فعلاً، فإعادة المحاولة قد تدفع مرتين

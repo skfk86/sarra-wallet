@@ -145,6 +145,13 @@ t('التوثيق', () => {
   assert.throws(() => L.validateKyc({ ...ok, id_image: 'data:image/jpeg;base64,' + 'A'.repeat(100) }), /BAD_ID_IMAGE/);
   assert.throws(() => L.validateKyc({ ...ok, id_image: 'data:image/jpeg;base64,' + 'A'.repeat(900000) }), /BAD_ID_IMAGE/);
   assert.equal(L.maskAccount('12345678'), '••••5678');
+  // بعد 1.0.14: التوثيق للهوية فقط، وحساب بنكك اختياري (يضاف في «حساباتي»)، ولو أُرسل يُفحص
+  assert.equal(L.validateKyc({ ...ok, bankak_account: '' }).bankak_account, '');
+  assert.throws(() => L.validateKyc({ ...ok, bankak_account: '12ab' }), /BAD_BANKAK_ACCOUNT/);
+  assert.equal(L.cleanBankakUpdate(undefined), undefined); // تطبيق قديم: بلا تغيير
+  assert.equal(L.cleanBankakUpdate(''), null); assert.equal(L.cleanBankakUpdate(null), null); // حذف
+  assert.equal(L.cleanBankakUpdate('1234 5678'), '12345678');
+  assert.throws(() => L.cleanBankakUpdate('12ab'), /BAD_PAY_ACCOUNT/);
 });
 
 t('رصيد البائع على الشبكة', () => {

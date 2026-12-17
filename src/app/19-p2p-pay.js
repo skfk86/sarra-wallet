@@ -7,6 +7,8 @@
     var m = pmOf(id), s = el('span', null, m.mark); s.className = 'pm-mark' + (cls ? ' ' + cls : '');
     s.style.setProperty('--pm', m.color); s.setAttribute('aria-hidden', 'true'); return s;
   }
+  // خادم يفصل التوثيق عن بنكك (kyc_v2): بنكك يُدار في «حساباتي» زي برافو. الخادم القديم: بنكك من التوثيق كما كان
+  function kycV2() { return !!(state.p2p.me && state.p2p.me.kyc_v2); }
   function mySaved() { var pf = state.p2p.me && state.p2p.me.profile; return (pf && Array.isArray(pf.pay_methods)) ? pf.pay_methods : []; }
   function myOwned() {
     var me = state.p2p.me || {}, pf = me.profile || {};
@@ -35,6 +37,8 @@
     var on = payOn(), box = $('p2p-pm');
     if (on.indexOf(state.p2p.pm) < 0) state.p2p.pm = 'all';
     box.hidden = on.length < 2 || state.p2p.tab === 'mine';
+    // طريقة واحدة بس: زر الترتيب وحده في الصف، فيظهر اسمه كاملاً
+    $('p2p-tools').classList.toggle('solo', box.hidden);
     if (box.hidden) return;
     box.textContent = '';
     ['all'].concat(on).forEach(function (id) {
@@ -49,9 +53,10 @@
       box.appendChild(b);
     });
   }
+  // وسوم الطرق جنب السعر: لون الطريقة خلفية خفيفة وشريط، والطريقة المفلترة أوضح
   function adPmRow(o) {
     var on = payOn(); if (on.length < 2) return null;
-    var row = el('div'); row.className = 'ad-pm';
+    var row = el('div'); row.className = 'ad-pm'; row.setAttribute('aria-label', 'طرق الدفع');
     SarraLogic.usableMethods(o, on).forEach(function (id) {
       var t = el('span'); t.className = 'pm-tag' + (state.p2p.pm === id ? ' hit' : ''); t.style.setProperty('--pm', pmOf(id).color);
       t.appendChild(el('i')); t.appendChild(el('span', null, pmOf(id).name)); row.appendChild(t);
@@ -175,7 +180,7 @@
       var sub = el('small', null, ac || 'غير مضاف'); if (ac) sub.className = 'ltr'; t.appendChild(sub);
       r.appendChild(t);
       var act = el('div'); act.className = 'pm-acts';
-      if (id === 'bankak') {
+      if (id === 'bankak' && !kycV2()) {
         var ch = el('button', null, 'تغيير'); ch.type = 'button'; ch.className = 'chip pm-sm';
         ch.onclick = async function () {
           if (!(await askConfirm('تغيير حساب بنكك يتطلب مراجعة جديدة لبياناتك، وتتوقف إعلاناتك الحالية حتى يُقبل الطلب. متابعة؟'))) return;
@@ -189,7 +194,7 @@
         del.innerHTML = '<svg class="i" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>';
         del.onclick = async function () {
           if (!(await askConfirm('حذف حساب ' + m.name + '؟ الإعلانات الجديدة ما بتقدر تستخدمه لحدي ما تضيفه تاني.', false, 'حذف', 'رجوع'))) return;
-          try { await savePayMethods(saved.filter(function (x) { return x.m !== id; })); toast('حُذف حساب ' + m.name); renderPay(); }
+          try { await (id === 'bankak' ? savePayMethods(saved, '') : savePayMethods(saved.filter(function (x) { return x.m !== id; }))); toast('حُذف حساب ' + m.name); renderPay(); }
           catch (e) { toast(p2pErr(e), true); }
         };
         act.appendChild(ed); act.appendChild(del);
@@ -202,9 +207,12 @@
       box.appendChild(r);
     });
   }
-  async function savePayMethods(list) {
-    var r = await p2p('paymethods.set', { methods: list });
+  // bankak: undefined = بلا تغيير، '' = حذف، رقم = حفظ (kyc_v2 فقط)
+  async function savePayMethods(list, bankak) {
+    var q = { methods: list }; if (bankak !== undefined) q.bankak = bankak;
+    var r = await p2p('paymethods.set', q);
     var me = state.p2p.me; me.profile.pay_methods = r.pay_methods; me.pay_owned = r.pay_owned;
+    if (bankak !== undefined) me.profile.bankak_account = r.bankak_account || null;
     state.p2p.cache = {};
     fetchMe(true).then(function (m) { state.p2p.me = m; }, function () {});
     return r;
@@ -213,14 +221,16 @@
   function openPmSheet(id, done) {
     var pf = state.p2p.me && state.p2p.me.profile;
     if (!pf || pf.verify_status !== 'approved') { toast('وثّق حسابك أولاً، بعدها تضيف طرق الدفع', true); openVerify(); return; }
-    var on = payOn(), cands = on.filter(function (x) { return x !== 'bankak'; });
+    var on = payOn(), cands = on.filter(function (x) { return x !== 'bankak' || kycV2(); });
     var pick = $('pm-sh-pick');
     function set(mid) {
       var m = pmOf(mid), cur = acctOf(mid, true);
       state.p2p.pmSheet = { id: mid, done: done };
       var mk = $('pm-sh-mark'); mk.textContent = m.mark; mk.style.setProperty('--pm', m.color);
       $('pm-sh-title').textContent = (cur ? 'تعديل ' : 'إضافة ') + m.name;
-      $('pm-sh-l').textContent = m.acct; $('pm-sh-acct').value = cur || '';
+      // بنكك يجي من الخادم مخفي جزئياً، فنعرضه تلميحاً ويكتب الرقم كامل
+      $('pm-sh-l').textContent = m.acct; $('pm-sh-acct').value = mid === 'bankak' ? '' : (cur || '');
+      $('pm-sh-acct').placeholder = mid === 'bankak' && cur ? cur : '';
       pick.querySelectorAll('[data-pm]').forEach(function (b) { var s = b.dataset.pm === mid; b.classList.toggle('on', s); b.setAttribute('aria-checked', s ? 'true' : 'false'); });
     }
     pick.textContent = ''; pick.hidden = !!id;
@@ -242,8 +252,8 @@
     if (!SarraLogic.validAcct(v)) { $('pm-sh-err').textContent = P2P_ERRORS.BAD_PAY_ACCOUNT; $('pm-sh-err').hidden = false; return; }
     btn.disabled = true; $('pm-sh-err').hidden = true;
     try {
-      var list = mySaved().filter(function (x) { return x.m !== S.id; }).concat([{ m: S.id, acct: v }]);
-      await savePayMethods(list);
+      if (S.id === 'bankak') await savePayMethods(mySaved(), v);
+      else await savePayMethods(mySaved().filter(function (x) { return x.m !== S.id; }).concat([{ m: S.id, acct: v }]));
       $('pm-sheet').classList.remove('show'); toast('تم حفظ ' + pmOf(S.id).name);
       if (S.done) S.done();
     } catch (e) { $('pm-sh-err').textContent = p2pErr(e); $('pm-sh-err').hidden = false; }
