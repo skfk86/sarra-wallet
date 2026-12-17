@@ -1105,9 +1105,9 @@ html.drawer-open,html.drawer-open body{overflow:hidden;overscroll-behavior:none}
 .ad-who{background:none;border:0;padding:0;margin:0;font:inherit;color:inherit;text-align:inherit;width:100%;cursor:pointer;border-radius:10px}
 .ad-who:focus-visible{outline:2px solid var(--ac);outline-offset:3px}
 .ad-chev{flex-shrink:0;font-size:22px;line-height:1;color:var(--mu);padding-inline-start:2px}
-.tr-head{display:flex;align-items:center;gap:14px;padding:16px}
+#s-p2p-trader .tr-head{display:flex;align-items:center;gap:14px;padding:16px}
 .tr-av{width:56px;height:56px;font-size:22px}
-.tr-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#s-p2p-trader .tr-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .tr-cell{background:var(--s1);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:3px;min-width:0}
 .tr-cell span{font-size:12px;color:var(--mu)}
 .tr-cell b{font-size:15px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1210,23 +1210,23 @@ html.drawer-open,html.drawer-open body{overflow:hidden;overscroll-behavior:none}
 @media (prefers-reduced-motion:reduce){.wn-sheet,.wn-badge,.wn-item{animation:none}}
 
 /* ===== ملف التاجر (بعد 1.0.14): رأس واضح، ثلاثة أرقام كبيرة، وتفاصيل بدل الشرطات ===== */
-.tr-head{position:relative;overflow:hidden;background:linear-gradient(160deg,var(--ok-bg),var(--s1) 70%);animation:pmIn .3s both}
-.tr-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.tr-stat{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:12px 8px;display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center;min-width:0;animation:pmIn .3s both;animation-delay:calc(60ms + var(--i,0) * 60ms)}
-.tr-stat b{font-size:19px;font-weight:800;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.tr-stat b.soft{font-size:15px;color:var(--warn)}
-.tr-stat span{font-size:11.5px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.tr-rows{padding:2px 14px;display:flex;flex-direction:column;animation:pmIn .3s both;animation-delay:220ms}
-.tr-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 0;font-size:13.5px;min-width:0}
-.tr-row+.tr-row{border-top:1px solid var(--line)}
-.tr-row span{color:var(--mu)}
-.tr-row b{font-weight:700;white-space:nowrap}
-.tr-row b.soft{color:var(--mu);font-weight:600}
-.tr-row b.ok{color:var(--ac)}
-.tr-row b.err{color:var(--err)}
-.tr-new{display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:var(--warn-bg);color:var(--warn);font-size:12.5px;line-height:1.7}
-.tr-new .i{width:16px;height:16px;flex-shrink:0;margin-top:3px}
-@media (prefers-reduced-motion:reduce){.tr-head,.tr-stat,.tr-rows{animation:none}}
+#s-p2p-trader .tr-head{position:relative;overflow:hidden;background:linear-gradient(160deg,var(--ok-bg),var(--s1) 70%);animation:pmIn .3s both}
+#s-p2p-trader .tr-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#s-p2p-trader .tr-stat{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:12px 8px;display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center;min-width:0;animation:pmIn .3s both;animation-delay:calc(60ms + var(--i,0) * 60ms)}
+#s-p2p-trader .tr-stat b{font-size:19px;font-weight:800;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#s-p2p-trader .tr-stat b.soft{font-size:15px;color:var(--warn)}
+#s-p2p-trader .tr-stat span{font-size:11.5px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#s-p2p-trader .tr-rows{padding:2px 14px;display:flex;flex-direction:column;animation:pmIn .3s both;animation-delay:220ms}
+#s-p2p-trader .tr-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 0;font-size:13.5px;min-width:0}
+#s-p2p-trader .tr-row+.tr-row{border-top:1px solid var(--line)}
+#s-p2p-trader .tr-row span{color:var(--mu)}
+#s-p2p-trader .tr-row b{font-weight:700;white-space:nowrap}
+#s-p2p-trader .tr-row b.soft{color:var(--mu);font-weight:600}
+#s-p2p-trader .tr-row b.ok{color:var(--ac)}
+#s-p2p-trader .tr-row b.err{color:var(--err)}
+#s-p2p-trader .tr-new{display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:var(--warn-bg);color:var(--warn);font-size:12.5px;line-height:1.7}
+#s-p2p-trader .tr-new .i{width:16px;height:16px;flex-shrink:0;margin-top:3px}
+@media (prefers-reduced-motion:reduce){#s-p2p-trader .tr-head,#s-p2p-trader .tr-stat,#s-p2p-trader .tr-rows{animation:none}}
 
 /* ===== التوثيق: هوية فقط، بخطوات واضحة ===== */
 .ver-form{display:flex;flex-direction:column;gap:12px}
@@ -1251,3 +1251,15 @@ html.drawer-open,html.drawer-open body{overflow:hidden;overscroll-behavior:none}
 .ver-pick-t small{font-size:12px;color:var(--mu);line-height:1.6;max-width:240px}
 #ver-prev{max-width:100%;max-height:190px;border-radius:12px;animation:pmPop .3s ease both}
 @media (prefers-reduced-motion:reduce){.ver-hero,.ver-why li,.ver-card,#ver-prev{animation:none}}
+
+/* ===== التداول (ديسمبر 2026): لمسات على 360px ===== */
+/* شريط الفرز يفيض لليسار في الواجهة العربية: تلاشٍ خفيف عند الحافة يوضح أنه يُسحب */
+.tr-tabs{padding-inline-end:22px;-webkit-mask-image:linear-gradient(to right,transparent 0,#000 22px);mask-image:linear-gradient(to right,transparent 0,#000 22px);scroll-snap-type:x proximity}
+.tr-tabs button{scroll-snap-align:start;transition:background-color .2s,color .2s,border-color .2s}
+.tr-row{transition:background-color .15s}
+#s-trade.active .tr-pf{animation:pmIn .35s ease both}
+#s-trade.active .tr-search,#s-trade.active .tr-tabs{animation:pmIn .35s ease both;animation-delay:.05s}
+/* السعر الكبير في شاشة الزوج يصغر قليلاً على الشاشات الضيقة بدل أن يزاحم إحصاءات 24 ساعة */
+.pr-top>div:first-child{min-width:0}
+#pr-price{font-size:clamp(22px,8vw,30px);overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){#s-trade.active .tr-pf,#s-trade.active .tr-search,#s-trade.active .tr-tabs{animation:none}}
