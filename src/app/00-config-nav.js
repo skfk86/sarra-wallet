@@ -120,7 +120,7 @@
     var tabbed = TAB_SCREENS.indexOf(name) >= 0;
     $('tabbar').classList.toggle('show', tabbed);
     document.querySelectorAll('.tab').forEach(function (t) { t.classList.toggle('on', t.dataset.tab === name); });
-    if (name === 'home') loadHome();
+    if (name === 'home') { loadHome(); whatsNewCheck(); }
     if (name === 'receive') loadReceive();
     if (name === 'send') prepareSend();
     if (name === 'history') loadHistoryFull();
@@ -177,6 +177,7 @@
       if ($('br-sheet').classList.contains('show')) { $('br-sheet').classList.remove('show'); return; }
       if ($('coin-sheet').classList.contains('show')) { $('coin-sheet').classList.remove('show'); return; }
       if ($('celebrate').classList.contains('show')) { $('cel-ok').click(); return; }
+      if ($('wn-sheet').classList.contains('show')) { $('wn-ok').click(); return; }
       if ($('coins-sheet').classList.contains('show')) { $('coins-sheet').classList.remove('show'); return; }
       if ($('gas-sheet').classList.contains('show')) { $('gas-sheet').classList.remove('show'); return; }
       if ($('ask-sheet').classList.contains('show')) { state.askBack = true; $('ask-no').click(); return; } // زر الرجوع = إلغاء (false)، يختلف عن زر «لا» (null)

@@ -391,18 +391,27 @@
     if (PR) { var ps = el('span', 'font-size:12.5px', PR[0]); ps.className = 'pres ' + PR[1]; wi.appendChild(ps); }
     if (sp.joined_at) wi.appendChild(el('span', 'font-size:12.5px;color:var(--mu)', joinLabel(sp.joined_at)));
     head.appendChild(wi);
-    var cells = [
-      ['الصفقات المكتملة', String(sp.trades_completed || 0)],
-      ['نسبة الإتمام', sp.completion != null ? sp.completion + '%' : '—'],
-      ['آخر 30 يوماً', sp.trades_30d != null ? sp.trades_30d + ' صفقة' : '—'],
-      ['زمن التحرير', sp.release_min != null ? relLabel(sp.release_min).replace('يحرّر خلال ', '') : '—'],
-      ['التقييم', sp.rating && sp.rating.total ? rateLabel(sp.rating) : 'لا تقييم بعد'],
-      ['نزاعات خسرها', String(sp.disputes_lost || 0), sp.disputes_lost ? 'err' : '']
+    // تصميم (بعد 1.0.14): ثلاثة أرقام كبيرة ثم تفاصيل. القيمة الفارغة جملة مفهومة بدل «—»
+    // (أغلب الحسابات بلا صفقات بعد، فكانت الخانات كلها شرطات)
+    var done = Number(sp.trades_completed || 0), fresh = done === 0;
+    var hero = [
+      ['صفقة مكتملة', String(done), ''],
+      ['نسبة الإتمام', sp.completion != null ? sp.completion + '%' : 'جديد', sp.completion == null ? 'soft' : ''],
+      ['آخر 30 يوماً', (Number(sp.trades_30d) || 0) + ' صفقة', '']
     ];
-    cells.forEach(function (x) {
-      var d = el('div'); d.className = 'tr-cell'; d.appendChild(el('span', null, x[0]));
-      var v = d.appendChild(el('b', null, x[1])); if (x[2]) v.className = x[2]; grid.appendChild(d);
+    hero.forEach(function (x, i) {
+      var d = el('div'); d.className = 'tr-stat'; d.style.setProperty('--i', i);
+      var v = d.appendChild(el('b', null, x[1])); if (x[2]) v.className = x[2];
+      d.appendChild(el('span', null, x[0])); grid.appendChild(d);
     });
+    var rows = $('tr-rows'); rows.textContent = '';
+    [['زمن التحرير', sp.release_min != null ? relLabel(sp.release_min).replace('يحرّر خلال ', '') : 'لم يحرّر بعد', sp.release_min == null ? 'soft' : ''],
+     ['التقييم', sp.rating && sp.rating.total ? rateLabel(sp.rating) : 'لا تقييم بعد', sp.rating && sp.rating.total ? '' : 'soft'],
+     ['نزاعات خسرها', String(sp.disputes_lost || 0), sp.disputes_lost ? 'err' : 'ok']].forEach(function (x) {
+      var r = el('div'); r.className = 'tr-row'; r.appendChild(el('span', null, x[0]));
+      var v = r.appendChild(el('b', null, x[1])); if (x[2]) v.className = x[2]; rows.appendChild(r);
+    });
+    $('tr-new').hidden = !fresh;
     $('tr-ads-t').textContent = offers.length ? 'إعلاناته (' + offers.length + ')' : 'إعلاناته';
     if (!offers.length) { emptyMsg(ads, 'ما عنده إعلانات نشطة الآن'); return; }
     offers.forEach(function (o, i) { ads.appendChild(adCard(o, 0, false, i)); });
@@ -654,7 +663,7 @@
     var r = state.p2p.rate, rg = state.p2p.range;
     $('new-err').hidden = true;
     if (!r || !r.sdg_per_usdt || !rg) { toast('لم يُحدَّد سعر الصرف بعد. حاول لاحقاً', true); return; }
-    $('new-payee').textContent = pf.full_name + ' · ' + pf.bankak_account;
+    $('new-payee').textContent = pf.full_name + ' · ' + (pf.bankak_account || '');
     state.p2p.newPm = null; state.p2p.bal = null; setNewSide(state.p2p.tab === 'market' ? 'buy' : 'sell'); // النموذج يتبع التبويب: «أريد البيع» ← إعلان بيع، «أريد الشراء» ← إعلان شراء
     $('new-price').value = String(r.sdg_per_usdt);
     $('new-range').textContent = 'السعر المرجعي ' + fmt(r.sdg_per_usdt) + ' ج.س · المسموح من ' + fmt(rg.min) + ' إلى ' + fmt(rg.max);
@@ -703,6 +712,7 @@
   // BUG-008: المحدِّد محصور في نموذج الإعلان؛ كان [data-side] العام يلتقط تبويبي الشراء/البيع في شاشة التداول ويستبدل معالجهما
   document.querySelectorAll('#new-side [data-side]').forEach(function (b) { b.onclick = function () { setNewSide(b.dataset.side); }; });
   $('new-change-acct').onclick = async function () {
+    if (kycV2()) return openPmSheet('bankak', function () { var pf = state.p2p.me.profile; $('new-payee').textContent = pf.full_name + ' · ' + (pf.bankak_account || ''); renderNewPm(); });
     if (!(await askConfirm('تغيير حساب بنكك يتطلب مراجعة جديدة لبياناتك، وتتوقف إعلاناتك الحالية حتى يُقبل الطلب. متابعة؟'))) return;
     openVerify(false, true);
   };

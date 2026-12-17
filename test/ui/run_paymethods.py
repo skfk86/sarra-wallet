@@ -14,8 +14,8 @@ st={'on':['bankak','bravo'],'saved':[],'signed':0,
     {'id':'o4','network':'BEP20','seller':SELLER,'price_sdg':2699,'min_usdt':10,'max_usdt':100,'available_usdt':100,'pay_window_min':15,'created_at':'2026-12-16T08:00:00Z','pay_methods':['fawry'],'seller_profile':sp('فوري_مقفول',3)}],
   'buyads':[{'id':'bd1','network':'BEP20','side':'buy','seller':BUYER2,'price_sdg':2690,'min_usdt':10,'max_usdt':100,'available_usdt':100,'pay_window_min':15,'created_at':'2026-12-16T08:00:00Z','pay_methods':['bravo'],'seller_profile':sp('مشتري_برافو',9)}],
   'orders':{},'mine':[]}
-def prof(): return {'address':ME,'nickname':'علوش','verify_status':'approved','full_name':'محمد أحمد علي','bankak_account':'••••5566','trades_completed':6,'pay_methods':[{'m':x['m'],'acct':x['acct']} for x in st['saved']]}
-def owned(): return ['bankak']+[x['m'] for x in st['saved'] if x['m']!='bankak']
+def prof(): return {'address':ME,'nickname':'علوش','verify_status':'approved','full_name':'محمد أحمد علي','bankak_account':st.get('bk','••••5566'),'trades_completed':6,'pay_methods':[{'m':x['m'],'acct':x['acct']} for x in st['saved']]}
+def owned(): return (['bankak'] if st.get('bk','x') else [])+[x['m'] for x in st['saved'] if x['m']!='bankak']
 async def handler(route):
   if not route.request.post_data: return await route.fulfill(status=404,json={})
   b=json.loads(route.request.post_data)
@@ -27,7 +27,7 @@ async def handler(route):
   if a=='offers.list':
     lst=st['buyads'] if p.get('side')=='buy' else st['offers']
     return await ok({'offers':lst,'fee_bps':50,'net_fee':'1','min_trade':10,'rate':r,'range':rg,'pay_on':st['on']})
-  if a=='me': return await ok({'profile':prof(),'is_admin':True,'fee_bps':50,'min_trade':10,'rate':r,'range':rg,'pay_on':st['on'],'pay_owned':owned()})
+  if a=='me': return await ok({'profile':prof(),'is_admin':True,'fee_bps':50,'min_trade':10,'rate':r,'range':rg,'pay_on':st['on'],'pay_owned':owned(),**({'kyc_v2':True} if st.get('v2') else {})})
   if a in ('vault.put','push.register','profile.set'): return await ok({'ok':True})
   if a=='vault.get': return await ok({'blob':None})
   if a=='broadcast.get': return await ok({'broadcast':None})
@@ -35,7 +35,10 @@ async def handler(route):
   if a=='paymethods.set':
     for x in p['methods']: assert x['m'] in ('bravo','fawry','ocash','mycashi','bank') and x['acct'].isdigit(), x
     st['saved']=p['methods']; st['pm_calls']=st.get('pm_calls',0)+1
-    return await ok({'pay_methods':st['saved'],'pay_owned':owned()})
+    if 'bankak' in p:
+      assert st.get('v2'), 'bankak يُرسل فقط مع خادم kyc_v2'; v=p['bankak']; assert v=='' or v.isdigit(), v
+      st['bk_sent']=v; st['bk']=('••••'+v[-4:]) if v else None
+    return await ok({'pay_methods':st['saved'],'pay_owned':owned(),**({'bankak_account':st.get('bk')} if 'bankak' in p else {})})
   if a=='offer.create':
     st['last_offer']=dict(p); o={'id':'n1','network':'BEP20','side':p.get('side','sell'),'price_sdg':float(p['price_sdg']),'available_usdt':float(p['amount_usdt']),'min_usdt':float(p['min_usdt']),'max_usdt':float(p['max_usdt']),'active':True,'pay_methods':p.get('pay_methods')}
     st['mine'].append(o); return await ok({'offer':o})
@@ -169,6 +172,25 @@ async def main():
     await both('pm-accounts')
     await pg.click('#pay-list .pm-row[data-pm=bravo] .pm-del'); await pg.wait_for_timeout(300); await pg.click('#ask-yes'); await pg.wait_for_timeout(900)
     assert st['saved']==[] and await pg.locator('#pay-list .pm-row[data-pm=bravo] .pm-add').count()==1; step('حذف حساب برافو')
+    assert 'bk_sent' not in st and await pg.locator('#pay-list .pm-row[data-pm=bankak] .pm-del').count()==0; step('خادم قديم: بنكك يتغيّر بالتوثيق فقط (بلا حذف من حساباتي)')
+
+    # 5ب) خادم kyc_v2: التوثيق بلا بنكك، وبنكك يُدار في حساباتي زي برافو
+    st['v2']=True
+    for _ in range(3):
+      if await vis('s-p2p'): break
+      await pg.click('.screen.active [data-back]'); await pg.wait_for_timeout(300)
+    await pg.click('#p2p-new-btn'); await pg.wait_for_timeout(700)
+    await pg.click('#new-pm-manage'); await pg.wait_for_timeout(700)
+    await pg.click('#pay-list .pm-row[data-pm=bankak] button:has-text("تعديل")'); await pg.wait_for_timeout(400)
+    assert await pg.locator('#pm-sheet').evaluate("e=>e.classList.contains('show')") and await pg.input_value('#pm-sh-acct')=='' and '5566' in await pg.get_attribute('#pm-sh-acct','placeholder'); step('kyc_v2: تعديل بنكك من حساباتي (الرقم القديم تلميح فقط)')
+    await no_overflow('نافذة حساب بنكك')
+    await pg.fill('#pm-sh-acct','12345678'); await pg.click('#pm-sh-go'); await pg.wait_for_timeout(900)
+    assert st['bk_sent']=='12345678' and '5678' in await pg.inner_text('#pay-list .pm-row[data-pm=bankak]'); step('kyc_v2: حفظ رقم بنكك الجديد بلا مراجعة توثيق')
+    await pg.click('#pay-list .pm-row[data-pm=bankak] .pm-del'); await pg.wait_for_timeout(300); await pg.click('#ask-yes'); await pg.wait_for_timeout(900)
+    assert st['bk_sent']=='' and await pg.locator('#pay-list .pm-row[data-pm=bankak] .pm-add').count()==1; step('kyc_v2: حذف بنكك (من لا يملك بنكك يقدر يبيع ببرافو)')
+    await pg.click('#pay-list .pm-row[data-pm=bankak] .pm-add'); await pg.wait_for_timeout(400)
+    await pg.fill('#pm-sh-acct','99887766'); await pg.click('#pm-sh-go'); await pg.wait_for_timeout(900)
+    assert st['bk_sent']=='99887766'; step('kyc_v2: إضافة بنكك من جديد')
 
     # 6) الأدمن: تفعيل فوري
     for _ in range(4):

@@ -84,6 +84,7 @@
     var box = $('celebrate').querySelector('.box'); box.querySelectorAll('i').forEach(function (x) { x.remove(); });
     var colors = ['#16a37a', '#f5b301', '#ef4444', '#3b82f6', '#a855f7'];
     for (var i = 0; i < 26; i++) { var c = document.createElement('i'); c.style.left = (Math.random() * 100) + '%'; c.style.background = colors[i % 5]; c.style.animationDelay = (Math.random() * .6) + 's'; box.appendChild(c); }
+    $('cel-pm').hidden = !kycV2() || myOwned().length > 0;
     $('celebrate').classList.add('show');
   }
   $('cel-ok').onclick = function () { $('celebrate').classList.remove('show'); if (state.stack[state.stack.length - 1] === 'account' && state.p2p.me) renderAccount(); };
@@ -91,6 +92,7 @@
   $('acc-sid-copy').onclick = function () { var id = state.p2p.me && state.p2p.me.profile.sarra_id; if (id) copyText(String(id)); };
   function renderAccount() {
     var pf = state.p2p.me.profile, st = pf.verify_status || 'none', t = ACC_ST[st] || ACC_ST.none;
+    if (st === 'approved' && kycV2()) t = [t[0], 'حسابك موثّق. حسابات الدفع تعدّلها من «طرق الدفع» مباشرة، أما الاسم والهاتف فيُراجَع تعديلهما قبل اعتماده.'];
     var name = st === 'approved' || st === 'pending' ? (pf.full_name || pf.nickname) : (pf.nickname || 'حسابي');
     $('acc-name').textContent = name; $('acc-av').textContent = String(name || 'ص').trim().charAt(0) || 'ص';
     $('acc-badge').textContent = t[0]; $('acc-badge').className = 'acc-pill ' + (st === 'approved' ? 'ok' : st === 'pending' ? 'wait' : st === 'rejected' ? 'bad' : '');
@@ -99,12 +101,12 @@
     $('acc-hint').textContent = st === 'pending' ? '' : t[1] + (st === 'rejected' && pf.verify_note ? ' السبب: ' + pf.verify_note : '');
     $('acc-hint').hidden = st === 'pending';
     var hasData = st === 'approved' || st === 'pending';
-    $('acc-name2').textContent = pf.full_name || '—'; $('acc-phone').textContent = pf.phone_masked || '—'; $('acc-bank').textContent = pf.bankak_account || '—';
+    $('acc-name2').textContent = pf.full_name || '—'; $('acc-phone').textContent = pf.phone_masked || '—'; $('acc-bank').textContent = pf.bankak_account || '—'; $('acc-bank-row').hidden = kycV2();
     document.querySelectorAll('#acc-data .li:not(#acc-go)').forEach(function (r) { r.hidden = !hasData; });
     $('acc-data-h').textContent = hasData ? 'بيانات التوثيق' : 'التوثيق';
     var go = $('acc-go'); go.hidden = st === 'pending'; go.disabled = false;
     go.querySelector('.t').firstChild.textContent = st === 'approved' ? 'تعديل البيانات' : 'وثّق حسابك';
-    go.querySelector('small').textContent = st === 'approved' ? 'يُراجَع التعديل قبل اعتماده' : 'الاسم ورقم الهاتف وحساب بنكك وصورة الهوية';
+    go.querySelector('small').textContent = st === 'approved' ? 'يُراجَع التعديل قبل اعتماده' : (kycV2() ? 'الاسم ورقم الهاتف وصورة الهوية' : 'الاسم ورقم الهاتف وحساب بنكك وصورة الهوية');
     $('acc-data').hidden = st === 'pending'; $('acc-data-h').hidden = st === 'pending';
     renderAccPm(pf, st);
     var on = !!pf.phone_link, pb = $('acc-phone-btn');

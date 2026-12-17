@@ -1189,3 +1189,65 @@ html.drawer-open,html.drawer-open body{overflow:hidden;overscroll-behavior:none}
 @keyframes pmIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @keyframes pmUp{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion:reduce){.pm-row,.pm-recv-row,.pm-sheet,.pm-chip.on::after,.pm-opt.on .pm-ck::after{animation:none}}
+
+/* ===== الجديد في صُرّة: نافذة مرة واحدة بعد التحديث ===== */
+.wn-sheet{gap:12px;animation:pmUp .35s cubic-bezier(.2,.8,.2,1)}
+.wn-head{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding-top:4px}
+.wn-head h2{font-size:20px;margin:0}
+.wn-badge{width:56px;height:56px;border-radius:18px;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#16a37a,var(--ac));color:var(--on-ac);box-shadow:0 10px 24px -10px var(--ac);animation:wnBadge .6s cubic-bezier(.3,1.5,.5,1) both}
+.wn-badge .i{width:28px;height:28px}
+.wn-list{display:flex;flex-direction:column;gap:4px;margin:4px 0 6px}
+.wn-item{display:flex;align-items:flex-start;gap:12px;padding:10px 4px;animation:pmIn .35s both;animation-delay:calc(180ms + var(--i,0) * 90ms)}
+.wn-item+.wn-item{border-top:1px solid var(--line)}
+.wn-ic{width:38px;height:38px;flex-shrink:0;border-radius:12px;display:flex;align-items:center;justify-content:center;background:var(--ok-bg);color:var(--ac)}
+.wn-ic .i{width:20px;height:20px}
+.wn-ic.wn-pay{background:color-mix(in srgb,#7c3aed 12%,transparent);color:#7c3aed}
+.wn-ic.wn-spark{background:var(--warn-bg);color:var(--warn)}
+.wn-tx{display:flex;flex-direction:column;gap:2px;min-width:0}
+.wn-tx b{font-size:15px}
+.wn-tx span{font-size:13px;line-height:1.7;color:var(--mu)}
+@keyframes wnBadge{0%{transform:scale(.4) rotate(-12deg);opacity:0}100%{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.wn-sheet,.wn-badge,.wn-item{animation:none}}
+
+/* ===== ملف التاجر (بعد 1.0.14): رأس واضح، ثلاثة أرقام كبيرة، وتفاصيل بدل الشرطات ===== */
+.tr-head{position:relative;overflow:hidden;background:linear-gradient(160deg,var(--ok-bg),var(--s1) 70%);animation:pmIn .3s both}
+.tr-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tr-stat{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:12px 8px;display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center;min-width:0;animation:pmIn .3s both;animation-delay:calc(60ms + var(--i,0) * 60ms)}
+.tr-stat b{font-size:19px;font-weight:800;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tr-stat b.soft{font-size:15px;color:var(--warn)}
+.tr-stat span{font-size:11.5px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tr-rows{padding:2px 14px;display:flex;flex-direction:column;animation:pmIn .3s both;animation-delay:220ms}
+.tr-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 0;font-size:13.5px;min-width:0}
+.tr-row+.tr-row{border-top:1px solid var(--line)}
+.tr-row span{color:var(--mu)}
+.tr-row b{font-weight:700;white-space:nowrap}
+.tr-row b.soft{color:var(--mu);font-weight:600}
+.tr-row b.ok{color:var(--ac)}
+.tr-row b.err{color:var(--err)}
+.tr-new{display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:var(--warn-bg);color:var(--warn);font-size:12.5px;line-height:1.7}
+.tr-new .i{width:16px;height:16px;flex-shrink:0;margin-top:3px}
+@media (prefers-reduced-motion:reduce){.tr-head,.tr-stat,.tr-rows{animation:none}}
+
+/* ===== التوثيق: هوية فقط، بخطوات واضحة ===== */
+.ver-form{display:flex;flex-direction:column;gap:12px}
+.ver-hero{display:flex;gap:12px;align-items:center;padding:14px;border-radius:20px;background:linear-gradient(135deg,color-mix(in srgb,var(--ac) 16%,var(--s1)),var(--s1));border:1px solid color-mix(in srgb,var(--ac) 28%,var(--line));animation:pmIn .35s ease both}
+.ver-hero b{display:block;font-size:16px;margin-bottom:2px}
+.ver-hero p{margin:0;font-size:13px;line-height:1.7;color:var(--mu)}
+.ver-badge{width:46px;height:46px;flex-shrink:0;border-radius:14px;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--ac) 20%,transparent)}
+.ver-badge svg{width:26px;height:26px;fill:none;stroke:var(--ac);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.ver-why{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.ver-why li{position:relative;padding-inline-start:24px;font-size:13px;line-height:1.7;color:var(--mu);animation:pmIn .35s ease both}
+.ver-why li:nth-child(2){animation-delay:.05s}.ver-why li:nth-child(3){animation-delay:.1s}
+.ver-why li::before{content:"";position:absolute;inset-inline-start:2px;top:5px;width:14px;height:14px;border-radius:50%;background:color-mix(in srgb,var(--ac) 22%,transparent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232BD9A0' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 12 4 4 8-8'/%3E%3C/svg%3E") center/10px no-repeat}
+.ver-card{display:flex;flex-direction:column;gap:8px;padding:14px;animation:pmIn .35s ease both}
+.ver-card+.ver-card{animation-delay:.06s}
+.ver-sec{font-size:12px;font-weight:700;color:var(--ac);letter-spacing:.2px}
+.ver-acct-w{display:flex;flex-direction:column;gap:8px}
+.ver-pick{display:flex;align-items:center;justify-content:center;min-height:132px;border-radius:16px;border:1.5px dashed color-mix(in srgb,var(--ac) 45%,var(--line));background:color-mix(in srgb,var(--ac) 5%,transparent);cursor:pointer;text-align:center;padding:12px;transition:background .2s,border-color .2s}
+.ver-pick:active{background:color-mix(in srgb,var(--ac) 12%,transparent)}
+.ver-pick-t{display:flex;flex-direction:column;align-items:center;gap:4px}
+.ver-pick-t .i{width:34px;height:34px;color:var(--ac);margin-bottom:2px}
+.ver-pick-t b{font-size:14px}
+.ver-pick-t small{font-size:12px;color:var(--mu);line-height:1.6;max-width:240px}
+#ver-prev{max-width:100%;max-height:190px;border-radius:12px;animation:pmPop .3s ease both}
+@media (prefers-reduced-motion:reduce){.ver-hero,.ver-why li,.ver-card,#ver-prev{animation:none}}

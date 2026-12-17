@@ -236,7 +236,8 @@ export function validateKyc(p: Record<string, unknown>) {
   const bankak_account = String(p.bankak_account || '').replace(/\s/g, '');
   if (full_name.length < 6 || full_name.split(' ').length < 2 || full_name.length > 60) throw new Error('BAD_FULL_NAME');
   if (!/^0\d{9}$/.test(phone)) throw new Error('BAD_PHONE');
-  if (!/^\d{4,30}$/.test(bankak_account)) throw new Error('BAD_BANKAK_ACCOUNT');
+  // التوثيق (بعد 1.0.14) للهوية فقط: حساب بنكك اختياري هنا، ويُضاف مع بقية الطرق في «حساباتي» بالاسم الموثّق
+  if (bankak_account && !/^\d{4,30}$/.test(bankak_account)) throw new Error('BAD_BANKAK_ACCOUNT');
   const img = String(p.id_image || '');
   const m = img.match(/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/);
   if (!m) throw new Error('BAD_ID_IMAGE');
@@ -631,7 +632,15 @@ export function cleanSavedMethods(list: unknown): Array<{ m: string; acct: strin
   }
   return out;
 }
-// الطرق التي يملكها المستخدم: بنكك من التوثيق، والباقي من المحفوظ
+// حساب بنكك في «حساباتي»: undefined = بلا تغيير (تطبيق قديم)، '' أو null = حذف، نص = رقم جديد بنفس الاسم الموثّق
+export function cleanBankakUpdate(v: unknown): string | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null || v === '') return null;
+  const a = String(v).replace(/[\s-]/g, '');
+  if (!/^\d{4,30}$/.test(a)) throw new Error('BAD_PAY_ACCOUNT');
+  return a;
+}
+// الطرق التي يملكها المستخدم: بنكك من عمود bankak_account، والباقي من المحفوظ
 export function ownedMethods(profile: { bankak_account?: unknown; pay_methods?: unknown }): string[] {
   const own = new Set<string>();
   if (profile?.bankak_account) own.add('bankak');

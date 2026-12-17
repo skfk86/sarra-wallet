@@ -460,21 +460,23 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     pub.phone_masked = L.maskPhone(profile.phone);
     pub.pay_methods = Array.isArray(profile.pay_methods) ? profile.pay_methods : [];
     delete pub.id_doc_path; delete pub.phone; delete pub.prev_kyc;
-    return { profile: pub, is_admin: ADMINS.includes(me), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range: L.priceRange(rate), max_offers: L.MAX_ACTIVE_OFFERS, max_window: MAX_WINDOW, max_trade: Number(MAX_PAYOUT), new_buyer_max: Number(L.NEW_BUYER_MAX_USDT), new_buyer_trades: L.NEW_BUYER_TRADES, release_window_min: RELEASE_WINDOW_MIN, pay_on: await getPayOn(), pay_owned: L.ownedMethods(profile) };
+    return { profile: pub, is_admin: ADMINS.includes(me), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range: L.priceRange(rate), max_offers: L.MAX_ACTIVE_OFFERS, max_window: MAX_WINDOW, max_trade: Number(MAX_PAYOUT), new_buyer_max: Number(L.NEW_BUYER_MAX_USDT), new_buyer_trades: L.NEW_BUYER_TRADES, release_window_min: RELEASE_WINDOW_MIN, pay_on: await getPayOn(), pay_owned: L.ownedMethods(profile), kyc_v2: true };
   }
 
   // طرق الدفع المحفوظة (زي بايننس): تُحفظ مرة وتُختار لكل إعلان. بنكك من التوثيق، والاسم دائماً الاسم الموثّق
   if (action === 'paymethods.set') {
     if (profile.verify_status !== 'approved') throw new Error('VERIFY_REQUIRED');
     const list = L.cleanSavedMethods(p.methods);
-    const owned = L.ownedMethods({ bankak_account: profile.bankak_account, pay_methods: list });
+    // بنكك (بعد 1.0.14) يُعدَّل هنا كبقية الطرق بالاسم الموثّق نفسه، بلا مراجعة جديدة. التطبيق القديم لا يرسل bankak فيبقى كما هو
+    const bk = L.cleanBankakUpdate(p.bankak), bankak = bk === undefined ? profile.bankak_account : bk;
+    const owned = L.ownedMethods({ bankak_account: bankak, pay_methods: list });
     // لا تُحذف طريقة يستلم عليها إعلان بيع نشط (المشتري سيحوّل لرقم غير موجود)
     const { data: act } = await db.from('offers').select('pay_methods').eq('seller', me).eq('side', 'sell').eq('active', true);
     if ((act || []).some((o) => (Array.isArray(o.pay_methods) && o.pay_methods.length ? o.pay_methods : ['bankak']).some((m: string) => !owned.includes(m)))) throw new Error('METHOD_IN_USE');
-    const { error } = await db.from('profiles').update({ pay_methods: list }).eq('address', me);
+    const { error } = await db.from('profiles').update({ pay_methods: list, ...(bk === undefined ? {} : { bankak_account: bk }) }).eq('address', me);
     if (error) throw new Error('DB_ERROR');
-    await audit(null, me, 'paymethods_set', { methods: list.map((x) => x.m) });
-    return { pay_methods: list, pay_owned: owned };
+    await audit(null, me, 'paymethods_set', { methods: list.map((x) => x.m), ...(bk === undefined ? {} : { bankak: bk ? 'set' : 'removed' }) });
+    return { pay_methods: list, pay_owned: owned, bankak_account: L.maskAccount(bankak) };
   }
 
   // إشعارات Firebase: الجهاز يسجّل رمزه، والعناوين تؤخذ من الطلب الموقّع وملفك (لا يمكن تسجيل محفظة غيرك)
@@ -523,14 +525,14 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     if (upErr) throw new Error('UPLOAD_FAILED');
     if (profile.id_doc_path) await db.storage.from('kyc').remove([profile.id_doc_path]);
     await db.from('profiles').update({
-      verify_status: 'pending', full_name: v.full_name, phone: v.phone, bankak_account: v.bankak_account, id_doc_path: path, verify_note: null,
+      verify_status: 'pending', full_name: v.full_name, phone: v.phone, bankak_account: v.bankak_account || profile.bankak_account || null, id_doc_path: path, verify_note: null,
       phone_link_pref: p.phone_link !== false, ...(L.isEvmAddr(p.evm) && String(p.evm).toLowerCase() !== String(profile.evm_address || '').toLowerCase() && provenEvm(p, me) ? { evm_address: provenEvm(p, me) } : {}),
       prev_kyc: changing ? { full_name: profile.full_name, phone: profile.phone, bankak_account: profile.bankak_account, verified_at: profile.verified_at } : null
     }).eq('address', me);
     if (changing) await db.from('offers').update({ active: false }).eq('seller', me).eq('active', true);
     await audit(null, me, changing ? 'verify_change' : 'verify_submit');
     // بلا اسم أو رقم في نص الإشعار (يظهر على شاشة القفل): التفاصيل في لوحة الأدمن
-    await pushTo(ADMINS, changing ? 'طلب تغيير حساب بنكك' : 'طلب توثيق جديد', 'افتح لوحة الأدمن ← طلبات التوثيق للمراجعة.', 'verify-admin', 'verify-admin');
+    await pushTo(ADMINS, changing ? (v.bankak_account && v.bankak_account !== profile.bankak_account ? 'طلب تغيير حساب بنكك' : 'طلب تعديل بيانات توثيق') : 'طلب توثيق جديد', 'افتح لوحة الأدمن ← طلبات التوثيق للمراجعة.', 'verify-admin', 'verify-admin');
     return { ok: true, verify_status: 'pending' };
   }
 
@@ -593,9 +595,13 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     if (isRestricted(profile)) throw new Error('RESTRICTED');
     // لا إعلان بيع بدون توثيق، وحساب بنكك هو الحساب الموثّق نفسه
     if (profile.verify_status !== 'approved') throw new Error('VERIFY_REQUIRED');
-    const v = L.validateOffer({ ...p, bankak_name: profile.full_name, bankak_account: profile.bankak_account }, MIN_TRADE);
+    // لقطة الاسم والرقم في الإعلان: من أول طريقة في الإعلان يملكها، أو أي طريقة محفوظة (بعد فك التوثيق من بنكك قد لا يكون عنده بنكك)
+    const owned0 = L.ownedMethods(profile);
+    const payMethods = L.offerPayMethods(p.pay_methods, p.side === 'buy' ? 'buy' : 'sell', await getPayOn(), owned0);
+    const d0 = [...payMethods, ...owned0].map((m) => L.payDetails(m, profile)).find(Boolean);
+    if (!d0) throw new Error('PAY_METHOD_NOT_SAVED');
+    const v = L.validateOffer({ ...p, bankak_name: d0.name, bankak_account: d0.acct }, MIN_TRADE);
     if (v.pay_window_min > MAX_WINDOW) throw new Error('BAD_WINDOW');
-    const payMethods = L.offerPayMethods(p.pay_methods, v.side, await getPayOn(), L.ownedMethods(profile));
     // سقف التحويل (payoutGuard): إعلان أو صفقة فوقه تتموّل ثم يفشل تحريرها، فنرفضها من البداية
     if (Number(v.max_usdt) > Number(MAX_PAYOUT)) throw new Error('MAX_TOO_HIGH');
     // إعلان شراء من حساب جديد: صاحبه هو المشتري، فحدّه الأعلى لا يتجاوز سقف المشتري الجديد
@@ -678,11 +684,10 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     if (network === 'BEP20' && (!L.isEvmAddr(sellerEvm) || !L.isEvmAddr(buyerEvm))) throw new Error(L.isEvmAddr(me === seller ? sellerEvm : buyerEvm) ? 'OFFER_UNAVAILABLE' : 'EVM_REQUIRED');
     // تفاصيل الدفع لطريقة الطلب: الاسم الموثّق للبائع ورقمه في هذه الطريقة (لقطة ثابتة داخل الطلب)
     let payName = offer.bankak_name, payAccount = offer.bankak_account;
-    if (side === 'sell' && payMethod !== 'bankak') {
+    if (side === 'sell') {
       const { data: spf } = await db.from('profiles').select('full_name,bankak_account,pay_methods').eq('address', seller).maybeSingle();
       const d = spf && L.payDetails(payMethod, spf);
-      if (!d) throw new Error('OFFER_UNAVAILABLE');
-      payName = d.name; payAccount = d.acct;
+      if (d) { payName = d.name; payAccount = d.acct; } else if (payMethod !== 'bankak' || !payAccount) throw new Error('OFFER_UNAVAILABLE');
     }
     if (side === 'buy') {
       if (profile.verify_status !== 'approved') throw new Error('VERIFY_REQUIRED');
