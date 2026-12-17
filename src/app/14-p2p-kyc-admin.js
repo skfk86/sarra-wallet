@@ -628,8 +628,11 @@
       b.innerHTML = b._html; b.disabled = false; b.classList.remove('busy'); b.removeAttribute('aria-busy');
     }
   }
-  function actionBtn(label, kind, fn, icon) {
-    var b = el('button', null, label); b.type = 'button';
+  // النص داخل span في سطر واحد (كان زر الإلغاء ينكسر سطرين على 360). full: النص الكامل لقارئ الشاشة لو اختصرنا الظاهر
+  function actionBtn(label, kind, fn, icon, full) {
+    var b = el('button'); b.type = 'button';
+    var t = el('span', null, label); t.className = 'bn-bl'; b.appendChild(t);
+    if (full) { b.setAttribute('aria-label', full); b.title = full; }
     if (icon) { b.insertBefore(oIcon(icon, 18), b.firstChild); b.style.display = 'flex'; b.style.alignItems = 'center'; b.style.justifyContent = 'center'; b.style.gap = '8px'; }
     b.className = 'btn ' + (kind === 'primary' ? 'btn-primary' : 'btn-ghost');
     if (kind === 'danger') b.style.cssText = 'color:var(--err)';
@@ -816,7 +819,7 @@
       actionBtn('تحقق من الإيداع', 'ghost', function () { refreshOrder('order.refresh'); });
     }
     var rc = o.receipts || 0;
-    if (role === 'buyer' && ['funded', 'paid'].indexOf(s) >= 0 && rc < 3) actionBtn(rc ? 'رفع إيصال آخر (' + rc + '/3)' : 'رفع إيصال تحويل ' + PM.name, s === 'funded' ? 'ghost' : 'primary', pickReceipt, 'clip');
+    if (role === 'buyer' && ['funded', 'paid'].indexOf(s) >= 0 && rc < 3) actionBtn(rc ? 'رفع إيصال آخر (' + rc + '/3)' : 'رفع إيصال', s === 'funded' ? 'ghost' : 'primary', pickReceipt, 'clip', rc ? null : 'رفع إيصال تحويل ' + PM.name);
     if ((role === 'seller' || role === 'admin') && rc && s !== 'disputed') actionBtn('عرض إيصال الدفع (' + rc + ')', 'ghost', showReceipts, 'receipt');
     if (role === 'buyer' && s === 'funded') actionBtn('حوّلت المبلغ عبر ' + PM.name, 'primary', function () { doAction('mark_paid', 'هل حوّلت ' + fmt(o.total_sdg) + ' ج.س فعلاً عبر ' + PM.name + ' إلى حساب البائع؟ الادعاء الكاذب يؤدي لحظر حسابك.'); });
     if (role === 'seller' && (s === 'funded' || s === 'paid')) actionBtn('استلمت المبلغ · حرّر USDT', 'primary', function () { doAction('release', 'تأكد أن ' + fmt(o.total_sdg) + ' ج.س وصلت فعلاً إلى حسابك في ' + PM.name + (o.buyer_name ? ' من حساب باسم «' + o.buyer_name + '»' : '') + '. لا يمكن التراجع بعد التحرير.', true); });
@@ -825,7 +828,7 @@
       if (!reason) return; state.p2p.reason = reason; doAction('dispute');
     });
     if (s === 'awaiting_deposit' && role !== 'admin') actionBtn('إلغاء الطلب', 'danger', function () { doAction('cancel', 'إلغاء الطلب؟'); });
-    if (role === 'buyer' && s === 'funded') actionBtn('إلغاء الطلب (يعود USDT للبائع)', 'danger', function () { doAction('cancel', 'إلغاء الطلب؟ لا تلغِ إن كنت قد حوّلت المبلغ. يُعاد USDT للبائع بعد خصم ' + netFeeOf(o) + ' USDT رسوم الشبكة. بعد إلغاءين كهذين في اليوم يتوقف فتح طلبات جديدة مؤقتاً.'); });
+    if (role === 'buyer' && s === 'funded') actionBtn('إلغاء الطلب', 'danger', function () { doAction('cancel', 'إلغاء الطلب؟ لا تلغِ إن كنت قد حوّلت المبلغ. يُعاد USDT للبائع بعد خصم ' + netFeeOf(o) + ' USDT رسوم الشبكة. بعد إلغاءين كهذين في اليوم يتوقف فتح طلبات جديدة مؤقتاً.'); }, null, 'إلغاء الطلب، يعود USDT للبائع');
     if (role === 'seller' && s === 'funded' && o.pay_deadline && Date.now() > Date.parse(o.pay_deadline)) actionBtn('انتهت المهلة · استرد USDT', 'danger', function () { doAction('cancel', 'استرداد USDT وإلغاء الطلب؟ يُخصم ' + netFeeOf(o) + ' USDT رسوم شبكة الإرسال من المبلغ المُعاد.', true); });
     if (role === 'admin') {
       // فشل سابق مجهول النتيجة: قد يكون OxaPay أرسل المال فعلاً، فإعادة المحاولة قد تدفع مرتين

@@ -151,11 +151,17 @@ async def main():
     # تصميم 4: الترتيب. أحسن سعر (الأرخص أولاً) هو الافتراضي، ثم أسرع تحرير، ثم أكتر صفقات
     names=lambda: pg.eval_on_selector_all('#p2p-list .ad-top b','e=>e.map(x=>x.textContent)')
     n=await names(); assert n.index('ود_الخرطوم')<n.index('تاجر_كبير'), n; step('ترتيب افتراضي بأحسن سعر')
-    await pg.click('[data-p2psort=fast]'); n=await names(); assert n.index('تاجر_كبير')<n.index('ود_الخرطوم'), n; step('ترتيب بأسرع تحرير')
-    await pg.click('[data-p2psort=trades]'); n=await names(); assert n.index('ود_الخرطوم')<n.index('تاجر_كبير'), n; step('ترتيب بأكتر صفقات')
-    assert 'يحرّر خلال ~4 د' not in await pg.inner_text('#p2p-list'); await pg.click('[data-p2psort=fast]')
+    # الترتيب زر صغير يفتح قائمة (بعد 1.0.14): يفتح، لا يخرج عن الشاشة، ويقفل بالاختيار
+    async def sort(k):
+      await pg.click('#p2p-sort-btn'); await pg.wait_for_selector('#p2p-sort:not([hidden])'); await pg.click(f'[data-p2psort={k}]')
+      assert await pg.is_hidden('#p2p-sort') and await pg.get_attribute('#p2p-sort-btn','aria-expanded')=='false'
+    await pg.click('#p2p-sort-btn'); assert await pg.get_attribute('#p2p-sort-btn','aria-expanded')=='true'; await pg.wait_for_timeout(300); await no_overflow('قائمة الترتيب مفتوحة')
+    await pg.keyboard.press('Escape'); assert await pg.is_hidden('#p2p-sort'); step('قائمة الترتيب تفتح وتقفل بـ Esc')
+    await sort('fast'); assert await pg.text_content('#p2p-sort-l')=='أسرع تحرير'; n=await names(); assert n.index('تاجر_كبير')<n.index('ود_الخرطوم'), n; step('ترتيب بأسرع تحرير')
+    await sort('trades'); n=await names(); assert n.index('ود_الخرطوم')<n.index('تاجر_كبير'), n; step('ترتيب بأكتر صفقات')
+    assert 'يحرّر خلال ~4 د' not in await pg.inner_text('#p2p-list'); await sort('fast')
     assert 'يحرّر خلال ~4 د' in await pg.inner_text('#p2p-list'); step('زمن التحرير يظهر في الكرت عند الترتيب بأسرع تحرير')
-    await pg.click('[data-p2psort=price]')
+    await sort('price')
     # ملف التاجر: الضغط على الاسم يفتح سمعته كاملة وإعلاناته
     t=await pg.inner_text('#p2p-list'); assert '👍' not in t and 'عضو منذ' not in t, t; step('الكرت مختصر: التقييم وتاريخ الانضمام في الملف')
     await pg.click('#p2p-list .ad-who >> nth=0'); await pg.wait_for_timeout(800)

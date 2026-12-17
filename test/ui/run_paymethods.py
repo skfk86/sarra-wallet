@@ -94,6 +94,10 @@ async def main():
     assert chips==['كل الطرق','بنكك','برافو'], chips; step('فلتر الطرق: كل الطرق · بنكك · برافو')
     t=await pg.inner_text('#p2p-list'); assert 'برافو_بس' in t and 'الاتنين' in t and 'بنكك_بس' in t and 'فوري_مقفول' not in t, t; step('إعلان بطريقة مقفولة (فوري) ما بيظهر')
     assert await pg.locator('#p2p-list .ad-pm').count()==3; step('كل كرت يعرض طرقه')
+    # بعد 1.0.14: الترتيب وفلتر الطرق في صف واحد، ووسوم الطرق جنب السعر
+    row=await pg.evaluate("(()=>{const a=document.getElementById('p2p-sort-btn').getBoundingClientRect(),b=document.getElementById('p2p-pm').getBoundingClientRect();return Math.abs((a.top+a.bottom)/2-(b.top+b.bottom)/2)<4})()")
+    assert row; step('زر الترتيب وفلتر الطرق في صف واحد')
+    assert await pg.locator('#p2p-list .ad-pr .ad-pm').count()==3; step('وسوم الطرق جنب السعر')
     await both('pm-market')
     await pg.click('#p2p-pm .pm-f[data-pm=bravo]'); await pg.wait_for_timeout(300)
     t=await pg.inner_text('#p2p-list'); assert 'برافو_بس' in t and 'الاتنين' in t and 'بنكك_بس' not in t, t

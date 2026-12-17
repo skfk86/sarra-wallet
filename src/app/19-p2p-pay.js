@@ -35,6 +35,8 @@
     var on = payOn(), box = $('p2p-pm');
     if (on.indexOf(state.p2p.pm) < 0) state.p2p.pm = 'all';
     box.hidden = on.length < 2 || state.p2p.tab === 'mine';
+    // طريقة واحدة بس: زر الترتيب وحده في الصف، فيظهر اسمه كاملاً
+    $('p2p-tools').classList.toggle('solo', box.hidden);
     if (box.hidden) return;
     box.textContent = '';
     ['all'].concat(on).forEach(function (id) {
@@ -49,9 +51,10 @@
       box.appendChild(b);
     });
   }
+  // وسوم الطرق جنب السعر: لون الطريقة خلفية خفيفة وشريط، والطريقة المفلترة أوضح
   function adPmRow(o) {
     var on = payOn(); if (on.length < 2) return null;
-    var row = el('div'); row.className = 'ad-pm';
+    var row = el('div'); row.className = 'ad-pm'; row.setAttribute('aria-label', 'طرق الدفع');
     SarraLogic.usableMethods(o, on).forEach(function (id) {
       var t = el('span'); t.className = 'pm-tag' + (state.p2p.pm === id ? ' hit' : ''); t.style.setProperty('--pm', pmOf(id).color);
       t.appendChild(el('i')); t.appendChild(el('span', null, pmOf(id).name)); row.appendChild(t);
