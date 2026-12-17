@@ -116,7 +116,7 @@ async def main():
     await pg.click('#buy-go'); await pg.wait_for_timeout(1500)
     assert st['last_order'].get('pay_method')=='bravo', st['last_order']; step('الطلب يُرسل الطريقة المختارة (برافو)')
     assert await vis('s-order') and await vis('ord-bank'); assert await pg.inner_text('#ord-pm-name')=='برافو' and '0911223344' in await pg.inner_text('#ord-bacct'); step('شاشة الطلب: برافو مع اسم ورقم حساب البائع')
-    assert await pg.locator('#ord-actions button:text-is("حوّلت المبلغ عبر برافو")').count()==1; step('زر «حوّلت المبلغ عبر برافو»')
+    assert await pg.locator('#ord-actions button:has-text("حوّلت المبلغ عبر برافو")').count()==1; step('زر «حوّلت المبلغ عبر برافو»')
     assert 'برافو' in await pg.inner_text('#ord-hero'); step('رأس الطلب يذكر الطريقة')
     await both('pm-order')
     await pg.click('#s-order [data-back]'); await pg.wait_for_timeout(400)
