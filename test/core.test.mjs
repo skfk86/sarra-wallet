@@ -353,6 +353,10 @@ await t('عرض بانزلاق مفرط أو حد أدنى منخفض يُرفض
   bad((q) => { q.action.slippage = 0.2; }, 'slippage');
   bad((q) => { q.toAmount = '100'; q.toAmountMin = '50'; }, 'minOut');
   const q = goodQ(); q.action.slippage = 0.005; q.toAmount = '100'; q.toAmountMin = '99.5'; W.checkBridgeQuote(q, ctx);
+  // الحد ضُيّق: انزلاق 3% أو حد أدنى 96% كانا يُقبلان (حد 5%) وصارا يُرفضان
+  bad((q) => { q.action.slippage = 0.03; }, 'slippage');
+  bad((q) => { q.toAmount = '100'; q.toAmountMin = '96'; }, 'minOut');
+  const q2 = goodQ(); q2.action.slippage = 0.02; q2.toAmount = '100'; q2.toAmountMin = '97.5'; W.checkBridgeQuote(q2, ctx);
 });
 await t('عرض ناقص الحقول يُرفض (لا تساهل عند غياب حقل)', () => {
   bad((q) => { q.action = {}; }, 'amount');

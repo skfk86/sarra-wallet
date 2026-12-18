@@ -12,7 +12,7 @@
     try {
       r.time = r.time || Date.now(); r.id = r.txid || ('L' + r.time + Math.random().toString(36).slice(2, 6));
       var l = lhAll().filter(function (x) { return x.id !== r.id; }); l.unshift(r);
-      localStorage.setItem(lhKey(), JSON.stringify(lhFresh(l)));
+      lsSaveRecord(lhKey(), JSON.stringify(lhFresh(l)));
       state.historyCache = null; state.fetchedAt.history = 0;
     } catch (e) {}
     vaultSoon();
@@ -63,7 +63,7 @@
       var r = await p2p('vault.get', {}); if (!r || !r.blob) { state.vaultOk = 1; if (lhAll().length || trAll().length) vaultSoon(); return; }
       var v = await core.vaultOpen(r.blob);
       var lh0 = lhAll(), tr0 = trAll(), lh = vMerge(lh0, v.lh, 300), tr = vMerge(tr0, v.tr, 500);
-      try { localStorage.setItem(lhKey(), JSON.stringify(lh)); localStorage.setItem(trKey(), JSON.stringify(tr)); } catch (e) {}
+      lsSaveRecord(lhKey(), JSON.stringify(lh)); lsSaveRecord(trKey(), JSON.stringify(tr));
       state.vaultOk = 1;
       if (lh.length !== lh0.length || tr.length !== tr0.length) { state.historyCache = null; state.fetchedAt.history = 0; if (state.stack[state.stack.length - 1] === 'trade') renderTrade(); }
       if (lh.length !== (v.lh || []).length || tr.length !== (v.tr || []).length) vaultSoon(); // عندنا ما ليس في الخزنة

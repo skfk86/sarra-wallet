@@ -26,7 +26,7 @@ def tron_raw(owner,contract,data,call_value=0,fee=150000000):
   return raw.hex(), hashlib.sha256(raw).hexdigest()
 def act(q,to=None): return {'fromAmount':q['fromAmount'],'toAddress':to or q['toAddress'],'fromAddress':q['fromAddress'],'fromChainId':cid(q['fromChain']),'toChainId':cid(q['toChain']),'fromToken':{'address':q['fromToken']},'toToken':{'address':q['toToken']},'slippage':0.005}
 def evm_data(q):
-  if q['fromChain']==q['toChain']: return LA.swap(q['toAddress'], int(q['fromAmount'])//10**12*97//100, q['fromToken'], q['toToken'], int(q['fromAmount']))
+  if q['fromChain']==q['toChain']: return LA.swap(q['toAddress'], int(q['fromAmount'])//10**12*985//1000, q['fromToken'], q['toToken'], int(q['fromAmount']))
   return LA.bridge(q['fromToken'], q['toAddress'] if q['toAddress'].startswith('0x') else LA.NON_EVM, int(q['fromAmount']), cid(q['toChain']))
 async def lifi(route):
   u=urlparse(route.request.url); q={k:v[0] for k,v in parse_qs(u.query).items()}
@@ -40,7 +40,7 @@ async def lifi(route):
         'fromAmountUSD':str(int(q['fromAmount'])/10**6),'approvalAddress':APPR,'feeCosts':[{'amountUSD':'0.40'}],'gasCosts':[{'amountUSD':'1.10'}],'executionDuration':60},
         'action':act(q),
         'transactionRequest':{'customData':{'tronTransaction':{'txID':txid,'raw_data':{'contract':[{'type':'TriggerSmartContract','parameter':{'value':{'owner_address':ME_T,'contract_address':APPR,'call_value':0}}}]},'raw_data_hex':rh}}}})
-    return await route.fulfill(json={'tool':'allbridge','estimate':{'toAmount':str(int(q['fromAmount'])//10**12*99//100),'toAmountMin':str(int(q['fromAmount'])//10**12*97//100),'fromAmountUSD':str(int(q['fromAmount'])/10**18),'approvalAddress':DIA,
+    return await route.fulfill(json={'tool':'allbridge','estimate':{'toAmount':str(int(q['fromAmount'])//10**12*99//100),'toAmountMin':str(int(q['fromAmount'])//10**12*(985 if q['fromChain']==q['toChain'] else 970)//1000),'fromAmountUSD':str(int(q['fromAmount'])/10**18),'approvalAddress':DIA,
         'feeCosts':[],'gasCosts':[{'amountUSD':'0.05','amount':'80000000000000'}],'executionDuration':300},
         'action':dict(act(q,'TEvilZ4bR8xLkP2vN9cW3jH5sD6fGa19xKf' if EVIL['on']=='dest' else None),**({'toChainId':1} if EVIL['on']=='chain' else {})),
         'transactionRequest':{'to':('0x9999999999999999999999999999999999999999' if EVIL['on']=='to' else DIA),'data':('0xdeadbeef'+'00'*64 if EVIL['on']=='recv' else evm_data(q)),'value':'0x0','gasLimit':'0x30d40','chainId':cid(q['fromChain'])}})

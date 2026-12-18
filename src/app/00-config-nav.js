@@ -29,10 +29,24 @@
 
   // ===== التخزين المحلي (JSON آمن: أي خطأ أو وضع خاص يعيد القيمة الافتراضية بدل أن يكسر الشاشة) =====
   function lsJson(k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } }
-  function lsPut(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+  // الشموع والرسوم المصغّرة ورسوم الأسعار كاش يُعاد جلبه: نبقي أحدث CACHE_MAX منه (الشمعة الواحدة نحو 20 ألف حرف)،
+  // وعند امتلاء التخزين نمسحه ونعيد الحفظ بدل أن يفشل حفظ صفقة بصمت (logic/cache.js)
+  var CACHE_MAX = 24;
+  function lsSet(k, s) { return SarraLogic.setWithEvict(localStorage, k, s); }
+  // حفظ سجل لا يُعاد جلبه (صفقات، عمليات): إن فشل حتى بعد مسح الكاش نقول ذلك مرة واحدة بدل الفشل بصمت
+  function lsSaveRecord(k, s) {
+    if (lsSet(k, s)) return true;
+    if (!state.lsFullWarned) { state.lsFullWarned = 1; toast('مساحة التخزين في جهازك ممتلئة، فلم يُحفظ سجل العملية على الجهاز. فرّغ بعض المساحة ثم افتح التطبيق من جديد', true); }
+    return false;
+  }
+  function lsPut(k, v) { try { return lsSet(k, JSON.stringify(v)); } catch (e) { return false; } }
   // ذاكرة مؤقتة بمدة صلاحية: تُحفظ { at, <field>: value } (نفس الشكل القديم، فلا تضيع النسخ المحفوظة)
   function cacheGet(k, ttl, field) { var c = lsJson(k, null); return c && Date.now() - c.at < ttl ? c[field] : null; }
-  function cachePut(k, field, v) { var o = { at: Date.now() }; o[field] = v; lsPut(k, o); }
+  function cachePut(k, field, v) { var o = { at: Date.now() }; o[field] = v; if (lsPut(k, o) && SarraLogic.isCacheKey(k)) SarraLogic.pruneCache(localStorage, k, CACHE_MAX); }
+  // قفل المعاملة: كل عملية تأخذ رمزاً خاصاً بها وتفك قفلها هي فقط. متابعة التأكيد قد تطول دقائق بعد فك القفل،
+  // وفي أثنائها قد تبدأ عملية أخرى؛ فك القفل في نهاية الأولى كان يفك قفل الثانية وهي تعمل (معاملتان معاً)
+  function txLock() { if (state.txBusy) return null; var t = { at: Date.now() }; state.txBusy = t; return t; }
+  function txUnlock(t) { if (t && state.txBusy === t) state.txBusy = false; }
 
   var core = WalletCore.createCore({ deviceKey: (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.DeviceKey) ? function (o) { return window.Capacitor.Plugins.DeviceKey.get(o || {}).then(function (r) { return r && r.key; }); } : null, network: NETWORK, apiKey: TRONGRID_API_KEY, feeAddress: CFG.feeAddress, feeBps: CFG.feeBps, evm: CFG.evm === true, lifiFee: CFG.lifiFee, lifiSwapFee: CFG.lifiSwapFee, lifiIntegrator: CFG.lifiIntegrator, bridgeMax: CFG.bridgeMax, lifiTron: CFG.lifiTron || '' });
   // ===== الشبكات =====

@@ -170,7 +170,7 @@
           var a = x.spark || (x.sparkline_in_7d && x.sparkline_in_7d.price);
           if (a && a.length > 8) { if (a.length > 41) { var st = a.length / 40, d = []; for (var i = 0; i < 40; i++) d.push(a[Math.floor(i * st)]); d.push(a[a.length - 1]); a = d; } sp[c.cg] = a; }
         });
-        state.prices = p; cachePut('sarra.prices', 'p', p);
+        state.prices = p; state.pricesOkAt = Date.now(); cachePut('sarra.prices', 'p', p);
         if (Object.keys(sp).length) { state.spark = sp; cachePut('sarra.spark', 's', sp); }
         renderBalances();
       }).catch(function () { pricesAt = 0; });

@@ -358,11 +358,11 @@ dl.kv dd{margin:0;font-size:14px;font-weight:600;text-align:left}
 .tr-live{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--up);background:var(--ok-bg);padding:5px 10px;border-radius:999px}
 .tr-live i{width:7px;height:7px;border-radius:50%;background:var(--up);animation:skp 1.6s ease-in-out infinite}
 .tr-live.off{color:var(--mu);background:var(--s2)}.tr-live.off i{background:var(--mu);animation:none}
-.tr-pf{background:linear-gradient(140deg,#0f2a22 0%,#13231d 45%,#101820 100%);color:#fff;border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:6px;box-shadow:0 10px 28px rgba(0,0,0,.18)}
+.tr-pf{background:linear-gradient(140deg,#0f2a22 0%,#13231d 45%,#101820 100%);color:#fff;border-radius:18px;padding:14px 16px;display:flex;flex-direction:column;gap:4px;box-shadow:0 8px 22px rgba(0,0,0,.16)}
 :root[data-theme="light"] .tr-pf{background:linear-gradient(140deg,#0d6b52 0%,#0b8a63 55%,#0f9c71 100%)}
 .tr-pf-top{display:flex;justify-content:space-between;align-items:center;font-size:12px;opacity:.85}
 .tr-eye{background:rgba(255,255,255,.14);border:0;color:#fff;font:inherit;font-size:11px;font-weight:700;padding:6px 10px;border-radius:999px;cursor:pointer}
-.tr-pf>b{font-size:30px;letter-spacing:-.5px;text-align:right}
+.tr-pf>b{font-size:24px;letter-spacing:-.4px;text-align:right}
 .tr-pf-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:6px;padding-top:10px;border-top:1px solid rgba(255,255,255,.14)}
 .tr-pf-row div{display:flex;flex-direction:column;gap:2px;min-width:0}.tr-pf-row span{font-size:11px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tr-pf-row b{font-size:14px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tr-search{display:flex;align-items:center;gap:8px;padding:0 14px}.tr-search input{flex:1;min-width:0;height:46px;background:none;border:0;outline:none;color:var(--tx);font:inherit;font-size:14px}
@@ -840,6 +840,21 @@ body.privacy .tx-end>.ltr,body.privacy #tr-pf-val,body.privacy .tr-pf-row b,body
 .tr-live.down{color:var(--err);background:var(--err-bg)}.tr-live.down i{background:var(--err)}
 .tr-self{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--tx2);background:var(--ok-bg);border:1px solid var(--ok-bd);border-radius:12px;padding:8px 12px}
 .tr-self .i{width:16px;height:16px;flex:none;color:var(--ac)}
+/* بطاقة البداية لمن لم يتداول بعد: بدل بطاقة المحفظة الكبيرة بقيم صفرية */
+.tr-start{display:flex;flex-direction:column;gap:12px;background:var(--s1);border:1px solid var(--line);border-radius:18px;padding:16px}
+.tr-start-h{display:flex;gap:12px;align-items:flex-start}
+.tr-start-h>div{display:flex;flex-direction:column;gap:4px;min-width:0}.tr-start-h b{font-size:16px}.tr-start-h small{font-size:12.5px;color:var(--tx2);line-height:1.7}
+.tr-start-ic{width:40px;height:40px;border-radius:12px;background:var(--ok-bg);color:var(--ac);display:flex;align-items:center;justify-content:center;flex:none}
+.tr-start-ic .i{width:22px;height:22px}
+#s-trade.active .tr-start{animation:pmIn .35s ease both}
+/* إيصال الصفقة أعلى ورقة تفاصيلها */
+.td-rc{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:4px 0 2px}
+.td-rc .okring{width:76px;height:76px}.td-rc .okdot{width:52px;height:52px}
+.okring.bad{background:var(--err-bg);border-color:var(--err-bd)}.okring.bad .okdot{background:var(--err);color:var(--bg)}
+.td-rc b{font-size:18px}.td-rc small{font-size:12.5px;color:var(--tx2);line-height:1.7}
+#od-avail.mask{cursor:pointer;text-decoration:underline dotted}
+button.tr-fav{background:none;border:0;padding:0;font:inherit}
+.tr-row:focus-visible{outline:2px solid var(--ac);outline-offset:-2px}
 .pr-tf button{min-width:0;padding:0 2px}
 .tr-fav{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;margin-inline-end:4px;color:var(--faint);font-size:15px;line-height:1;border-radius:6px;vertical-align:middle;cursor:pointer}
 .tr-fav.on{color:#F5B301}
@@ -1262,4 +1277,4 @@ html.drawer-open,html.drawer-open body{overflow:hidden;overscroll-behavior:none}
 /* السعر الكبير في شاشة الزوج يصغر قليلاً على الشاشات الضيقة بدل أن يزاحم إحصاءات 24 ساعة */
 .pr-top>div:first-child{min-width:0}
 #pr-price{font-size:clamp(22px,8vw,30px);overflow-wrap:anywhere}
-@media (prefers-reduced-motion:reduce){#s-trade.active .tr-pf,#s-trade.active .tr-search,#s-trade.active .tr-tabs{animation:none}}
+@media (prefers-reduced-motion:reduce){#s-trade.active .tr-start,#s-trade.active .tr-pf,#s-trade.active .tr-search,#s-trade.active .tr-tabs{animation:none}}

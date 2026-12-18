@@ -126,6 +126,17 @@
     return '';
   }
 
+  // ما يُحرق من TRX (بالـ sun) لمعاملات تحتاج طاقة energy ونطاقاً bw (بايت)، بعد خصم ما في الحساب مجاناً.
+  // res = getAccountResources، ePrice/bPrice = سعر الطاقة والنطاق من معاملات الشبكة. منطق صافٍ يُختبر وحده
+  function tronBurnSun(energy, bw, res, ePrice, bPrice) {
+    res = res || {};
+    var freeE = Math.max(0, (res.EnergyLimit || 0) - (res.EnergyUsed || 0));
+    var freeB = Math.max(0, (res.freeNetLimit || 0) - (res.freeNetUsed || 0)) + Math.max(0, (res.NetLimit || 0) - (res.NetUsed || 0));
+    return Math.max(0, energy - freeE) * ePrice + (freeB >= bw ? 0 : bw * bPrice);
+  }
+  // طاقة تبديل SunSwap V2 عند تعذّر المحاكاة، وطاقة موافقة USDT لأول مرة (تقديرات محافظة)
+  var SWAP_ENERGY_FALLBACK = 90000, APPROVE_ENERGY = 30000;
+
   var ROUTER_ABI = [
     { type: 'function', name: 'WETH', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address' }] },
     { type: 'function', name: 'getAmountsOut', stateMutability: 'view', inputs: [{ name: 'amountIn', type: 'uint256' }, { name: 'path', type: 'address[]' }], outputs: [{ name: 'amounts', type: 'uint256[]' }] },
@@ -340,6 +351,8 @@
   function routeBad(why) { var e = new Error('ROUTE_MISMATCH'); e.raw = why; return e; }
   function bigOf(x) { try { return BigInt(x); } catch (e) { return null; } }
   // ctx: { chainId, toChainId, toIsEvm, fromAddr }
+  // نطلب انزلاق 0.5%. الحدود هنا أوسع قليلاً لتقبل تقريب المزوّد، وأضيق بكثير من 5% القديمة
+  var SLIP_MAX = 0.02, MIN_OUT_SAME = 0.98, MIN_OUT_BRIDGE = 0.97;
   function checkBridgeQuote(q, ctx) {
     var act = q.action || {}, ft = act.fromToken || {}, tt = act.toToken || {};
     if (bigOf(act.fromAmount) !== q.units) throw routeBad('amount');
@@ -349,11 +362,11 @@
     if (act.fromAddress && !sameAddr(act.fromAddress, ctx.fromAddr)) throw routeBad('fromAddress');
     if (Number(act.fromChainId) !== ctx.chainId) throw routeBad('fromChain');
     if (Number(act.toChainId) !== ctx.toChainId) throw routeBad('toChain');
-    // حماية الانزلاق: نطلب 0.5%، فعرض يسمح بانزلاق أكبر من 5% (أو حد أدنى للاستلام أقل من 95% من المتوقع) يُرفض،
+    // حماية الانزلاق: نطلب 0.5%، فعرض يسمح بانزلاق أكبر من 2% (أو حد أدنى للاستلام أقل من 98% من المتوقع داخل الشبكة، 97% للجسور) يُرفض،
     // لأنه يترك الصفقة مكشوفة لمن يتلاعب بالسعر لحظة التنفيذ (sandwich) فيخسر المستخدم الفرق
     // الحقول إلزامية: عرض بلا انزلاق أو بلا مبلغ متوقع كان يتخطى الفحصين معاً
-    if (act.slippage == null || !(Number(act.slippage) <= 0.05)) throw routeBad('slippage');
-    if (!(Number(q.toAmount) > 0) || !(Number(q.toAmountMin) > 0) || !(Number(q.toAmountMin) >= Number(q.toAmount) * (q.fromNet === q.toNet ? 0.95 : 0.90))) throw routeBad('minOut'); // الجسور رسومها متغيرة، فهامشها أوسع
+    if (act.slippage == null || !(Number(act.slippage) <= SLIP_MAX)) throw routeBad('slippage');
+    if (!(Number(q.toAmount) > 0) || !(Number(q.toAmountMin) > 0) || !(Number(q.toAmountMin) >= Number(q.toAmount) * (q.fromNet === q.toNet ? MIN_OUT_SAME : MIN_OUT_BRIDGE))) throw routeBad('minOut'); // الجسور رسومها متغيرة، فهامشها أوسع قليلاً
     if (q.fromNet === 'tron') return; // معاملة ترون تُفحص في checkTronBridgeTx
     var tx = q.tx || {}, data = String(tx.data || '').toLowerCase();
     if (!sameAddr(tx.to, LIFI_DIAMOND)) throw routeBad('to');
@@ -979,6 +992,38 @@
         return fee >= MIN_FEE_SUN ? fee : 0n;
       },
 
+      // تقدير رسوم الشبكة لتبديل على SunSwap (بـ TRX) قبل التأكيد: طاقة التبديل نفسه (من محاكاة على العقد إن أمكن)،
+      // وموافقة USDT إن لم تكن موجودة، ونطاق معاملة العمولة. يُخصم ما في حسابك من طاقة ونطاق مجانيين.
+      // تقدير فقط: الشبكة قد تختلف قليلاً. approve = تشمل موافقة لأول مرة، simulated = الطاقة من محاكاة فعلية
+      estimateSwapFee: async function (direction, amountStr) {
+        var me = session ? session.address : await this.getAddress();
+        var units = toUnitsFloor(amountStr, 6), path = direction === 'TRX_USDT' ? [net.swap.wtrx, net.usdt] : [net.usdt, net.swap.wtrx];
+        var res = await readRetry(function (k) { return client(null, k).trx.getAccountResources(me); }).catch(function () { return {}; }) || {};
+        var params = await readRetry(function (k) { return client(null, k).trx.getChainParameters(); }).catch(function () { return []; }) || [];
+        var pv = function (key, d) { for (var i = 0; i < params.length; i++) if (params[i] && params[i].key === key && params[i].value) return Number(params[i].value); return d; };
+        var ePrice = pv('getEnergyFee', 100), bPrice = pv('getTransactionFee', 1000);
+        var approve = false, simulated = false, swapE = SWAP_ENERGY_FALLBACK, energy = 0, bw = 420;
+        if (direction === 'USDT_TRX') {
+          var al = await readRetry(function (k) { var tw = client(null, k); tw.setAddress(me); return tw.contract(TRC20_ABI, net.usdt).allowance(me, net.swap.router).call(); }).catch(function () { return null; });
+          approve = al == null || BigInt(al.toString()) < units;
+        }
+        if (!approve) { // المحاكاة تفشل بلا موافقة، فنكتفي حينها بالتقدير المحافظ
+          try {
+            var deadline = Math.floor(Date.now() / 1000) + 600, sim;
+            if (direction === 'TRX_USDT') sim = await readRetry(function (k) { return client(null, k).transactionBuilder.triggerConstantContract(net.swap.router, 'swapExactETHForTokens(uint256,address[],address,uint256)', { callValue: Number(units) },
+              [{ type: 'uint256', value: '1' }, { type: 'address[]', value: path }, { type: 'address', value: me }, { type: 'uint256', value: deadline }], me); });
+            else sim = await readRetry(function (k) { return client(null, k).transactionBuilder.triggerConstantContract(net.swap.router, 'swapExactTokensForETH(uint256,uint256,address[],address,uint256)', {},
+              [{ type: 'uint256', value: units.toString() }, { type: 'uint256', value: '1' }, { type: 'address[]', value: path }, { type: 'address', value: me }, { type: 'uint256', value: deadline }], me); });
+            var used = sim && sim.result && sim.result.result ? Number(sim.energy_used || 0) : 0;
+            if (used > 0) { swapE = Math.ceil(used * 1.15); simulated = true; }
+          } catch (e) { /* نبقى على التقدير المحافظ */ }
+        }
+        energy = swapE + (approve ? APPROVE_ENERGY : 0); if (approve) bw += 345;
+        if (this.feeEnabled()) bw += 270; // معاملة العمولة بعد التبديل: نطاق فقط
+        var sun = tronBurnSun(energy, bw, res, ePrice, bPrice);
+        return { trx: Math.ceil(sun / 1e4) / 100, energy: energy, approve: approve, simulated: simulated };
+      },
+
       quoteSwap: async function (direction, amountStr) {
         if (!(await this.swapSupported())) throw new Error('SWAP_UNAVAILABLE');
         var units = toUnitsFloor(amountStr, 6);
@@ -1004,18 +1049,21 @@
         if (q.outUnits < minOut) throw new Error('PRICE_MOVED');
         var deadline = Math.floor(Date.now() / 1000) + 600;
         var bal = await this.getBalances(session.address);
+        // ما نتركه للرسوم: 15 TRX على الأقل، أو تقدير الرسوم (+10%) إن كان أكبر، حتى لا تفشل المعاملة OUT_OF_ENERGY ويحترق TRX بلا تبديل
+        var self = this, est = await Promise.race([self.estimateSwapFee(direction, amountStr).catch(function () { return null; }), new Promise(function (r) { setTimeout(function () { r(null); }, 10000); })]);
+        var keep = 15000000n; if (est && est.trx > 0) { var ek = BigInt(Math.ceil(est.trx * 1.1 * 1e6)); if (ek > keep) keep = ek; }
         var tw = client(session.privateKey);
         var router = tw.contract(ROUTER_ABI, net.swap.router);
         var txid;
         if (direction === 'TRX_USDT') {
           // نترك 15 TRX على الأقل للرسوم
           var feeIn = this.swapFeeUnits(direction, q.inUnits, minOut);
-          if (q.inUnits + feeIn + 15000000n > bal.trxUnits) throw new Error('INSUFFICIENT_TRX_SWAP');
+          if (q.inUnits + feeIn + keep > bal.trxUnits) throw new Error('INSUFFICIENT_TRX_SWAP');
           txid = await router.swapExactETHForTokens(minOut.toString(), q.path, session.address, deadline)
             .send({ callValue: Number(q.inUnits), feeLimit: FEE_LIMIT_SUN });
         } else {
           if (q.inUnits > bal.usdtUnits) throw new Error('INSUFFICIENT_USDT');
-          if (bal.trxUnits < 15000000n) throw new Error('LOW_TRX_FOR_FEES');
+          if (bal.trxUnits < keep) throw new Error('LOW_TRX_FOR_FEES');
           var usdt = tw.contract(TRC20_ABI, net.usdt);
           var allowance = BigInt((await usdt.allowance(session.address, net.swap.router).call()).toString());
           if (allowance < q.inUnits) {
@@ -1395,7 +1443,7 @@
     INSUFFICIENT_TRX: 'رصيد TRX غير كافٍ',
     PRICE_MOVED: 'تغيّر السعر أكثر من الحد المسموح. راجع المبلغ الجديد وحاول مجدداً',
     APPROVE_PENDING: 'لم تُؤكَّد الموافقة بعد على الشبكة. انتظر دقيقة ثم أعد التبديل',
-    INSUFFICIENT_TRX_SWAP: 'رصيد TRX غير كافٍ. يجب أن يبقى 15 TRX على الأقل للرسوم',
+    INSUFFICIENT_TRX_SWAP: 'رصيد TRX غير كافٍ لهذا المبلغ مع رسوم الشبكة. يجب أن يبقى 15 TRX على الأقل للرسوم، وأكثر إن كانت الرسوم المقدّرة أعلى',
     TRONWEB_NOT_LOADED: 'تعذّر تحميل مكتبة الشبكة'
   };
   function errorText(e) {
@@ -1420,7 +1468,7 @@
   }
 
   var api = {
-    normalizeAddress: normalizeAddress,
+    normalizeAddress: normalizeAddress, tronBurnSun: tronBurnSun,
     evmFees: evmFees, checkBridgeQuote: checkBridgeQuote, checkTronBridgeTx: checkTronBridgeTx, parseTronTrigger: parseTronTrigger,
     EVM_CHAINS: EVM_CHAINS,
     evmFromMnemonic: evmFromMnemonic,

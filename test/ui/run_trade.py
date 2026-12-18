@@ -1,5 +1,5 @@
 # التداول الفوري: السوق، الشموع، التحليل، شراء وبيع BTC على BNB Chain عبر LI.FI (خدمات وهمية)، والربح/الخسارة
-import asyncio, sys, math
+import asyncio, sys, math, re
 from urllib.parse import urlparse, parse_qs
 sys.path.insert(0, __import__('os').path.dirname(__file__))
 import run_evm as E
@@ -82,6 +82,11 @@ async def main():
     await pg.wait_for_timeout(1000)
     t=await pg.inner_text('#tr-list .tr-row[data-sym=BTC]'); assert '61,000.00' in t and '+2.52%' in t, t; print('✓ رسالة البث تحدّث السعر والتغيّر فوراً')
     assert 'من محفظتك مباشرة' in await pg.inner_text('.tr-self'); print('✓ شارة «التبديل يتم من محفظتك مباشرة» في شاشة التداول')
+    assert await pg.is_visible('#tr-start') and await pg.is_hidden('#tr-pf') and await pg.is_visible('#tr-start-go'); print('✓ مستخدم بلا صفقات: بطاقة «ابدأ أول صفقة» بدل بطاقة المحفظة الصفرية')
+    assert await pg.locator('#tr-list button.tr-row').count()==0 and await pg.locator('#tr-list .tr-row[role=button] button.tr-fav').count()>=5; print('✓ الصف عنصر قابل للضغط والنجمة زر حقيقي مستقل')
+    await pg.focus('#tr-list .tr-row[data-sym=BTC]'); await pg.keyboard.press('Enter'); await pg.wait_for_timeout(300)
+    assert await pg.inner_text('#pr-pair')=='BTC/USDT'; await pg.click('#s-pair [data-back]'); await pg.wait_for_timeout(500); print('✓ فتح الزوج من لوحة المفاتيح (Enter)')
+    assert await pg.locator('#pr-usd').count()==0; print('✓ سعر الزوج لا يتكرر في الهيدر')
     await pg.click('#tr-list .tr-row[data-sym=ETH] [data-fav]'); await pg.wait_for_timeout(300)
     await pg.click('#tr-sort [data-sort=fav]'); rows=await pg.eval_on_selector_all('#tr-list .tr-row','e=>e.map(x=>x.dataset.sym)'); assert rows==['ETH'], rows
     assert await pg.locator('#tr-list .tr-row[data-sym=ETH] .tr-fav.on').count()==1; print('✓ المفضلة: النجمة تضيف العملة، وتبويب «المفضلة» يعرضها وحدها')
@@ -126,9 +131,9 @@ async def main():
     lv=(await pg.inner_text('#tr-live')).strip(); assert lv in ('كل 10 ث','غير متصل'), lv; print('✓ انقطاع البث: عودة تلقائية للاستطلاع، والمؤشر «'+lv+'» لا «مباشر»')
     await pg.click('#pr-tf [data-tf="4h"]'); await pg.wait_for_timeout(800); assert await pg.is_hidden('#pr-load'); print('✓ تغيير الإطار الزمني')
     box=await pg.locator('#pr-cv').bounding_box(); await pg.mouse.move(box['x']+100, box['y']+150); await pg.wait_for_timeout(300)
-    o2=await pg.inner_text('#pr-ohlc'); assert '/' in o2, o2; print('✓ المؤشر المتقاطع يعرض شمعة محددة بتاريخها')
+    o2=await pg.inner_text('#pr-ohlc'); assert '،' in o2 and re.search(r'(يناير|فبراير|مارس|أبريل|مايو|يونيو|يوليو|أغسطس|سبتمبر|أكتوبر|نوفمبر|ديسمبر)', o2), o2; print('✓ المؤشر المتقاطع يعرض شمعة محددة بتاريخها بالعربي:', o2.splitlines()[-1])
     await pg.mouse.move(box['x']+box['width']+30, box['y']-60); await pg.wait_for_timeout(300)
-    assert '/' not in await pg.inner_text('#pr-ohlc'); print('✓ الابتعاد عن الشارت يعيد قراءة آخر شمعة')
+    assert '،' not in await pg.inner_text('#pr-ohlc'); print('✓ الابتعاد عن الشارت يعيد قراءة آخر شمعة')
     R=lambda: pg.evaluate("__core.tr().range()")
     r0=await R(); KLN=len(KLCALLS)
     await pg.mouse.move(box['x']+60, box['y']+150); await pg.mouse.down()
@@ -185,21 +190,25 @@ async def main():
       if st and st[0]['status']=='SUCCESS': break
       await pg.wait_for_timeout(500)
     assert st[0]['side']=='buy' and st[0]['sym']=='BTC' and abs(float(st[0]['usdt'])-12)<1e-9 and st[0]['status']=='SUCCESS', st; print('✓ الصفقة محفوظة: شراء BTC بـ 12 USDT')
+    assert abs(float(st[0]['gasUsd'])-0.03)<1e-9, st[0]; print('✓ رسوم الشبكة محفوظة مع الصفقة ($0.03)')
     await pg.wait_for_timeout(500)
+    assert await pg.is_visible('#td-rc') and await pg.inner_text('#td-rc-t')=='تم الشراء' and 'BTC' in await pg.inner_text('#td-qty'), await pg.inner_text('#td-rc-t'); print('✓ إيصال بعد الصفقة: «تم الشراء» مع الكمية والتفاصيل')
+    if SHOTS: await pg.locator('#td-sheet .sheet').screenshot(path=SHOTS+'/receipt.png')
+    await pg.click('#td-close'); await pg.wait_for_timeout(200)
     assert '60,000' in await pg.inner_text('#pr-pos-avg'); print('✓ متوسط سعر الشراء 60,000')
     # السعر يرتفع 10%: الربح يظهر
     PRICE['BTC']=66000.0; await pg.wait_for_timeout(11500)
-    pl=await pg.inner_text('#pr-pos-pl'); assert '+$1.20' in pl, pl; print('✓ الربح غير المحقق:', pl)
-    roi=await pg.inner_text('#pp-roi'); assert roi=='+10.00%', roi; print('✓ نسبة العائد في المركز:', roi)
+    pl=await pg.inner_text('#pr-pos-pl'); assert '+$1.17' in pl, pl; print('✓ الربح غير المحقق بعد خصم رسوم الشبكة:', pl)
+    roi=await pg.inner_text('#pp-roi'); assert roi=='+9.73%', roi; print('✓ نسبة العائد في المركز:', roi)
     await pg.click('.pp-tabs [data-pp=hist]'); await pg.click('#pr-trades .th-row'); await pg.wait_for_timeout(300)
-    tk=await pg.inner_text('#td-kv'); assert '60,000' in tk and '+$1.20' in tk and '+10.00%' in tk, tk; print('✓ تفاصيل الصفقة: سعر التنفيذ والربح منذ الشراء')
+    tk=await pg.inner_text('#td-kv'); assert '60,000' in tk and '+$1.17' in tk and '+10.00%' in tk and 'رسوم الشبكة' in tk, tk; print('✓ تفاصيل الصفقة: سعر التنفيذ والربح منذ الشراء')
     if SHOTS: await pg.locator('#td-sheet .sheet').screenshot(path=SHOTS+'/trade-detail.png')
     # وضع الإخفاء في التداول: تفاصيل الصفقة وقائمة الصفقات والمركز
     await pg.evaluate("localStorage.setItem('sarra.hide','1')"); await pg.evaluate("document.querySelector('#td-sheet').classList.remove('show')")
     await pg.evaluate("(function(){var b=document.querySelector('#toggle-bal'); if(b && b.getAttribute('aria-pressed')!=='true') b.click();})()"); await pg.wait_for_timeout(200)
     await pg.click('#pr-trades .th-row'); await pg.wait_for_timeout(300)
     hk=await pg.inner_text('#td-qty')+await pg.inner_text('#td-kv')+await pg.inner_text('#pr-trades')
-    assert '0.0002' not in hk and '+$1.20' not in hk and '12.00' not in hk, hk; print('✓ وضع الإخفاء: لا كميات ولا مبالغ في الصفقات وتفاصيلها')
+    assert '0.0002' not in hk and '+$1.17' not in hk and '12.00' not in hk and '60,000' not in await pg.inner_text('#pr-pos-avg'), hk; print('✓ وضع الإخفاء: لا كميات ولا مبالغ في الصفقات وتفاصيلها')
     await pg.evaluate("(function(){var b=document.querySelector('#toggle-bal'); if(b && b.getAttribute('aria-pressed')==='true') b.click(); document.querySelector('#td-sheet').classList.remove('show')})()"); await pg.wait_for_timeout(200)
     await pg.click('#pr-trades .th-row'); await pg.wait_for_timeout(300)
     await pg.click('#td-close'); await pg.click('.pp-tabs [data-pp=pos]')
@@ -226,9 +235,9 @@ async def main():
     e0=len(errs); await pg.evaluate("__core.tr().TR.kl=null"); await pg.set_viewport_size({'width':360,'height':700}); await pg.wait_for_timeout(400); await pg.set_viewport_size({'width':360,'height':780}); await pg.wait_for_timeout(400); await pg.evaluate("__core.tr().top()")
     assert len(errs)==e0, errs[e0:]; print('✓ لا أخطاء من الشارت حين تُصفَّر الشموع ويتغيّر حجم الشاشة')
     await pg.click('#s-pair [data-back]'); await pg.wait_for_timeout(800)
-    assert await pg.locator('#tr-open .op[data-sym=BTC]').count()==1 and '+10.00%' in await pg.inner_text('#tr-open'); print('✓ «مراكزي المفتوحة» في شاشة السوق')
+    assert await pg.locator('#tr-open .op[data-sym=BTC]').count()==1 and '+9.73%' in await pg.inner_text('#tr-open'); print('✓ «مراكزي المفتوحة» في شاشة السوق')
     if SHOTS: await pg.screenshot(path=SHOTS+'/trade2.png')
-    assert '+$1.20' in await pg.inner_text('#tr-pf-un') and await pg.inner_text('#tr-pf-n')=='1'; print('✓ بطاقة المحفظة: ربح مفتوح وعدد الصفقات')
+    assert '+$1.17' in await pg.inner_text('#tr-pf-un') and await pg.inner_text('#tr-pf-n')=='1' and await pg.is_visible('#tr-pf') and await pg.is_hidden('#tr-start') and await pg.inner_text('#tr-pf-roi')=='+9.73%'; print('✓ بطاقة المحفظة: ربح مفتوح وعدد الصفقات')
     await pg.click('#tr-pf-hist'); assert 'شراء' in await pg.inner_text('#th-list'); await pg.click('#th-close'); print('✓ سجل الصفقات')
     await pg.click('.tab[data-tab=history]'); await pg.wait_for_timeout(1500)
     h=await pg.inner_text('#s-history'); assert 'شراء BTC' in h and 'تبديل USDT' not in h, h; print('✓ الصفقة في سجل المعاملات')

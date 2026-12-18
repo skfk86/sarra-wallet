@@ -4,6 +4,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const IDS = new Set(['tether', 'usd-coin', 'tron', 'binancecoin', 'ethereum', 'polygon-ecosystem-token', 'bitcoin', 'first-digital-usd', 'dai', 'ripple', 'solana', 'dogecoin', 'cardano', 'chainlink', 'uniswap', 'aave', 'pancakeswap-token', 'shiba-inu', 'pepe']);
 const DAYS = new Set(['1', '7', '30', '90', '365']);
+const OHLC_DAYS = new Set(['1', '7', '30', '365', 'max']);
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'GET, OPTIONS' };
 const out = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' } });
 const CG = 'https://api.coingecko.com/api/v3';
@@ -38,6 +39,12 @@ Deno.serve(async (req) => {
       if (!IDS.has(id) || !DAYS.has(days)) return out({ error: 'BAD_REQUEST' }, 400);
       const ttl = days === '1' ? 300 : days === '7' ? 1800 : 3600;
       return out(await cached('chart:' + id + ':' + days, ttl, `${CG}/coins/${id}/market_chart?vs_currency=usd&days=${days}`, (j) => ({ prices: thin(j.prices, 160) })));
+    }
+    if (kind === 'ohlc') { // شموع احتياطية لشاشة التداول حين يتعذّر Binance: [t, o, h, l, c]
+      const id = u.searchParams.get('id') || '', days = u.searchParams.get('days') || '1';
+      if (!IDS.has(id) || !OHLC_DAYS.has(days)) return out({ error: 'BAD_REQUEST' }, 400);
+      const ttl = days === '1' ? 300 : days === '7' ? 1800 : 3600;
+      return out(await cached('ohlc:' + id + ':' + days, ttl, `${CG}/coins/${id}/ohlc?vs_currency=usd&days=${days}`, (j) => (Array.isArray(j) ? j : []).slice(-400)));
     }
     if (kind === 'markets') {
       const ids = [...IDS].join(',');
