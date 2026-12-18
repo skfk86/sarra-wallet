@@ -351,6 +351,8 @@
   function routeBad(why) { var e = new Error('ROUTE_MISMATCH'); e.raw = why; return e; }
   function bigOf(x) { try { return BigInt(x); } catch (e) { return null; } }
   // ctx: { chainId, toChainId, toIsEvm, fromAddr }
+  // نطلب انزلاق 0.5%. الحدود هنا أوسع قليلاً لتقبل تقريب المزوّد، وأضيق بكثير من 5% القديمة
+  var SLIP_MAX = 0.02, MIN_OUT_SAME = 0.98, MIN_OUT_BRIDGE = 0.97;
   function checkBridgeQuote(q, ctx) {
     var act = q.action || {}, ft = act.fromToken || {}, tt = act.toToken || {};
     if (bigOf(act.fromAmount) !== q.units) throw routeBad('amount');
@@ -360,11 +362,11 @@
     if (act.fromAddress && !sameAddr(act.fromAddress, ctx.fromAddr)) throw routeBad('fromAddress');
     if (Number(act.fromChainId) !== ctx.chainId) throw routeBad('fromChain');
     if (Number(act.toChainId) !== ctx.toChainId) throw routeBad('toChain');
-    // حماية الانزلاق: نطلب 0.5%، فعرض يسمح بانزلاق أكبر من 5% (أو حد أدنى للاستلام أقل من 95% من المتوقع) يُرفض،
+    // حماية الانزلاق: نطلب 0.5%، فعرض يسمح بانزلاق أكبر من 2% (أو حد أدنى للاستلام أقل من 98% من المتوقع داخل الشبكة، 97% للجسور) يُرفض،
     // لأنه يترك الصفقة مكشوفة لمن يتلاعب بالسعر لحظة التنفيذ (sandwich) فيخسر المستخدم الفرق
     // الحقول إلزامية: عرض بلا انزلاق أو بلا مبلغ متوقع كان يتخطى الفحصين معاً
-    if (act.slippage == null || !(Number(act.slippage) <= 0.05)) throw routeBad('slippage');
-    if (!(Number(q.toAmount) > 0) || !(Number(q.toAmountMin) > 0) || !(Number(q.toAmountMin) >= Number(q.toAmount) * (q.fromNet === q.toNet ? 0.95 : 0.90))) throw routeBad('minOut'); // الجسور رسومها متغيرة، فهامشها أوسع
+    if (act.slippage == null || !(Number(act.slippage) <= SLIP_MAX)) throw routeBad('slippage');
+    if (!(Number(q.toAmount) > 0) || !(Number(q.toAmountMin) > 0) || !(Number(q.toAmountMin) >= Number(q.toAmount) * (q.fromNet === q.toNet ? MIN_OUT_SAME : MIN_OUT_BRIDGE))) throw routeBad('minOut'); // الجسور رسومها متغيرة، فهامشها أوسع قليلاً
     if (q.fromNet === 'tron') return; // معاملة ترون تُفحص في checkTronBridgeTx
     var tx = q.tx || {}, data = String(tx.data || '').toLowerCase();
     if (!sameAddr(tx.to, LIFI_DIAMOND)) throw routeBad('to');

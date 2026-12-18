@@ -24,7 +24,7 @@
       rightPriceScale: { visible: false, borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.24 } }, // المحور يُرسم عائماً فوق الشارت (lcAxis) فيأخذ الشارت العرض كاملاً
       timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 12, barSpacing: 6, minBarSpacing: 1.5, maxBarSpacing: 30 },
       crosshair: { mode: L.CrosshairMode.Normal, vertLine: { labelBackgroundColor: c.fg }, horzLine: { labelVisible: false } },
-      localization: { priceFormatter: fp, locale: 'en-US' },
+      localization: { priceFormatter: fp, locale: 'ar-u-nu-latn' },
       kineticScroll: { touch: true, mouse: false }
     });
     LC.theme = JSON.stringify(c);
@@ -61,7 +61,7 @@
     var o = $('pr-ohlc'), ch = (k.c - k.o) / k.o * 100; o.textContent = '';
     [['O', fp(k.o)], ['H', fp(k.h)], ['L', fp(k.l)], ['C', fp(k.c)]].forEach(function (p) { var sp = el('span', null, p[0] + ' '); sp.appendChild(el('b', null, p[1])); o.appendChild(sp); });
     o.appendChild(el('span', 'color:' + (ch >= 0 ? UP : DN) + ';font-weight:700', (ch >= 0 ? '+' : '') + ch.toFixed(2) + '%'));
-    if (hv) o.appendChild(el('span', null, new Date(k.t).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })));
+    if (hv) o.appendChild(el('span', null, new Date(k.t).toLocaleString('ar-u-nu-latn', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })));
   }
   // أعلى وأدنى سعر في الجزء الظاهر: علامتان على الشمعتين نفسيهما
   var hlQ = 0;
@@ -159,7 +159,10 @@
     var q = ps.qty > 0 ? (held == null ? ps.qty : Math.min(ps.qty, held)) : 0, cost = ps.qty > 0 ? ps.cost * (q / ps.qty) : 0;
     var un = q > 0 && p ? q * p - cost : null;
     var last = trAll().filter(function (t) { return t.sym === c.sym && t.side === 'buy' && t.status !== 'FAILED'; })[0];
-    return { ps: ps, held: held, p: p, q: q, cost: cost, val: q > 0 && p ? q * p : null, un: un, roi: un != null && cost > 0 ? un / cost * 100 : null, net: last ? last.net : null };
+    // الشبكات التي عليها رصيد من العملة (الأكبر أولاً): المركز قد يتوزع على أكثر من شبكة، فالبيع يبدأ من الأكبر لا من شبكة آخر شراء
+    var nets = trNets(c).map(function (k) { return { k: k, v: balOn(c.sym, k) }; }).filter(function (x) { return x.v != null && x.v > 0; }).sort(function (a, b) { return b.v - a.v; });
+    return { ps: ps, held: held, p: p, q: q, cost: cost, val: q > 0 && p ? q * p : null, un: un, roi: un != null && cost > 0 ? un / cost * 100 : null,
+      net: nets.length ? nets[0].k : last ? last.net : null, nets: nets };
   }
   function trRenderPos() {
     var c = trCoin(TR.sym); if (!c) return;
@@ -167,12 +170,12 @@
     var v = trPosView(c), hid = state.hidden, H = function (x) { return hid ? '••••' : x; };
     $('pr-pos-sym').textContent = c.sym;
     var open = v.q > 0; $('pp-empty').hidden = open; $('pp-card').hidden = !open;
-    $('pp-logo').src = coinImg(c); $('pp-pair').textContent = c.sym + '/USDT'; $('pp-net').textContent = v.net ? netOf(v.net).name : '—';
+    $('pp-logo').src = coinImg(c); $('pp-pair').textContent = c.sym + '/USDT'; $('pp-net').textContent = v.nets.length > 1 ? v.nets.map(function (x) { return netOf(x.k).name; }).join(' · ') : v.net ? netOf(v.net).name : '—';
     var pl = $('pr-pos-pl'); pl.textContent = H(v.un == null ? '—' : fUsd(v.un, true)); pl.className = 'ltr ' + plCls(v.un);
     var roi = $('pp-roi'); roi.textContent = pctTxt(v.roi); roi.className = 'ltr ' + plCls(v.roi);
     $('pr-pos-q').textContent = H(niceNum(v.q, 8));
     $('pr-pos-v').textContent = H(v.val == null ? '—' : fUsd(v.val));
-    $('pr-pos-avg').textContent = v.ps.avg ? fp(v.ps.avg) : '—';
+    $('pr-pos-avg').textContent = H(v.ps.avg ? fp(v.ps.avg) : '—');
     $('pp-mark').textContent = fp(v.p);
     $('pp-cost').textContent = H(v.cost ? fUsd(v.cost) : '—');
     var re = $('pp-real'); re.textContent = H(v.ps.real ? fUsd(v.ps.real, true) : '$0.00'); re.className = 'ltr ' + plCls(v.ps.real);
@@ -229,8 +232,18 @@
     r.onclick = function () { openTrade(t); };
     return r;
   }
-  function openTrade(t) {
-    var buy = t.side === 'buy', p = trPrice(t.sym), kv = $('td-kv'); kv.textContent = '';
+  // إيصال الصفقة: نفس ورقة التفاصيل، وفوقها حالة واضحة (تمت / أُرسلت وتنتظر / لم تكتمل) تتحدّث وهي مفتوحة
+  var RC_IC = { ok: 'M20 6 9 17l-5-5', pend: 'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0', bad: 'M18 6 6 18M6 6l12 12' };
+  function trReceipt(t) { TR.rcId = t.id; $('th-sheet').classList.remove('show'); openTrade(t, true); }
+  function trReceiptUpd(t) { if (TR.rcId === t.id && $('td-sheet').classList.contains('show')) openTrade(t, true); }
+  function openTrade(t, rc) {
+    if (!rc) TR.rcId = null;
+    var rb = $('td-rc'); rb.hidden = !rc;
+    if (rc) { var ok = t.status === 'SUCCESS', bad = t.status === 'FAILED', s0 = t.side === 'buy';
+      $('td-rc-ring').className = 'okring' + (ok ? '' : bad ? ' bad' : ' pend'); $('td-rc-ic').setAttribute('d', RC_IC[ok ? 'ok' : bad ? 'bad' : 'pend']);
+      $('td-rc-t').textContent = ok ? (s0 ? 'تم الشراء' : 'تم البيع') : bad ? 'لم تكتمل الصفقة' : 'أُرسلت الصفقة';
+      $('td-rc-s').textContent = ok ? 'أُضيفت إلى سجل صفقاتك ومركزك.' : bad ? 'المبلغ بقي في محفظتك. يمكنك المحاولة مجدداً.' : 'بانتظار تأكيد الشبكة. لا تكررها، هذه الشاشة تتحدّث تلقائياً.'; }
+    var buy = t.side === 'buy', p = rc ? null : trPrice(t.sym), kv = $('td-kv'); kv.textContent = '';
     var sd = $('td-side'); sd.textContent = buy ? 'شراء' : 'بيع'; sd.className = 'sd ' + (buy ? 'b' : 's');
     $('td-title').textContent = t.sym + '/USDT';
     var st = $('td-st'); st.textContent = t.status === 'SUCCESS' ? '✓ مكتملة' : t.status === 'FAILED' ? 'لم تكتمل' : 'قيد التنفيذ'; st.style.color = t.status === 'SUCCESS' ? 'var(--up)' : t.status === 'FAILED' ? 'var(--err)' : 'var(--warn)';
@@ -239,9 +252,10 @@
     row('سعر التنفيذ', fp(t.price) + ' USDT');
     row(buy ? 'المبلغ المدفوع' : 'المبلغ المستلم', Hd(niceNum(t.usdt, 6)) + ' USDT');
     if (t.fee) row('عمولة صُرّة', Hd(niceNum(t.fee, 6)) + ' ' + (t.feeCoin || (buy ? 'USDT' : t.sym)));
+    if (t.gasUsd) row('رسوم الشبكة (تقديرية)', t.gasUsd < 0.01 ? 'أقل من $0.01' : '≈ $' + Number(t.gasUsd).toFixed(2));
     row('الشبكة', netOf(t.net).name);
-    row('الوقت', new Date(t.time).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }));
-    if (buy && p && t.status !== 'FAILED') { var u = (p - t.price) * Number(t.qty); row('السعر الآن', fp(p)); row('الربح/الخسارة منذ الشراء', Hd(fUsd(u, true)) + ' (' + pctTxt((p / t.price - 1) * 100) + ')', plCls(u)); }
+    row('الوقت', new Date(t.time).toLocaleString('ar-u-nu-latn', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }));
+    if (buy && p && t.status !== 'FAILED') { var u = (p - t.price) * Number(t.qty) - (Number(t.gasUsd) || 0); row('السعر الآن', fp(p)); row('الربح/الخسارة منذ الشراء', Hd(fUsd(u, true)) + ' (' + pctTxt((p / t.price - 1) * 100) + ')', plCls(u)); }
     if (!buy && p && t.status !== 'FAILED') { var m = (t.price - p) * Number(t.qty); row('السعر الآن', fp(p)); row(m >= 0 ? 'وفّرت بالبيع' : 'فاتك منذ البيع', Hd(fUsd(Math.abs(m))), m >= 0 ? 'pl-up' : 'pl-dn'); }
     if (t.id && /^0x|^[0-9a-f]{64}$/i.test(t.id)) row('رقم المعاملة', t.id.slice(0, 10) + '…' + t.id.slice(-6));
     $('td-link').hidden = !t.url; $('td-link').onclick = function () { window.open(t.url, '_blank'); };
@@ -265,7 +279,7 @@
       var pl = el('div'); pl.className = 'pp-pl'; var pb = el('b', null, hid ? '••••' : v.un == null ? '—' : fUsd(v.un, true)); pb.className = 'ltr ' + plCls(v.un); pl.appendChild(pb);
       var pr = el('small', null, pctTxt(v.roi)); pr.className = 'ltr ' + plCls(v.roi); pl.appendChild(pr); h.appendChild(pl); card.appendChild(h);
       var g = el('div'); g.className = 'op-g';
-      [['الكمية', hid ? '••••' : niceNum(v.q, 6)], ['الدخول', fp(v.ps.avg)], ['الحالي', fp(v.p)]].forEach(function (k) { var d = el('div'); d.appendChild(el('span', null, k[0])); var b = el('b', null, k[1]); b.className = 'ltr'; d.appendChild(b); g.appendChild(d); });
+      [['الكمية', hid ? '••••' : niceNum(v.q, 6)], ['الدخول', hid ? '••••' : fp(v.ps.avg)], ['الحالي', fp(v.p)]].forEach(function (k) { var d = el('div'); d.appendChild(el('span', null, k[0])); var b = el('b', null, k[1]); b.className = 'ltr'; d.appendChild(b); g.appendChild(d); });
       card.appendChild(g);
       var a = el('div'); a.className = 'op-a';
       var t1 = el('button', null, 'تفاصيل'); t1.type = 'button'; t1.onclick = function () { openPair(c.sym); };
@@ -274,6 +288,7 @@
       box.appendChild(card);
     });
   }
+  $('tr-start-go').onclick = function () { var c = trCoin('BTC') || trCoins()[0]; if (!c) return; openPair(c.sym); setTimeout(function () { odOpen('buy'); }, 60); };
   $('tr-pf-hist').onclick = function () {
     var box = $('th-list'), l = trAll(); box.textContent = '';
     if (!l.length) box.appendChild(el('div', null, 'لا صفقات بعد')).className = 'tr-empty';
@@ -286,7 +301,7 @@
   // ===== أمر الشراء/البيع =====
   function odOpen(side) {
     var c = trCoin(TR.sym); if (!c) return;
-    TR.side = side; TR.oq = null; var nets = trNets(c);
+    TR.side = side; TR.oq = null; TR.availShow = false; var nets = trNets(c);
     // الشبكة الافتراضية: حيث يوجد ما تدفعه (USDT للشراء، العملة للبيع)، مع تفضيل BNB Chain لرخص رسومها
     var pay = side === 'buy' ? 'USDT' : c.sym, pref = nets.slice().sort(function (a, b) { return (a === 'bsc' ? -1 : 0) - (b === 'bsc' ? -1 : 0); });
     TR.net = pref.filter(function (n) { var v = balOn(pay, n); return v != null && v > 0; })[0] || (nets.indexOf(TR.net) >= 0 ? TR.net : pref[0]);
@@ -306,7 +321,11 @@
     if (pg) { var pgn = pg.net + (pg.short !== pg.net ? ' (' + pg.short + ')' : '');
       pe.textContent = '⚠️ ' + c.sym + ' هنا نسخة على ' + pgn + ' بنفس سعر ' + c.sym + '، وليست ' + c.sym + ' على شبكة ' + pg.chain + '. أرسلها واستلمها على ' + pgn + ' فقط: إرسالها لعنوان على شبكة ' + pg.chain + '، أو لمنصة تختار فيها تلك الشبكة، يضيّعها.'; }
     $('od-in-l').textContent = TR.side === 'buy' ? 'تدفع (USDT)' : 'تبيع (' + c.sym + ')'; $('od-unit').textContent = pay;
-    $('od-avail').textContent = v == null ? '—' : niceNum(v, 8) + ' ' + pay; // شاشات التنفيذ تعرض المتاح دائماً (كالإرسال والتبديل): لا يُنفَّذ أمر دون معرفته
+    // المتاح يلزم لتنفيذ الأمر، لكن في وضع الإخفاء لا يظهر إلا بلمسة منه (لمن يفتح الشاشة أمام غيره)
+    var av = $('od-avail'), msk = state.hidden && !TR.availShow && v != null; av.classList.toggle('mask', msk);
+    av.textContent = v == null ? '—' : msk ? '•••• ' + pay : niceNum(v, 8) + ' ' + pay;
+    if (msk) { av.setAttribute('role', 'button'); av.tabIndex = 0; av.setAttribute('aria-label', 'إظهار المتاح'); } else { av.removeAttribute('role'); av.tabIndex = -1; av.removeAttribute('aria-label'); }
+    av.onclick = av.onkeydown = function (e) { if (!msk || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return; e.preventDefault(); TR.availShow = true; odRender(); };
     $('od-q').hidden = !TR.oq; $('od-err').hidden = true;
     // لا يوجد ما تدفعه على هذه الشبكة: نشرح السبب ونقترح الحل بدل أن يبقى «0» بلا تفسير
     var hint = '', hgo = null;
@@ -317,10 +336,32 @@
         if (other) { hint += ' لديك ' + niceNum(balOn('USDT', other.key), 6) + ' USDT على ' + other.name + ': انقلها أولاً (دقائق ورسوم بسيطة).'; hgo = { t: 'نقل USDT من ' + other.name + ' إلى ' + netOf(TR.net).name, f: other.key }; }
       } else hint = 'لا تملك ' + c.sym + ' على ' + netOf(TR.net).name + ' لتبيعه.';
     }
+    // البيع: العملة على أكثر من شبكة. كل شبكة صفقة منفصلة، فنذكر الباقي حتى لا يظن المستخدم أن «إغلاق الكل» باع كل شيء
+    if (!hint && TR.side === 'sell') {
+      var rest = trNets(c).filter(function (k) { var x = balOn(c.sym, k); return k !== TR.net && x != null && x > 0; });
+      if (rest.length) hint = 'لديك أيضاً ' + rest.map(function (k) { return (state.hidden ? '' : niceNum(balOn(c.sym, k), 6) + ' ') + c.sym + ' على ' + netOf(k).name; }).join(' و') + '. كل شبكة تُباع في صفقة منفصلة: بعد هذا البيع اختر الشبكة الأخرى من الأعلى وبِع الباقي.';
+    }
     $('od-hint').hidden = !hint; $('od-hint-t').textContent = hint;
     var hg = $('od-hint-go'); hg.hidden = !hgo; if (hgo) { var hf = hgo.f; hg.textContent = hgo.t; hg.onclick = function () { $('od-sheet').classList.remove('show'); BR.from = hf; BR.to = TR.net; BR.coin = 'USDT'; show('bridge'); }; }
     var go = $('od-go'); go.classList.toggle('sell', TR.side === 'sell'); go.disabled = !(amtNum('od-amt') > 0);
-    go.textContent = TR.oq ? (TR.side === 'buy' ? 'تأكيد شراء ' : 'تأكيد بيع ') + c.sym : 'عرض السعر';
+    go.textContent = odGoText();
+    odTimer();
+  }
+  // السعر صالح 60 ثانية: عدّاد ظاهر على زر التأكيد، وعند انتهائه يُمسح السعر ويُقال ذلك بوضوح
+  // (كان الزر يجلب سعراً جديداً بصمت فيظن المستخدم أنه أكّد الصفقة)
+  var OQ_TTL = 60000;
+  function odLeft() { return TR.oq ? Math.ceil((OQ_TTL - (Date.now() - TR.oq.at)) / 1000) : 0; }
+  function odGoText() {
+    var c = trCoin(TR.sym); if (!TR.oq) return 'عرض السعر';
+    return (TR.side === 'buy' ? 'تأكيد شراء ' : 'تأكيد بيع ') + c.sym + ' · ' + Math.max(0, odLeft()) + 'ث';
+  }
+  function odTimer() {
+    clearInterval(TR.oqT); TR.oqT = null; if (!TR.oq) return;
+    TR.oqT = setInterval(function () {
+      if (!TR.oq || !$('od-sheet').classList.contains('show')) { clearInterval(TR.oqT); TR.oqT = null; return; }
+      if (odLeft() <= 0) { TR.oq = null; odRender(); odErr('انتهت صلاحية السعر بعد 60 ثانية لأن الأسعار تتحرك. اضغط «عرض السعر» لجلب سعر جديد'); return; }
+      var go = $('od-go'); if (!go.disabled) go.textContent = odGoText();
+    }, 1000);
   }
   function odErr(m) { var e = $('od-err'); e.textContent = m; e.hidden = !m; }
   document.querySelectorAll('#od-side button').forEach(function (b) { b.onclick = function () { TR.side = b.dataset.side; TR.oq = null; $('od-amt').value = ''; odOpen(TR.side); }; });
@@ -352,7 +393,8 @@
   $('pr-sell').onclick = function () { odOpen('sell'); };
   $('od-go').onclick = async function () {
     if (state.txBusy) return;
-    if (TR.oq && Date.now() - TR.oq.at < 60000) return odConfirm();
+    if (TR.oq && Date.now() - TR.oq.at < OQ_TTL) return odConfirm();
+    if (TR.oq) { TR.oq = null; odRender(); return odErr('انتهت صلاحية السعر. اضغط «عرض السعر» لجلب سعر جديد'); }
     var c = trCoin(TR.sym), pay = odPay(), amt = readAmt('od-amt', odErr), v = balOn(pay, TR.net); if (amt === null) return;
     if (!(Number(amt) > 0)) return odErr('أدخل المبلغ');
     if (v != null && Number(amt) > v) return odErr('الرصيد غير كافٍ على ' + netOf(TR.net).name);
@@ -365,6 +407,8 @@
     if (TR.side === 'buy' && usdIn && usdIn < minBuy) return odErr('أقل شراء على ' + n.name + ' ' + (minBuy < 1 ? '0.10' : '1') + ' دولار: المبالغ الأصغر تأكلها رسوم الشبكة');
     if (n.evm) { var nat = evmUnits(TR.net, n.native); if (nat != null && nat === 0n) { odErr('تحتاج قليلاً من ' + n.native + ' لرسوم الشبكة'); return openGasHelp(TR.net); } }
     var btn = this, qerr = '', ask = TR.side + '|' + TR.net + '|' + String($('od-amt').value).trim() + '|' + c.sym; btn.disabled = true; btn.textContent = 'جارٍ جلب السعر…'; odErr('');
+    // سعر السوق للمقارنة يجب أن يكون حديثاً: إن كان قديماً نجدّده بالتوازي مع جلب سعر التنفيذ
+    var pxP = trPriceFresh(c.sym) ? null : Promise.race([trTickers().catch(function () {}), new Promise(function (r) { setTimeout(r, 6000); })]);
     try {
       var q;
       if (TR.net === 'tron') { // TRX ↔ USDT عبر SunSwap
@@ -390,7 +434,12 @@
       $('od-min').textContent = niceNum(q.toAmountMin, 8) + ' ' + got;
       $('od-rate').textContent = '1 ' + c.sym + ' ≈ ' + fp(TR.side === 'buy' ? inN / outN : outN / inN) + ' USDT';
       // سعر التنفيذ مقارنة بسعر السوق: سيولة ضعيفة أو مسار سيئ قد يعطي سعراً أسوأ بكثير. فوق 10% نرفض، وفوق 3% ننبّه
-      var mk = trPrice(c.sym), ef = TR.side === 'buy' ? inN / outN : outN / inN, dev = mk && ef > 0 && isFinite(ef) ? (TR.side === 'buy' ? ef / mk - 1 : 1 - ef / mk) : 0;
+      // بلا سعر سوق حديث لا نعرف إن كان سعر التنفيذ عادلاً: الشراء يُمنع، والبيع يُسمح (خروج من مركز) مع تنبيه
+      if (pxP) await pxP;
+      var fresh = trPriceFresh(c.sym);
+      if (!fresh && TR.side === 'buy') { TR.oq = null; throw { ar: 'تعذّر جلب سعر السوق الحالي لنقارن به سعر التنفيذ، فأوقفنا الشراء احتياطاً. تأكد من اتصالك وأعد المحاولة بعد لحظات' }; }
+      q.stale = !fresh;
+      var mk = fresh ? trPrice(c.sym) : null, ef = TR.side === 'buy' ? inN / outN : outN / inN, dev = mk && ef > 0 && isFinite(ef) ? (TR.side === 'buy' ? ef / mk - 1 : 1 - ef / mk) : 0;
       if (dev > 0.10) { TR.oq = null; throw { ar: 'سعر التنفيذ أسوأ من سعر السوق بـ ' + (dev * 100).toFixed(1) + '% (سيولة ضعيفة على هذه الشبكة). جرّب مبلغاً أصغر أو شبكة أخرى' }; }
       q.dev = dev > 0.03 ? dev : 0;
       // كلفة الصفقة الفعلية (رسوم الشبكة + رسوم المزوّد المدفوعة فوق المبلغ) مقابل قيمتها: الشراء يُمنع إن تجاوزت نصفها،
@@ -407,6 +456,7 @@
     // odRender يخفي رسالة الخطأ، فنعرضها بعده (وإلا اختفى سبب فشل جلب السعر فوراً ولم يره المستخدم)
     finally { btn.disabled = false; odRender(); odErr(qerr || (!TR.oq ? '' : TR.oq.costOver ? '⚠️ رسوم هذا البيع (≈ $' + TR.oq.costOver.cost.toFixed(2) + ') أكبر من قيمة مركزك (≈ $' + TR.oq.costOver.val.toFixed(2) + '): ستدفع في الرسوم أكثر مما تحصل عليه. البيع مسموح إن أردت الخروج'
       : TR.oq.dev ? '⚠️ سعر التنفيذ أسوأ من سعر السوق بـ ' + (TR.oq.dev * 100).toFixed(1) + '%. تأكد قبل المتابعة'
+      : TR.oq.stale ? '⚠️ تعذّر جلب سعر السوق الحالي، فلم نقارن سعر التنفيذ به. راجع السعر أعلاه قبل المتابعة'
       : TR.oq.costPct ? '⚠️ الرسوم تعادل نحو ' + TR.oq.costPct + '% من قيمة الصفقة. يمكنك المتابعة، والمبالغ الأكبر أوفر نسبياً' : '')); }
   };
   function odConfirm() {
@@ -419,7 +469,7 @@
     if (state.txBusy || !q || q.used) return; q.used = true; // السعر نفسه لا يُنفَّذ مرتين (نقرتان أو تأكيدان)
     var lock = txLock(); toast(q.tSide === 'buy' ? 'جارٍ الشراء…' : 'جارٍ البيع…');
     var c = trCoin(q.tSym), coinAmt = q.tSide === 'buy' ? q.toAmount : q.amount, usdtAmt = q.tSide === 'buy' ? q.amount : q.toAmount;
-    var t = { id: 'T' + Date.now(), sym: q.tSym, side: q.tSide, qty: String(coinAmt), usdt: String(usdtAmt), price: Number(usdtAmt) / Number(coinAmt), net: q.tNet, time: Date.now(), status: 'PENDING', dec: q.toTok && q.toTok.dec, fee: q.appFee ? String(Number(q.amount) * q.appFee) : null };
+    var t = { id: 'T' + Date.now(), sym: q.tSym, side: q.tSide, qty: String(coinAmt), usdt: String(usdtAmt), price: Number(usdtAmt) / Number(coinAmt), net: q.tNet, time: Date.now(), status: 'PENDING', dec: q.toTok && q.toTok.dec, fee: q.appFee ? String(Number(q.amount) * q.appFee) : null, gasUsd: Number(q.gasUsd) > 0 ? Number(q.gasUsd) : null };
     var lh = { kind: 'swap', net: q.tNet, coin: q.tSide === 'buy' ? q.tSym : 'USDT', amount: String(q.toAmount), paidAmount: q.amount, paidCoin: q.tSide === 'buy' ? 'USDT' : q.tSym, via: (q.tSide === 'buy' ? 'شراء ' : 'بيع ') + q.tSym + ' · ' + (q.tron ? 'SunSwap' : 'LI.FI'), trade: q.tSide, status: 'PENDING' };
     try {
       if (q.tron) {
@@ -433,23 +483,23 @@
           t.price = Number(t.usdt) / Number(t.qty); }
         lh.txid = r.txid; lh.url = r.url; lh.status = t.status; lh.amount = String(r.out || q.toAmount);
         trSave(t); lhAdd(lh); state.balances = null; state.historyCache = null;
-        toast(ok ? (q.tSide === 'buy' ? 'تم الشراء ✓' : 'تم البيع ✓') : pend ? 'أُرسلت الصفقة وتنتظر تأكيد الشبكة. لا تكررها، ستُحدَّث تلقائياً' : 'لم تكتمل الصفقة', !ok && !pend);
+        if (t.status === 'FAILED') toast('لم تكتمل الصفقة', true); else trReceipt(t);
       } else {
         rxExpect(q); /* قبل التنفيذ لا بعده: فحص الرصيد قد يرى الوارد قبل تسجيله فيعرضه «استلاماً من محفظة خارجية» */ var r2 = await core.bridgeExecute(q).catch(function (e) { rxUnexpect(q); throw e; });
         t.id = r2.txid; t.url = core.evmTxUrl ? core.evmTxUrl(q.tNet, r2.txid) : ''; lh.txid = r2.txid; lh.url = t.url;
         trSave(t); lhAdd(lh); state.balances = null; state.evmBal = null; state.historyCache = null;
-        txUnlock(lock); trRenderPos(); // أُرسلت: نتابع دون إيقاف التطبيق
+        txUnlock(lock); trRenderPos(); trReceipt(t); // أُرسلت: إيصال يتحدّث، ونتابع دون إيقاف التطبيق
         for (var i = 0; i < 45; i++) {
           var st = await core.bridgeStatus(r2.txid, q.tNet, q.tNet).catch(function () { return {}; });
           if (st.status === 'DONE' && stOther(st, q)) { // وصل بعملة أخرى: الصفقة لم تتم كما طُلبت، فلا تُحسب في المركز
-            var oc = stOther(st, q); t.status = 'FAILED'; lh.coin = oc; lh.amount = stAmount(st, q); lh.status = 'SUCCESS'; if (st.link) lh.url = st.link; trSave(t); lhAdd(lh);
+            var oc = stOther(st, q); t.status = 'FAILED'; lh.coin = oc; lh.amount = stAmount(st, q); lh.status = 'SUCCESS'; if (st.link) lh.url = st.link; trSave(t); lhAdd(lh); trReceiptUpd(t);
             toast('لم تكتمل الصفقة كما طُلبت: وصلك ' + oc + ' بدل ' + (q.tSide === 'buy' ? q.tSym : 'USDT') + '. تجده في محفظتك', true); break;
           }
           if (st.status === 'DONE') {
             var ra = stAmount(st, q); if (q.tSide === 'buy') t.qty = ra; else t.usdt = ra; t.price = Number(t.usdt) / Number(t.qty); lh.amount = ra;
-            t.status = 'SUCCESS'; lh.status = 'SUCCESS'; if (st.link) lh.url = st.link; trSave(t); lhAdd(lh); toast(q.tSide === 'buy' ? 'تم الشراء ✓' : 'تم البيع ✓'); break;
+            t.status = 'SUCCESS'; lh.status = 'SUCCESS'; if (st.link) lh.url = st.link; trSave(t); lhAdd(lh); trReceiptUpd(t); toast(q.tSide === 'buy' ? 'تم الشراء ✓' : 'تم البيع ✓'); break;
           }
-          if (st.status === 'FAILED' || st.status === 'REFUNDED') { rxUnexpect(q); t.status = 'FAILED'; lh.status = 'FAILED'; trSave(t); lhAdd(lh); toast('لم تكتمل الصفقة وبقي المبلغ في محفظتك', true); break; }
+          if (st.status === 'FAILED' || st.status === 'REFUNDED') { rxUnexpect(q); t.status = 'FAILED'; lh.status = 'FAILED'; trSave(t); lhAdd(lh); trReceiptUpd(t); toast('لم تكتمل الصفقة وبقي المبلغ في محفظتك', true); break; }
           await new Promise(function (res) { setTimeout(res, i < 15 ? 4000 : 10000); });
         }
         core.evmBalances().then(function (eb) { if (eb) { state.evmBal = eb; trRenderPos(); } }).catch(function () {});

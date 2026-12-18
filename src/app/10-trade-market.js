@@ -39,11 +39,11 @@
       var syms = JSON.stringify(cs.map(function (c) { return BN_SYM[c.sym]; }));
       var j = await trJson(BN_API + 'ticker/24hr?symbols=' + encodeURIComponent(syms));
       var by = {}; (j || []).forEach(function (x) { by[x.symbol] = x; });
-      cs.forEach(function (c) { var x = by[BN_SYM[c.sym]]; if (x) TR.tick[c.sym] = { p: Number(x.lastPrice), chg: Number(x.priceChangePercent), hi: Number(x.highPrice), lo: Number(x.lowPrice), vol: Number(x.quoteVolume) }; });
+      cs.forEach(function (c) { var x = by[BN_SYM[c.sym]]; if (x) TR.tick[c.sym] = { p: Number(x.lastPrice), chg: Number(x.priceChangePercent), hi: Number(x.highPrice), lo: Number(x.lowPrice), vol: Number(x.quoteVolume), at: Date.now() }; });
       TR.tickAt = Date.now(); if (!LV.live) lvLabel('poll');
     } catch (e) {
-      if (!LV.live) lvLabel('down'); // احتياط: أسعار CoinGecko المحمّلة مسبقاً
-      cs.forEach(function (c) { var p = priceOf(c); if (p && p.usd != null && !TR.tick[c.sym]) TR.tick[c.sym] = { p: p.usd, chg: p.chg }; });
+      if (!LV.live) lvLabel('down'); // احتياط: أسعار CoinGecko المحمّلة مسبقاً، وتحل محل سعر Binance إن صار قديماً
+      cs.forEach(function (c) { var p = priceOf(c), o = TR.tick[c.sym]; if (p && p.usd != null && (!o || o.cg || !(Date.now() - (o.at || 0) < PX_FRESH))) TR.tick[c.sym] = { p: p.usd, chg: p.chg, cg: true, at: state.pricesOkAt || 0 }; });
     } finally { TR.tickTried = true; }
   }
   // المفضلة: تفضيل محلي على هذا الجهاز فقط (لا يُرسل لأي خادم)
@@ -53,6 +53,11 @@
     try { localStorage.setItem('sarra.trfav', JSON.stringify(v)); } catch (e) {}
     toast(i >= 0 ? 'أُزيلت ' + sym + ' من المفضلة' : 'أُضيفت ' + sym + ' إلى المفضلة');
   }
+  // عمر سعر السوق الذي نقارن به سعر التنفيذ: سعر Binance (لحظي أو كل 10 ثوانٍ) يُقبل حتى دقيقة،
+  // وسعر CoinGecko الاحتياطي (يتجدد كل 5 دقائق من خادمنا) حتى 10 دقائق. أقدم من ذلك لا يصلح للمقارنة
+  var PX_FRESH = 60000, PX_FRESH_CG = 600000;
+  function trPriceAge(sym) { var t = TR.tick[sym]; if (t && t.p) return t.at ? Date.now() - t.at : Infinity; return state.pricesOkAt ? Date.now() - state.pricesOkAt : Infinity; }
+  function trPriceFresh(sym) { var t = TR.tick[sym], cg = !(t && t.p) || t.cg; return trPrice(sym) != null && trPriceAge(sym) <= (cg ? PX_FRESH_CG : PX_FRESH); }
   function trPrice(sym) { var t = TR.tick[sym]; if (t && t.p) return t.p; var c = trCoin(sym), p = c && priceOf(c); return p && p.usd != null ? p.usd : null; }
 
   // ===== سجل الصفقات المحلي والربح/الخسارة (متوسط التكلفة) =====
@@ -119,9 +124,11 @@
     var un = $('tr-pf-un'); un.textContent = state.hidden ? '••••' : pf.wait ? 'جارٍ…' : fUsd(pf.un, true); un.className = 'ltr ' + (pf.un > 0 ? 'pl-up' : pf.un < 0 ? 'pl-dn' : '');
     var rr = $('tr-pf-re'); rr.textContent = state.hidden ? '••••' : fUsd(pf.re, true); rr.className = 'ltr ' + (pf.re > 0 ? 'pl-up' : pf.re < 0 ? 'pl-dn' : '');
     $('tr-pf-n').textContent = pf.n;
+    // من لم يتداول بعد يرى بطاقة «ابدأ أول صفقة» بدل بطاقة محفظة كبيرة كلها أصفار
+    var fresh0 = !pf.n; $('tr-start').hidden = !fresh0; $('tr-pf').hidden = fresh0;
     // العائد على التكلفة + توزيع المراكز المفتوحة
     var cost = 0, items = [];
-    trCoins().forEach(function (c) { var v = trPosView(c); if (v.q > 0 && v.val) { items.push({ sym: c.sym, usd: v.val }); cost += v.ps && v.ps.avg ? v.ps.avg * v.q : 0; } });
+    trCoins().forEach(function (c) { var v = trPosView(c); if (v.q > 0 && v.val) { items.push({ sym: c.sym, usd: v.val }); cost += v.cost > 0 ? v.cost : v.ps && v.ps.avg ? v.ps.avg * v.q : 0; } });
     var roi = $('tr-pf-roi'); roi.textContent = !state.hidden && cost > 0 && pf.un != null ? (pf.un >= 0 ? '+' : '') + (pf.un / cost * 100).toFixed(2) + '%' : '';
     renderAlloc($('tr-alloc'), items, state.hidden, ['#FFFFFF', '#FCD34D', '#93C5FD', '#C4B5FD', '#FCA5A5', 'rgba(255,255,255,.5)']);
     renderOpen();
@@ -140,12 +147,12 @@
     }
     if (!list.length) { box.appendChild(el('div', null, TR.sort === 'fav' ? 'لا مفضلة بعد. اضغط ☆ بجانب أي عملة لإضافتها هنا.' : TR.sort === 'mine' ? 'لا تملك عملات للتداول بعد. اختر عملة واضغط «شراء».' : 'لا توجد نتائج')).className = 'tr-empty'; return; }
     list.forEach(function (c) {
-      var t = TR.tick[c.sym], r = el('button'); r.type = 'button'; r.className = 'tr-row'; r.dataset.sym = c.sym;
+      var t = TR.tick[c.sym], r = el('div'); r.className = 'tr-row'; r.dataset.sym = c.sym; r.setAttribute('role', 'button'); r.tabIndex = 0; r.setAttribute('aria-label', c.sym + ' ' + c.name);
       var a = el('div'); a.className = 'tr-c'; var im = document.createElement('img'); im.src = coinImg(c); im.alt = ''; im.onerror = function () { this.style.visibility = 'hidden'; }; a.appendChild(im);
       var d = el('div'), nm = el('b', null, c.sym); // «/USDT» واحدة لكل الأزواج فلا نكررها في كل صف
-      // نجمة المفضلة داخل صف القائمة (الصف زر، فالنجمة عنصر مستقل يوقف وصول اللمس إلى الصف)
-      var fav = trFavs().indexOf(c.sym) >= 0, st = el('span', null, fav ? '★' : '☆'); st.className = 'tr-fav' + (fav ? ' on' : '');
-      st.setAttribute('role', 'button'); st.setAttribute('aria-label', fav ? 'إزالة من المفضلة' : 'إضافة للمفضلة'); st.dataset.fav = c.sym;
+      // نجمة المفضلة زر حقيقي مستقل (الصف عنصر قابل للضغط وليس زراً، فلا يتداخل زران)
+      var fav = trFavs().indexOf(c.sym) >= 0, st = el('button', null, fav ? '★' : '☆'); st.type = 'button'; st.className = 'tr-fav' + (fav ? ' on' : '');
+      st.setAttribute('aria-label', fav ? 'إزالة ' + c.sym + ' من المفضلة' : 'إضافة ' + c.sym + ' للمفضلة'); st.setAttribute('aria-pressed', fav ? 'true' : 'false'); st.dataset.fav = c.sym;
       st.onclick = function (e) { e.stopPropagation(); trFavToggle(c.sym); renderTrade(); };
       nm.insertBefore(st, nm.firstChild); d.appendChild(nm);
       var held = coinTotal(c); d.appendChild(el('span', null, held && held > 0 ? (state.hidden ? '••••' : 'لديك ' + plainSmall(held)) : t && t.vol ? 'الحجم $' + fVol(t.vol) : c.name.replace(/\s*\(.*\)\s*$/, ''))); a.appendChild(d); r.appendChild(a);
@@ -154,6 +161,7 @@
       var p = el('div'); p.className = 'tr-p'; var pr = trPrice(c.sym); p.appendChild(el('b', null, pr ? '$' + fp(pr) : '—'));
       var ch = chg(c), cb = el('small', null, ch == null ? '—' : (ch > 0 ? '+' : '') + ch.toFixed(2) + '%'); cb.className = 'tr-ch ' + (ch == null ? 'na' : ch >= 0 ? 'up' : 'dn'); p.appendChild(cb); r.appendChild(p);
       r.onclick = function () { openPair(c.sym); };
+      r.onkeydown = function (e) { if (e.target === r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openPair(c.sym); } };
       box.appendChild(r);
     });
   }
@@ -196,7 +204,6 @@
     // لون السعر الكبير يتبع تغيّر 24 ساعة (كشارة النسبة بجانبه)، فلا يظهر سعر أحمر بجانب +2.7% أخضر
     pe.className = 'ltr' + (isFinite(t.chg) ? (t.chg >= 0 ? ' up' : ' dn') : '');
     var ch = $('pr-chg'); ch.textContent = isFinite(t.chg) ? (t.chg > 0 ? '+' : '') + t.chg.toFixed(2) + '%' : '—'; ch.className = 'pr-chg ' + (t.chg >= 0 ? 'up' : t.chg < 0 ? 'dn' : '');
-    $('pr-usd').textContent = p ? '≈ $' + fp(p) : '';
     $('pr-hi').textContent = fp(t.hi); $('pr-lo').textContent = fp(t.lo); $('pr-vol').textContent = t.vol ? '$' + fVol(t.vol) : '—';
     if (TR.kl && TR.kl.length && p) { // يستمر التحديث حتى أثناء قراءة شمعة بالمؤشر (القراءة تبقى على شمعتها)
       var last = TR.kl[TR.kl.length - 1], ms = tfMs(TR.tf), now = Date.now();
@@ -228,7 +235,9 @@
       } catch (e) {
         try { // احتياط CoinGecko (بلا حجم تداول، وفترات أخشن)
           var c = trCoin(sym), days = { '1m': 1, '5m': 1, '15m': 1, '30m': 1, '1h': 7, '4h': 30, '1d': 365, '1w': 'max' }[tf];
-          var g = await trJson('https://api.coingecko.com/api/v3/coins/' + c.cg + '/ohlc?vs_currency=usd&days=' + days);
+          // عبر خادمنا أولاً (ذاكرة مشتركة ولا حجب جغرافي)، ثم CoinGecko مباشرة إن تعذّر
+          var g = await marketGet('kind=ohlc&id=' + encodeURIComponent(c.cg) + '&days=' + days, 'https://api.coingecko.com/api/v3/coins/' + c.cg + '/ohlc?vs_currency=usd&days=' + days);
+          if (!Array.isArray(g)) throw new Error('MARKET');
           kl = g.map(function (x) { return { t: x[0], o: x[1], h: x[2], l: x[3], c: x[4], v: 0 }; });
         } catch (e2) { kl = null; }
       }
