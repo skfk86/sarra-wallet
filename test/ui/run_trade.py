@@ -1,5 +1,5 @@
 # التداول الفوري: السوق، الشموع، التحليل، شراء وبيع BTC على BNB Chain عبر LI.FI (خدمات وهمية)، والربح/الخسارة
-import asyncio, sys, math
+import asyncio, sys, math, re
 from urllib.parse import urlparse, parse_qs
 sys.path.insert(0, __import__('os').path.dirname(__file__))
 import run_evm as E
@@ -131,9 +131,9 @@ async def main():
     lv=(await pg.inner_text('#tr-live')).strip(); assert lv in ('كل 10 ث','غير متصل'), lv; print('✓ انقطاع البث: عودة تلقائية للاستطلاع، والمؤشر «'+lv+'» لا «مباشر»')
     await pg.click('#pr-tf [data-tf="4h"]'); await pg.wait_for_timeout(800); assert await pg.is_hidden('#pr-load'); print('✓ تغيير الإطار الزمني')
     box=await pg.locator('#pr-cv').bounding_box(); await pg.mouse.move(box['x']+100, box['y']+150); await pg.wait_for_timeout(300)
-    o2=await pg.inner_text('#pr-ohlc'); assert '/' in o2, o2; print('✓ المؤشر المتقاطع يعرض شمعة محددة بتاريخها')
+    o2=await pg.inner_text('#pr-ohlc'); assert '،' in o2 and re.search(r'(يناير|فبراير|مارس|أبريل|مايو|يونيو|يوليو|أغسطس|سبتمبر|أكتوبر|نوفمبر|ديسمبر)', o2), o2; print('✓ المؤشر المتقاطع يعرض شمعة محددة بتاريخها بالعربي:', o2.splitlines()[-1])
     await pg.mouse.move(box['x']+box['width']+30, box['y']-60); await pg.wait_for_timeout(300)
-    assert '/' not in await pg.inner_text('#pr-ohlc'); print('✓ الابتعاد عن الشارت يعيد قراءة آخر شمعة')
+    assert '،' not in await pg.inner_text('#pr-ohlc'); print('✓ الابتعاد عن الشارت يعيد قراءة آخر شمعة')
     R=lambda: pg.evaluate("__core.tr().range()")
     r0=await R(); KLN=len(KLCALLS)
     await pg.mouse.move(box['x']+60, box['y']+150); await pg.mouse.down()
