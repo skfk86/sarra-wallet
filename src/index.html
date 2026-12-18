@@ -1275,6 +1275,7 @@
     <div class="od-side" id="od-side" role="tablist"><button type="button" data-side="buy" class="on">شراء</button><button type="button" data-side="sell">بيع</button></div>
     <h2 id="od-title" class="sr-only">أمر تداول</h2>
     <div class="netbar" id="od-nets" role="tablist" aria-label="الشبكة"></div>
+    <div class="note warn" id="od-peg" hidden style="font-size:12px;line-height:1.7"></div>
     <div class="od-in">
       <div class="row between"><span class="muted" style="font-size:12px" id="od-in-l">تدفع</span><span class="muted" style="font-size:12px">المتاح: <bdi class="ltr" id="od-avail">—</bdi></span></div>
       <div class="row ltr" style="gap:8px"><input id="od-amt" inputmode="decimal" placeholder="0.00" autocomplete="off"><b id="od-unit">USDT</b></div>
@@ -1438,6 +1439,7 @@
 <script src="logic/format.js"></script>
 <script src="logic/indicators.js"></script>
 <script src="logic/records.js"></script>
+<script src="logic/cache.js"></script>
 <script src="logic/registry.js"></script>
 <script src="logic/rxmatch.js"></script>
 <script src="logic/p2psort.js"></script>

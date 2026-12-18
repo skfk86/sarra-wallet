@@ -60,7 +60,7 @@
   function trAll() { return lsJson(trKey(), []); }
   function trSave(t) {
     if (!state.lhAddr) return;
-    try { var l = trAll().filter(function (x) { return x.id !== t.id && x.id !== t.prevId; }); l.unshift(t); localStorage.setItem(trKey(), JSON.stringify(l.slice(0, 500))); } catch (e) {}
+    try { var l = trAll().filter(function (x) { return x.id !== t.id && x.id !== t.prevId; }); l.unshift(t); lsSaveRecord(trKey(), JSON.stringify(l.slice(0, 500))); } catch (e) {}
     vaultSoon();
   }
   function trPos(sym) { return SarraLogic.position(trAll(), sym); } // logic/records.js
@@ -185,7 +185,7 @@
   function openPair(sym) { TR.sym = sym; TR.kl = null; TR.hover = null; show('pair'); }
   function loadPair() {
     var c = trCoin(TR.sym); if (!c) return;
-    $('pr-logo').src = coinImg(c); $('pr-pair').textContent = c.sym + '/USDT'; $('pr-name').textContent = c.name; $('pr-pos-sym').textContent = c.sym;
+    $('pr-logo').src = coinImg(c); $('pr-pair').textContent = c.sym + '/USDT'; var pg = REG.peg(c.sym, (c.nets || [])[0]); $('pr-name').textContent = c.name + (pg && pg.always && !/مغلّف/.test(c.name) ? (c.nets.length === 1 ? ' · نسخة ' + (pg.short !== pg.net ? pg.short + ' على ' : 'على ') + pg.net : ' · نسخة مربوطة') : ''); $('pr-pos-sym').textContent = c.sym;
     document.querySelectorAll('#pr-tf button').forEach(function (b) { b.classList.toggle('on', b.dataset.tf === TR.tf); });
     trRenderTop(); trRenderPos(); loadKlines();
     if (!TR.timer) loadTrade();

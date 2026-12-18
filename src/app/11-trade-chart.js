@@ -301,6 +301,10 @@
       var im = document.createElement('img'); im.src = netLogo(k); im.alt = ''; b.appendChild(im); b.appendChild(el('span', null, n.name));
       b.onclick = function () { TR.net = k; TR.oq = null; odRender(); }; box.appendChild(b); });
     var pay = odPay(), v = balOn(pay, TR.net);
+    // نسخة مربوطة (مثل Binance-Peg SOL): نفس السعر، لكنها ليست العملة على شبكتها الأصلية، ومن يرسلها لعنوان هناك يفقدها
+    var pg = REG.peg(c.sym, TR.net), pe = $('od-peg'); pe.hidden = !pg;
+    if (pg) { var pgn = pg.net + (pg.short !== pg.net ? ' (' + pg.short + ')' : '');
+      pe.textContent = '⚠️ ' + c.sym + ' هنا نسخة على ' + pgn + ' بنفس سعر ' + c.sym + '، وليست ' + c.sym + ' على شبكة ' + pg.chain + '. أرسلها واستلمها على ' + pgn + ' فقط: إرسالها لعنوان على شبكة ' + pg.chain + '، أو لمنصة تختار فيها تلك الشبكة، يضيّعها.'; }
     $('od-in-l').textContent = TR.side === 'buy' ? 'تدفع (USDT)' : 'تبيع (' + c.sym + ')'; $('od-unit').textContent = pay;
     $('od-avail').textContent = v == null ? '—' : niceNum(v, 8) + ' ' + pay; // شاشات التنفيذ تعرض المتاح دائماً (كالإرسال والتبديل): لا يُنفَّذ أمر دون معرفته
     $('od-q').hidden = !TR.oq; $('od-err').hidden = true;
@@ -366,6 +370,15 @@
       if (TR.net === 'tron') { // TRX ↔ USDT عبر SunSwap
         var dir = TR.side === 'buy' ? 'USDT_TRX' : 'TRX_USDT', sq = await core.quoteSwap(dir, amt), min = sq.outUnits * BigInt(10000 - SWAP_SLIPPAGE_BPS) / 10000n;
         q = { tron: true, dir: dir, amount: amt, toAmount: sq.out, toAmountMin: WalletCore.fromUnits(min, 6), fee: core.feeEnabled() ? core.feeRateText() : null, gas: 'TRX' };
+        // رسوم الشبكة على TRON تُحرق TRX للطاقة، وقد تفوق قيمة صفقة صغيرة (خصوصاً أول موافقة USDT): نقدّرها ونعرضها بالدولار
+        // ونطبّق عليها نفس حد الكلفة كبقية الشبكات. سعر TRX من السعر نفسه (TRX مقابل USDT) فلا نحتاج مصدراً آخر
+        var est = core.estimateSwapFee ? await Promise.race([core.estimateSwapFee(dir, amt).catch(function () { return null; }), new Promise(function (r) { setTimeout(function () { r(null); }, 8000); })]) : null;
+        if (est && est.trx > 0) {
+          var trxUsd = dir === 'USDT_TRX' ? Number(amt) / Number(sq.out) : Number(sq.out) / Number(amt);
+          q.gasTrx = est.trx; q.gasApprove = est.approve; q.gasUsd = isFinite(trxUsd) && trxUsd > 0 ? est.trx * trxUsd : 0;
+          var trxBal = balOn('TRX', 'tron'), needTrx = est.trx + (dir === 'TRX_USDT' ? Number(amt) : 0);
+          if (trxBal != null && needTrx > trxBal) throw { ar: 'رسوم الشبكة لهذه الصفقة نحو ' + niceNum(est.trx, 2) + ' TRX' + (dir === 'TRX_USDT' ? ' فوق المبلغ الذي تبيعه' : '') + '، ورصيدك ' + niceNum(trxBal, 2) + ' TRX. ' + (dir === 'TRX_USDT' ? 'قلّل المبلغ' : 'أضف TRX إلى محفظتك على شبكة TRON') + ' ثم أعد المحاولة' };
+        }
       } else {
         q = await core.bridgeQuote(TR.net, TR.net, pay, amt, TR.side === 'buy' ? c.sym : 'USDT');
       }
@@ -382,14 +395,14 @@
       q.dev = dev > 0.03 ? dev : 0;
       // كلفة الصفقة الفعلية (رسوم الشبكة + رسوم المزوّد المدفوعة فوق المبلغ) مقابل قيمتها: الشراء يُمنع إن تجاوزت نصفها،
       // والبيع لا يُمنع أبداً (خروج من مركز) بل يُنبَّه فقط
-      var cost = q.tron ? 0 : (Number(q.gasUsd) || 0) + (Number(q.feesExtraUsd) || 0), val = usdIn || 0;
+      var cost = q.tron ? (Number(q.gasUsd) || 0) : (Number(q.gasUsd) || 0) + (Number(q.feesExtraUsd) || 0), val = usdIn || 0;
       if (val > 0 && cost > 0) {
-        if (TR.side === 'buy' && cost >= val * 0.5) { TR.oq = null; throw { ar: 'رسوم هذه الصفقة (≈ $' + cost.toFixed(2) + ') تعادل ' + Math.round(cost / val * 100) + '% من المبلغ. زِد المبلغ أو اختر شبكة أرخص مثل BNB Chain' }; }
+        if (TR.side === 'buy' && cost >= val * 0.5) { TR.oq = null; throw { ar: 'رسوم هذه الصفقة (≈ $' + cost.toFixed(2) + ') تعادل ' + Math.round(cost / val * 100) + '% من المبلغ. ' + (q.tron ? 'زِد المبلغ: رسوم TRON ثابتة تقريباً مهما كبر المبلغ' + (q.gasApprove ? '، وأول صفقة أغلى لأنها تشمل موافقة USDT' : '') : 'زِد المبلغ أو اختر شبكة أرخص مثل BNB Chain') }; }
         q.costPct = cost / val > 0.2 ? Math.round(cost / val * 100) : 0;
         q.costOver = cost >= val ? { cost: cost, val: val } : null; // بيع مركز أصغر من رسومه: يُسمح لكن يُقال بوضوح
       }
       $('od-fee').textContent = q.tron ? (q.fee || 'مجاناً') : q.appFee ? niceNum(inN * q.appFee, 6) + ' ' + pay + ' (' + (q.appFee * 100).toFixed(1).replace(/\.0$/, '') + '%)' : 'مجاناً';
-      $('od-gas').textContent = q.tron ? 'بعملة TRX من رصيدك' : (Number(q.gasNative) ? niceNum(q.gasNative, 6) + ' ' + n.native + ' · ' : '') + (q.gasUsd < 0.01 ? 'أقل من $0.01' : '≈ $' + Number(q.gasUsd || 0).toFixed(2));
+      $('od-gas').textContent = q.tron ? (q.gasTrx ? '≈ ' + niceNum(q.gasTrx, 2) + ' TRX · ≈ $' + Number(q.gasUsd || 0).toFixed(2) + (q.gasApprove ? ' (تشمل موافقة USDT لأول مرة)' : '') : 'بعملة TRX من رصيدك (تعذّر تقديرها الآن)') : (Number(q.gasNative) ? niceNum(q.gasNative, 6) + ' ' + n.native + ' · ' : '') + (q.gasUsd < 0.01 ? 'أقل من $0.01' : '≈ $' + Number(q.gasUsd || 0).toFixed(2));
     } catch (e) { qerr = e && e.ar || WalletCore.errorText(e); TR.oq = null; }
     // odRender يخفي رسالة الخطأ، فنعرضها بعده (وإلا اختفى سبب فشل جلب السعر فوراً ولم يره المستخدم)
     finally { btn.disabled = false; odRender(); odErr(qerr || (!TR.oq ? '' : TR.oq.costOver ? '⚠️ رسوم هذا البيع (≈ $' + TR.oq.costOver.cost.toFixed(2) + ') أكبر من قيمة مركزك (≈ $' + TR.oq.costOver.val.toFixed(2) + '): ستدفع في الرسوم أكثر مما تحصل عليه. البيع مسموح إن أردت الخروج'
@@ -404,7 +417,7 @@
   }
   async function odExec(q) {
     if (state.txBusy || !q || q.used) return; q.used = true; // السعر نفسه لا يُنفَّذ مرتين (نقرتان أو تأكيدان)
-    state.txBusy = true; toast(q.tSide === 'buy' ? 'جارٍ الشراء…' : 'جارٍ البيع…');
+    var lock = txLock(); toast(q.tSide === 'buy' ? 'جارٍ الشراء…' : 'جارٍ البيع…');
     var c = trCoin(q.tSym), coinAmt = q.tSide === 'buy' ? q.toAmount : q.amount, usdtAmt = q.tSide === 'buy' ? q.amount : q.toAmount;
     var t = { id: 'T' + Date.now(), sym: q.tSym, side: q.tSide, qty: String(coinAmt), usdt: String(usdtAmt), price: Number(usdtAmt) / Number(coinAmt), net: q.tNet, time: Date.now(), status: 'PENDING', dec: q.toTok && q.toTok.dec, fee: q.appFee ? String(Number(q.amount) * q.appFee) : null };
     var lh = { kind: 'swap', net: q.tNet, coin: q.tSide === 'buy' ? q.tSym : 'USDT', amount: String(q.toAmount), paidAmount: q.amount, paidCoin: q.tSide === 'buy' ? 'USDT' : q.tSym, via: (q.tSide === 'buy' ? 'شراء ' : 'بيع ') + q.tSym + ' · ' + (q.tron ? 'SunSwap' : 'LI.FI'), trade: q.tSide, status: 'PENDING' };
@@ -425,7 +438,7 @@
         rxExpect(q); /* قبل التنفيذ لا بعده: فحص الرصيد قد يرى الوارد قبل تسجيله فيعرضه «استلاماً من محفظة خارجية» */ var r2 = await core.bridgeExecute(q).catch(function (e) { rxUnexpect(q); throw e; });
         t.id = r2.txid; t.url = core.evmTxUrl ? core.evmTxUrl(q.tNet, r2.txid) : ''; lh.txid = r2.txid; lh.url = t.url;
         trSave(t); lhAdd(lh); state.balances = null; state.evmBal = null; state.historyCache = null;
-        state.txBusy = false; trRenderPos(); // أُرسلت: نتابع دون إيقاف التطبيق
+        txUnlock(lock); trRenderPos(); // أُرسلت: نتابع دون إيقاف التطبيق
         for (var i = 0; i < 45; i++) {
           var st = await core.bridgeStatus(r2.txid, q.tNet, q.tNet).catch(function () { return {}; });
           if (st.status === 'DONE' && stOther(st, q)) { // وصل بعملة أخرى: الصفقة لم تتم كما طُلبت، فلا تُحسب في المركز
@@ -442,6 +455,6 @@
         core.evmBalances().then(function (eb) { if (eb) { state.evmBal = eb; trRenderPos(); } }).catch(function () {});
       }
     } catch (e) { toast(WalletCore.errorText(e), true); if (e && e.message === 'LOW_GAS') openGasHelp(q.tNet); }
-    finally { state.txBusy = false; TR.oq = null; if (state.stack[state.stack.length - 1] === 'pair') trRenderPos(); }
+    finally { txUnlock(lock); if (TR.oq === q) TR.oq = null; if (state.stack[state.stack.length - 1] === 'pair') trRenderPos(); }
   }
 

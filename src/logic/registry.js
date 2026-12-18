@@ -17,6 +17,7 @@
   var NET_LOGO = { tron: 'trx', bsc: 'bnb', eth: 'eth', polygon: 'pol' };
   // ما نتركه من العملة الأصلية عند «الكل» في التبديل والنقل والتداول (تبديل = موافقة + معاملة):
   // Polygon يحتاج إكرامية ≥ 30 gwei فرسومه أعلى بالوحدات؛ TRON يحرق TRX للطاقة
+  var ORIGIN_NAME = { tron: 'TRON', bsc: 'BNB Chain', eth: 'Ethereum', polygon: 'Polygon' };
   var GAS_KEEP = { tron: 15, bsc: 0.001, eth: 0.001, polygon: 0.05 };
   // اسم المستكشف المعروض على زر «عرض على …» (حسب نطاق الرابط)
   var EXPLORERS = [[/tronscan/, 'TRONSCAN'], [/bscscan/, 'BscScan'], [/polygonscan/, 'PolygonScan'], [/etherscan/, 'Etherscan'], [/basescan/, 'BaseScan'], [/arbiscan/, 'Arbiscan']];
@@ -26,6 +27,8 @@
     return 'المستكشف';
   }
 
+  // origin = شبكة العملة الأصلية: مفتاح شبكة عندنا (eth، bsc) أو اسم شبكة لا ندعمها (Solana). العملة على غير شبكتها الأصلية
+  // نسخة مربوطة بسعرها (مثل Binance-Peg SOL على BNB Chain): نفس السعر، لكن إرسالها لعنوان على شبكتها الأصلية يضيّعها
   // العملات: logo = شعار محلي في assets/coins، أو url لشعار خارجي. cg = معرّف CoinGecko للأسعار،
   // bn = زوج Binance للتداول الفوري (بدونه لا تظهر العملة في التداول). extra = تظهر في الرئيسية فقط إن كان لديك رصيد
   var ASSETS = [
@@ -35,19 +38,19 @@
     { sym: 'BNB', name: 'BNB', logo: 'bnb', cg: 'binancecoin', bn: 'BNBUSDT' },
     { sym: 'ETH', name: 'Ethereum', logo: 'eth', cg: 'ethereum', bn: 'ETHUSDT' },
     { sym: 'POL', name: 'Polygon', logo: 'pol', cg: 'polygon-ecosystem-token', bn: 'POLUSDT' },
-    { sym: 'BTC', name: 'Bitcoin (مغلّف)', url: TW + 'bitcoin/info/logo.png', cg: 'bitcoin', bn: 'BTCUSDT', extra: true },
+    { sym: 'BTC', name: 'Bitcoin (مغلّف)', url: TW + 'bitcoin/info/logo.png', cg: 'bitcoin', bn: 'BTCUSDT', origin: 'Bitcoin', extra: true },
     { sym: 'FDUSD', name: 'First Digital USD', url: TW + 'smartchain/assets/0xc5f0f7b66764F6ec8C8Dff7BA683102295E16409/logo.png', cg: 'first-digital-usd', stable: true, extra: true },
     { sym: 'DAI', name: 'Dai', url: TW + 'ethereum/assets/0x6B175474E89094C44Da98b954EedeAC495271d0F/logo.png', cg: 'dai', stable: true, extra: true },
-    { sym: 'XRP', name: 'XRP', url: TW + 'ripple/info/logo.png', cg: 'ripple', bn: 'XRPUSDT', extra: true },
-    { sym: 'SOL', name: 'Solana', url: TW + 'solana/info/logo.png', cg: 'solana', bn: 'SOLUSDT', extra: true },
-    { sym: 'DOGE', name: 'Dogecoin', url: TW + 'doge/info/logo.png', cg: 'dogecoin', bn: 'DOGEUSDT', extra: true },
-    { sym: 'ADA', name: 'Cardano', url: TW + 'cardano/info/logo.png', cg: 'cardano', bn: 'ADAUSDT', extra: true },
-    { sym: 'LINK', name: 'Chainlink', url: TW + 'ethereum/assets/0x514910771AF9Ca656af840dff83E8264EcF986CA/logo.png', cg: 'chainlink', bn: 'LINKUSDT', extra: true },
-    { sym: 'UNI', name: 'Uniswap', url: TW + 'ethereum/assets/0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984/logo.png', cg: 'uniswap', bn: 'UNIUSDT', extra: true },
-    { sym: 'AAVE', name: 'Aave', url: TW + 'ethereum/assets/0x7Fc66500c84A76Ad7e9c93437bFc5Ac33E2DDaE9/logo.png', cg: 'aave', bn: 'AAVEUSDT', extra: true },
-    { sym: 'CAKE', name: 'PancakeSwap', url: TW + 'smartchain/assets/0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82/logo.png', cg: 'pancakeswap-token', bn: 'CAKEUSDT', extra: true },
-    { sym: 'SHIB', name: 'Shiba Inu', url: TW + 'ethereum/assets/0x95aD61b0a150d79219dCF64E1E6Cc01f0B64C4cE/logo.png', cg: 'shiba-inu', bn: 'SHIBUSDT', extra: true },
-    { sym: 'PEPE', name: 'Pepe', url: TW + 'ethereum/assets/0x6982508145454Ce325dDbE47a25d4ec3d2311933/logo.png', cg: 'pepe', bn: 'PEPEUSDT', extra: true }
+    { sym: 'XRP', name: 'XRP', url: TW + 'ripple/info/logo.png', cg: 'ripple', bn: 'XRPUSDT', origin: 'XRP Ledger', extra: true },
+    { sym: 'SOL', name: 'Solana', url: TW + 'solana/info/logo.png', cg: 'solana', bn: 'SOLUSDT', origin: 'Solana', extra: true },
+    { sym: 'DOGE', name: 'Dogecoin', url: TW + 'doge/info/logo.png', cg: 'dogecoin', bn: 'DOGEUSDT', origin: 'Dogecoin', extra: true },
+    { sym: 'ADA', name: 'Cardano', url: TW + 'cardano/info/logo.png', cg: 'cardano', bn: 'ADAUSDT', origin: 'Cardano', extra: true },
+    { sym: 'LINK', name: 'Chainlink', url: TW + 'ethereum/assets/0x514910771AF9Ca656af840dff83E8264EcF986CA/logo.png', cg: 'chainlink', bn: 'LINKUSDT', origin: 'eth', extra: true },
+    { sym: 'UNI', name: 'Uniswap', url: TW + 'ethereum/assets/0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984/logo.png', cg: 'uniswap', bn: 'UNIUSDT', origin: 'eth', extra: true },
+    { sym: 'AAVE', name: 'Aave', url: TW + 'ethereum/assets/0x7Fc66500c84A76Ad7e9c93437bFc5Ac33E2DDaE9/logo.png', cg: 'aave', bn: 'AAVEUSDT', origin: 'eth', extra: true },
+    { sym: 'CAKE', name: 'PancakeSwap', url: TW + 'smartchain/assets/0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82/logo.png', cg: 'pancakeswap-token', bn: 'CAKEUSDT', origin: 'bsc', extra: true },
+    { sym: 'SHIB', name: 'Shiba Inu', url: TW + 'ethereum/assets/0x95aD61b0a150d79219dCF64E1E6Cc01f0B64C4cE/logo.png', cg: 'shiba-inu', bn: 'SHIBUSDT', origin: 'eth', extra: true },
+    { sym: 'PEPE', name: 'Pepe', url: TW + 'ethereum/assets/0x6982508145454Ce325dDbE47a25d4ec3d2311933/logo.png', cg: 'pepe', bn: 'PEPEUSDT', origin: 'eth', extra: true }
   ];
 
   // يبني السجل من شبكات EVM المفعّلة في النواة (core.evmChains()، أو {} عند تعطيلها)
@@ -76,7 +79,16 @@
       asset: function (s) { return bySym[s] || null; },
       netLogo: function (k) { return 'assets/coins/' + (NET_LOGO[k] || 'trx') + '.png'; },
       gasKeep: function (k) { return GAS_KEEP[k] != null ? GAS_KEEP[k] : 0.001; },
-      supports: function (k, s) { var n = byKey[k]; return !!n && n.coins.indexOf(s) >= 0; }
+      supports: function (k, s) { var n = byKey[k]; return !!n && n.coins.indexOf(s) >= 0; },
+      // هل العملة على هذه الشبكة نسخة مربوطة وليست الأصلية؟ يعيد null للأصلية والمستقرة،
+      // أو { chain: اسم الشبكة الأصلية, net: اسم هذه الشبكة, short: معيارها مثل BEP20, always: لا توجد أصلية في التطبيق }
+      peg: function (s, k) {
+        var a = bySym[s], n = byKey[k]; if (!a || !n || a.stable || a.nets.indexOf(k) < 0) return null;
+        var home = a.home || (networks.filter(function (x) { return x.native === s; })[0] || {}).key || a.origin;
+        if (home === k) return null;
+        var hn = byKey[home], chain = hn ? hn.name : ORIGIN_NAME[home] || home || a.name;
+        return { chain: chain, net: n.name, short: n.short, always: !a.nets.some(function (x) { return x === home; }) };
+      }
     };
   }
 
