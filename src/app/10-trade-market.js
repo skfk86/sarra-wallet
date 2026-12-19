@@ -130,6 +130,7 @@
     var cost = 0, items = [];
     trCoins().forEach(function (c) { var v = trPosView(c); if (v.q > 0 && v.val) { items.push({ sym: c.sym, usd: v.val }); cost += v.cost > 0 ? v.cost : v.ps && v.ps.avg ? v.ps.avg * v.q : 0; } });
     var roi = $('tr-pf-roi'); roi.textContent = !state.hidden && cost > 0 && pf.un != null ? (pf.un >= 0 ? '+' : '') + (pf.un / cost * 100).toFixed(2) + '%' : '';
+    roi.className = 'ltr tr-roi' + (pf.un > 0 ? ' up' : pf.un < 0 ? ' dn' : '');
     renderAlloc($('tr-alloc'), items, state.hidden, ['#FFFFFF', '#FCD34D', '#93C5FD', '#C4B5FD', '#FCA5A5', 'rgba(255,255,255,.5)']);
     renderOpen();
     var q = TR.q.trim().toUpperCase(), list = trCoins().filter(function (c) { return !q || c.sym.indexOf(q) >= 0 || c.name.toUpperCase().indexOf(q) >= 0; });
@@ -139,6 +140,7 @@
     if (TR.sort === 'gain') list.sort(function (a, b) { return (chg(b) || -999) - (chg(a) || -999); });
     else if (TR.sort === 'loss') list.sort(function (a, b) { return (chg(a) == null ? 999 : chg(a)) - (chg(b) == null ? 999 : chg(b)); });
     else list.sort(function (a, b) { var ta = TR.tick[a.sym], tb = TR.tick[b.sym]; return ((tb && tb.vol) || 0) - ((ta && ta.vol) || 0); });
+    $('tr-count').textContent = TR.tickTried || q || TR.sort === 'mine' ? trCountTxt(list.length) : '';
     var box = $('tr-list'); box.textContent = '';
     // قبل وصول أول أسعار: صفوف هيكلية بدل قائمة كلها «—»
     if (!TR.tickTried && TR.sort !== 'mine' && !q) {
@@ -186,8 +188,17 @@
     box.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none"><polygon points="0,' + H + ' ' + pts.join(' ') + ' ' + W + ',' + H + '" fill="' + col + '" opacity=".13"/><polyline points="' + pts.join(' ') + '" fill="none" stroke="' + col + '" stroke-width="1.4" vector-effect="non-scaling-stroke"/><circle cx="' + last[0] + '" cy="' + last[1] + '" r="2" fill="' + col + '"/></svg>';
     box.className = 'tr-spk ' + (up ? 'up' : 'dn'); return box;
   }
-  $('tr-q').addEventListener('input', function () { TR.q = this.value; renderTrade(); });
-  document.querySelectorAll('#tr-sort button').forEach(function (b) { b.onclick = function () { TR.sort = b.dataset.sort; document.querySelectorAll('#tr-sort button').forEach(function (x) { x.classList.toggle('on', x === b); }); renderTrade(); }; });
+  // عدد العملات المعروضة بصيغة عربية صحيحة (عملة واحدة، عملتان، 3 عملات، 11 عملة)
+  function trCountTxt(n) { return !n ? '' : n === 1 ? 'عملة واحدة' : n === 2 ? 'عملتان' : n <= 10 ? n + ' عملات' : n + ' عملة'; }
+  function trQSet(v) { TR.q = v; $('tr-q-x').hidden = !v; renderTrade(); }
+  $('tr-q').addEventListener('input', function () { trQSet(this.value); });
+  $('tr-q-x').onclick = function () { var i = $('tr-q'); i.value = ''; trQSet(''); i.focus(); };
+  document.querySelectorAll('#tr-sort button').forEach(function (b) { b.onclick = function () {
+    TR.sort = b.dataset.sort;
+    document.querySelectorAll('#tr-sort button').forEach(function (x) { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b ? 'true' : 'false'); });
+    if (b.scrollIntoView) try { b.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); } catch (e) {}
+    renderTrade();
+  }; });
 
   // ===== شاشة الزوج =====
   function openPair(sym) { TR.sym = sym; TR.kl = null; TR.hover = null; show('pair'); }

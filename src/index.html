@@ -1098,32 +1098,38 @@
 
 <!-- ===== التداول: قائمة السوق ===== -->
 <section class="screen with-tabs" id="s-trade" aria-label="التداول" style="gap:14px">
-  <div class="row between"><h1 style="font-size:22px">التداول</h1><span class="tr-live off" id="tr-live"><i></i>جارٍ الاتصال</span></div>
+  <!-- تصميم (ديسمبر 2026): رأس بعنوان وسطر ثقة، ثم البطاقة، ثم البحث والفرز في كتلة واحدة، ثم مراكزك والسوق -->
+  <header class="tr-hd">
+    <div class="tr-hd-r"><h1>التداول</h1><span class="tr-live off" id="tr-live"><i></i>جارٍ الاتصال</span></div>
+    <p class="tr-self"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg><span>التبديل يتم من محفظتك مباشرة على الشبكة، وبتوقيعك أنت.</span></p>
+  </header>
   <div class="tr-start" id="tr-start" hidden>
     <div class="tr-start-h"><span class="tr-start-ic" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></span>
-      <div><b>ابدأ أول صفقة</b><small>اختر عملة من السوق واشترِ بمبلغ صغير بعملة USDT التي في محفظتك.</small></div></div>
-    <div class="tr-self"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg><span>التبديل يتم من محفظتك مباشرة على الشبكة، وبتوقيعك أنت.</span></div>
-    <button type="button" class="btn btn-primary" id="tr-start-go" style="height:44px">اشترِ أول عملة</button>
+      <div><b>ابدأ أول صفقة</b><small>اشترِ أي عملة بمبلغ صغير من رصيد USDT الذي في محفظتك.</small></div></div>
+    <ol class="tr-steps" aria-label="خطوات الصفقة"><li><i>1</i>اختر عملة</li><li><i>2</i>حدّد المبلغ</li><li><i>3</i>أكّد بتوقيعك</li></ol>
+    <button type="button" class="btn btn-primary" id="tr-start-go">اشترِ أول عملة</button>
   </div>
   <div class="tr-pf" id="tr-pf" hidden>
-    <div class="tr-pf-top"><span>قيمة مراكزك المفتوحة</span><button type="button" class="tr-eye" id="tr-pf-hist">سجل الصفقات</button></div>
-    <b class="ltr" id="tr-pf-val">—</b>
+    <div class="tr-pf-top"><span class="tr-pf-lbl"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9v9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg>قيمة مراكزك المفتوحة</span><button type="button" class="tr-eye" id="tr-pf-hist"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>سجل الصفقات</button></div>
+    <div class="tr-pf-mid"><b class="ltr" id="tr-pf-val">—</b><em class="ltr tr-roi" id="tr-pf-roi"></em></div>
     <div class="tr-pf-row">
-      <div><span>ربح/خسارة مفتوحة</span><b class="ltr" id="tr-pf-un">—</b><em class="ltr tr-roi" id="tr-pf-roi"></em></div>
+      <div><span>ربح غير محقق</span><b class="ltr" id="tr-pf-un">—</b></div>
       <div><span>ربح محقق</span><b class="ltr" id="tr-pf-re">—</b></div>
-      <div><span>عدد الصفقات</span><b class="ltr" id="tr-pf-n">0</b></div>
+      <div><span>الصفقات</span><b class="ltr" id="tr-pf-n">0</b></div>
     </div>
     <div class="alloc on-dark" id="tr-alloc" hidden></div>
   </div>
-  <div class="field tr-search"><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px;color:var(--mu);flex-shrink:0"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="tr-q" placeholder="ابحث عن عملة (BTC، ETH…)" autocomplete="off"></div>
-  <div class="tr-tabs" id="tr-sort" role="tablist">
-    <button type="button" data-sort="all" class="on">الكل</button><button type="button" data-sort="fav">★ المفضلة</button><button type="button" data-sort="gain">الأكثر صعوداً</button><button type="button" data-sort="loss">الأكثر هبوطاً</button><button type="button" data-sort="mine">ممتلكاتي</button>
+  <div class="tr-tools">
+    <div class="field tr-search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="tr-q" type="search" enterkeyhint="search" placeholder="ابحث عن عملة بالاسم أو الرمز" aria-label="ابحث عن عملة" autocomplete="off" spellcheck="false"><button type="button" class="tr-q-x" id="tr-q-x" hidden aria-label="مسح البحث"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+    <div class="tr-tabs" id="tr-sort" role="tablist" aria-label="فرز السوق">
+      <button type="button" role="tab" aria-selected="true" data-sort="all" class="on">الكل</button><button type="button" role="tab" aria-selected="false" data-sort="fav"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>المفضلة</button><button type="button" role="tab" aria-selected="false" data-sort="gain"><svg class="i up" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>الأكثر صعوداً</button><button type="button" role="tab" aria-selected="false" data-sort="loss"><svg class="i dn" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l6 6 4-4 8 8"/><path d="M15 17h6v-6"/></svg>الأكثر هبوطاً</button><button type="button" role="tab" aria-selected="false" data-sort="mine"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5"/><path d="M17 14h.01"/></svg>ممتلكاتي</button>
+    </div>
   </div>
   <div id="tr-open" hidden style="display:flex;flex-direction:column;gap:8px">
     <div class="row between"><b style="font-size:16px">مراكزي المفتوحة</b><small class="muted" id="tr-open-n"></small></div>
     <div id="tr-open-l" style="display:flex;flex-direction:column;gap:8px"></div>
   </div>
-  <b style="font-size:16px;margin-top:4px">السوق</b>
+  <div class="tr-sec"><h2>السوق</h2><span id="tr-count"></span></div>
   <div class="tr-head"><span>العملة / الحجم</span><span>آخر سعر / تغيّر 24س</span></div>
   <div class="tr-list" id="tr-list"></div>
   <p class="muted" style="font-size:11px;line-height:1.8;text-align:center;margin:4px 0 0">بيانات السوق مرجعية من مصادر عامة وقد تختلف قليلاً عن سعر التنفيذ؛ السعر النهائي يظهر قبل تأكيد كل صفقة. التنفيذ يتم من محفظتك مباشرة على الشبكة. المؤشرات للمعلومة فقط وليست نصيحة مالية.</p>
