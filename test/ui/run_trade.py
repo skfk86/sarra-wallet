@@ -73,7 +73,9 @@ async def main():
     assert any('interval=1h&limit=24' in u for u in KLCALLS); assert 'الحجم $' in await pg.inner_text('#tr-list .tr-row[data-sym=BTC]'); print('✓ الحجم تحت رمز العملة')
     await pg.click('#tr-sort [data-sort=gain]'); assert await pg.locator('#tr-list .tr-row').first.get_attribute('data-sym')=='SOL'; print('✓ فرز الأكثر صعوداً')
     await pg.click('#tr-sort [data-sort=loss]'); assert await pg.locator('#tr-list .tr-row').first.get_attribute('data-sym')=='DOGE'; print('✓ فرز الأكثر هبوطاً')
-    await pg.click('#tr-sort [data-sort=all]'); await pg.fill('#tr-q','eth'); assert await pg.locator('#tr-list .tr-row').count()==1; await pg.fill('#tr-q',''); print('✓ البحث')
+    await pg.click('#tr-sort [data-sort=all]'); await pg.fill('#tr-q','eth'); assert await pg.locator('#tr-list .tr-row').count()==1; print('✓ البحث')
+    assert (await pg.inner_text('#tr-count')).strip()=='عملة واحدة' and await pg.get_attribute('#tr-sort [data-sort=all]','aria-selected')=='true'
+    await pg.click('#tr-q-x'); assert await pg.input_value('#tr-q')=='' and await pg.is_hidden('#tr-q-x') and await pg.locator('#tr-list .tr-row').count()>=5; print('✓ زر مسح البحث وعدد النتائج')
     w=await pg.evaluate('document.documentElement.scrollWidth'); assert w<=360, w; print('✓ لا فيضان أفقي في السوق')
     # التحديث اللحظي: المؤشر «مباشر»، ورسالة miniTicker تحدّث السعر والتغيّر فوراً (بلا انتظار الاستطلاع كل 10 ثوانٍ)
     await pg.wait_for_timeout(1500)
