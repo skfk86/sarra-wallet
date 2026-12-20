@@ -125,10 +125,12 @@ test('M-02: نزاع بلا حكم 90 يوماً يعود للبائع، وقب�
   await rev(esc.connect(stranger).refundAbandoned(await openDeal()), 'BadState'); // صفقة مفتوحة بلا «دفعت»
 });
 
-test('قيود الفتح: الرسوم ≤1%، السقف، مهلة الدفع، الأطراف، وعدم تكرار رقم الطلب', async () => {
+test('قيود الفتح: الرسوم ≤2% من المبلغ الكامل، السقف، مهلة الدفع، الأطراف، وعدم تكرار رقم الطلب', async () => {
   await (await usdt.connect(seller).approve(esc.target, U(5000))).wait();
   const o = (amt, fee, win = WIN, b = buyer.address, id = 'x') => esc.connect(seller).open(ethers.id(id), b, amt, fee, win);
-  await rev(o(U(100), U('1.01')), 'BadInput');
+  await rev(o(U(98), U('2.01')), 'BadInput');            // أكثر من 2% من المبلغ الكامل
+  await (await o(U(98), U(2), WIN, buyer.address, 'cap2')).wait(); // 2% بالضبط من 100 مقبولة
+  assert.equal(await esc.MAX_FEE_BPS(), 200n);
   await rev(o(U(999), U(2)), 'BadInput');                 // فوق السقف 1000
   await rev(o(U(10), 0n, 9 * 60), 'BadInput');            // مهلة أقل من 10 دقائق
   await rev(o(U(10), 0n, DAY + 1), 'BadInput');           // أكثر من يوم

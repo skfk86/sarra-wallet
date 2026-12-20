@@ -36,7 +36,7 @@ contract SarraEscrow {
     }
 
     IERC20 public immutable token;
-    uint256 public constant MAX_FEE_BPS = 100;            // سقف الرسوم 1%
+    uint256 public constant MAX_FEE_BPS = 200;            // سقف الرسوم 2% من المبلغ الكامل (المبلغ + الرسوم)
     uint256 public constant RESOLVE_DELAY = 24 hours;     // لا حكم قبل مرور يوم على «دفعت»
     uint256 public constant ABANDON_AFTER = 90 days;      // نزاع بلا حكم ← يعود للبائع
     uint256 public constant ARBITER_DELAY = 2 days;       // تغيير المشرف يُعلن قبل تنفيذه بيومين
@@ -95,7 +95,7 @@ contract SarraEscrow {
     function open(bytes32 orderId, address buyer, uint128 amount, uint128 fee, uint32 payWindow) external returns (bytes32 id) {
         if (paused) revert NotAllowed();
         if (buyer == address(0) || buyer == msg.sender || amount == 0) revert BadInput();
-        if (uint256(fee) * 10000 > uint256(amount) * MAX_FEE_BPS) revert BadInput();
+        if (uint256(fee) * 10000 > (uint256(amount) + fee) * MAX_FEE_BPS) revert BadInput(); // نفس حساب الخادم: نسبة من المبلغ الكامل
         if (uint256(amount) + fee > maxDeal) revert BadInput();
         if (payWindow < MIN_PAY_WINDOW || payWindow > MAX_PAY_WINDOW) revert BadInput();
         id = dealIdOf(orderId, msg.sender);

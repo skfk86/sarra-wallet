@@ -1,0 +1,55 @@
+# نشر عقد ضمان P2P على BNB Chain الحقيقية (أموال حقيقية).
+# شغّله أولاً بـ dry_run = true: يقدّر التكلفة ويتحقق من كل شيء بلا أي معاملة.
+# للنشر: dry_run = false، و confirm = DEPLOY-MAINNET، والسر ESCROW_DEPLOYER_KEY
+#   (محفظة جديدة للنشر فقط فيها قليل من BNB؛ احذف السر بعد النشر).
+# لا يكتب أي سر في Supabase ولا يفعّل العقد في التطبيق.
+name: Escrow contract (mainnet)
+on:
+  workflow_dispatch:
+    inputs:
+      arbiter:
+        description: 'عنوان BNB Chain (0x) لمحفظة المشرف التي توقّع أحكام النزاع'
+        required: true
+      owner:
+        description: 'عنوان المالك (الأفضل محفظة متعددة التوقيع). فارغ = عنوان المشرف'
+        required: false
+      fee_recipient:
+        description: 'عنوان استلام الرسوم. فارغ = عنوان المشرف'
+        required: false
+      max_deal:
+        description: 'أقصى مبلغ للصفقة الواحدة بالـ USDT (ابدأ صغيراً)'
+        required: false
+        default: '10'
+      dry_run:
+        description: 'تجربة بلا نشر (true) أو نشر حقيقي (false)'
+        required: true
+        default: 'true'
+        type: choice
+        options: ['true', 'false']
+      confirm:
+        description: 'للنشر الحقيقي اكتب DEPLOY-MAINNET'
+        required: false
+permissions: { contents: read }
+concurrency: { group: escrow-mainnet, cancel-in-progress: false }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Test contract
+        working-directory: contracts
+        run: npm install --no-audit --no-fund && npm test
+      - name: Deploy to BNB Chain
+        working-directory: contracts
+        env:
+          ESCROW_DEPLOYER_KEY: ${{ inputs.dry_run == 'false' && secrets.ESCROW_DEPLOYER_KEY || '' }}
+          ARBITER: ${{ inputs.arbiter }}
+          OWNER: ${{ inputs.owner }}
+          FEE_RECIPIENT: ${{ inputs.fee_recipient }}
+          MAX_DEAL: ${{ inputs.max_deal }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: node deploy-mainnet.mjs
