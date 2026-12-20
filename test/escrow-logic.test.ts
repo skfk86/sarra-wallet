@@ -64,3 +64,8 @@ assert.ok(!E.useContract(cfg, 'TRC20', ['TA', 'TB']));
 assert.ok(!E.useContract({ contract: '', testers: [] }, 'BEP20', ['TA', 'TB']));
 assert.ok(E.useContract({ contract: C, testers: [] }, 'BEP20', ['X', 'Y']));
 console.log('✓ العقد لا يُستخدم إلا إن أُعدّ، وعلى BEP20، وللمجرّبين فقط أثناء التجربة');
+
+assert.ok(E.withinMaxDeal('10', 10n * 10n ** 18n));
+assert.ok(!E.withinMaxDeal('10.05', 10n * 10n ** 18n), 'الكمية + عمولة البائع فوق السقف');
+assert.ok(!E.withinMaxDeal('5', null), 'تعذّر قراءة السقف = لا عقد');
+console.log('✓ لا يُستخدم العقد إلا إن كان الإيداع داخل سقف العقد');

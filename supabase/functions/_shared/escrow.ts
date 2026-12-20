@@ -21,6 +21,12 @@ function contract() {
   }
   return _c;
 }
+// سقف الصفقة في العقد (المبلغ + الرسوم، 18 خانة)، مخزّن 10 دقائق. تعذّر القراءة = null فلا نستخدم العقد لهذا الطلب
+let _max: { v: bigint; at: number } | null = null;
+export async function maxDeal(): Promise<bigint | null> {
+  if (_max && Date.now() - _max.at < 600000) return _max.v;
+  try { const v = BigInt(await (contract() as any).maxDeal()); _max = { v, at: Date.now() }; return v; } catch { return null; }
+}
 export function publicInfo(o: Record<string, any>) {
   const t = E.dealTerms(o as any);
   return { kind: 'contract', chain_id: CFG.chainId, contract: CFG.contract, token: CFG.token, order_key: t.orderKey, deal_id: t.dealId,

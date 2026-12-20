@@ -1,0 +1,36 @@
+# تفعيل عقد الضمان المنشور في الخادم للمجرّبين فقط، أو تحديث قائمتهم، أو إيقافه.
+# لا يرسل أي معاملة على الشبكة. بعد التشغيل: انشر دالة p2p لتقرأ الإعدادات.
+name: Escrow contract (enable)
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'enable = تفعيل لأول مرة (مُمرِّر جديد) · testers = تغيير المجرّبين فقط · disable = إيقاف'
+        required: true
+        default: 'enable'
+        type: choice
+        options: ['enable', 'testers', 'disable']
+      testers_tron:
+        description: 'عناوين TRON للمجرّبين في صُرّة مفصولة بفواصل (البائع والمشتري على الأقل)'
+        required: false
+permissions: { contents: read }
+concurrency: { group: escrow-enable, cancel-in-progress: false }
+jobs:
+  enable:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install
+        working-directory: contracts
+        run: npm install --no-audit --no-fund
+      - name: Enable on server
+        working-directory: contracts
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          ACTION: ${{ inputs.action }}
+          TESTERS_TRON: ${{ inputs.testers_tron }}
+        run: node enable-mainnet.mjs

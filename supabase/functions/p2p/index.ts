@@ -748,7 +748,9 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const { data: ok } = await db.rpc('p2p_reserve', { p_offer: offer.id, p_amount: amount });
     if (!ok) throw new Error('AMOUNT_UNAVAILABLE');
     // عقد الضمان: لا رسوم شبكة على الطرفين (الغاز علينا)، فقط رسوم المنصة
-    const viaContract = EL.useContract(ESC.CFG, network, [seller, buyer]);
+    // والإيداع (الكمية + عمولة البائع صاحب إعلان البيع) داخل سقف العقد؛ غير ذلك أو تعذّر قراءة السقف = OxaPay كما كان
+    const viaContract = EL.useContract(ESC.CFG, network, [seller, buyer])
+      && EL.withinMaxDeal(L.escrowBase({ amount_usdt: amount, seller_fee_usdt: side === 'sell' ? L.feeFor(amount, FEE_BPS) : '0' }), await ESC.maxDeal());
     // العمولة على صاحب الإعلان فقط: البائع في إعلان البيع، والمشتري في إعلان الشراء
     const fees = L.orderFees(amount, FEE_BPS, viaContract ? '0' : netFeeOf(network), side);
     const total = Math.round(Number(amount) * Number(offer.price_sdg) * 100) / 100;
