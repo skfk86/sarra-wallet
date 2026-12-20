@@ -9,7 +9,7 @@ DEP='TDepZ4bR8xLkP2vN9cW3jH5sD6fGa19xKf'
 import datetime as _dt
 _ago=lambda m:(_dt.datetime.now(_dt.timezone.utc)-_dt.timedelta(minutes=m)).strftime('%Y-%m-%dT%H:%M:%SZ')
 st={'profile':None,'rate':{'sdg_per_usdt':2700,'band_pct':3},'banned':[],'offers':[{'id':'of1','network':'BEP20','seller':SELLER,'price_sdg':2700,'min_usdt':10,'max_usdt':200,'available_usdt':150,'pay_window_min':15,'created_at':'2026-10-24T08:00:00Z','seller_profile':{'nickname':'ود_الخرطوم','trades_completed':12,'disputes_lost':0,'verified':True,'completion':92.3,'last_seen':_ago(0.5)}},{'id':'of2','network':'BEP20','seller':SELLER,'price_sdg':2710,'min_usdt':300,'max_usdt':900,'available_usdt':900,'pay_window_min':30,'created_at':'2026-10-24T08:00:00Z','seller_profile':{'nickname':'تاجر_كبير','trades_completed':3,'disputes_lost':0,'verified':True,'completion':None,'release_min':4,'last_seen':_ago(26)}},{'id':'oldtron','network':'TRC20','seller':SELLER,'price_sdg':2705,'min_usdt':10,'max_usdt':100,'available_usdt':100,'pay_window_min':15,'created_at':'2026-10-20T08:00:00Z','seller_profile':{'nickname':'بائع_ترون_قديم','trades_completed':1,'disputes_lost':0,'verified':True,'completion':None}}],
-    'buyads':[{'id':'bd1','network':'BEP20','side':'buy','seller':BUYER2,'price_sdg':2690,'min_usdt':10,'max_usdt':100,'available_usdt':100,'pay_window_min':15,'created_at':'2026-10-24T08:00:00Z','seller_profile':{'nickname':'مشتري_جاد','trades_completed':5,'verified':True,'completion':100}}],'mine':[],'orders':{},'msgs':{},'signed':0,'kyc':None,'bal':{'usdt':'80','trx':'20.00'},'deposit_seen':False}
+    'buyads':[{'id':'bd1','network':'BEP20','side':'buy','seller':BUYER2,'price_sdg':2690,'min_usdt':10,'max_usdt':100,'available_usdt':100,'pay_window_min':15,'created_at':'2026-10-24T08:00:00Z','seller_profile':{'nickname':'مشتري_جاد','trades_completed':5,'verified':True,'completion':100}}],'mine':[],'orders':{},'msgs':{},'signed':0,'kyc':None,'bal':{'usdt':'80','trx':'20.00','max_sell':'77.5','sell_fee_bps':50},'deposit_seen':False}
 st['orders']['sell1']={'id':'sell1','offer_id':'myof','seller':ME,'buyer':BUYER2,'amount_usdt':30,'price_sdg':2700,'total_sdg':81000,'fee_usdt':0.15,'status':'awaiting_deposit','deposit_address':DEP,'deposit_amount':30.5,'created_at':'2026-10-24T08:05:00Z','buyer_profile':{'nickname':'مشترٍ'},'seller_profile':{'nickname':'أنا'}}
 TR={('buyer','mark_paid'):(['funded'],'paid'),('buyer','dispute'):(['paid'],'disputed'),('seller','release'):(['funded','paid'],'released'),('buyer','cancel'):(['awaiting_deposit'],'cancelled'),('seller','cancel'):(['awaiting_deposit'],'cancelled')}
 def view(o):
@@ -330,7 +330,8 @@ async def main():
     assert 'خارج النطاق' in await pg.inner_text('#new-err'); step('رفض سعر خارج النطاق')
     await pg.fill('#new-price','2650'); await pg.click('#new-go'); await pg.wait_for_timeout(800)
     assert 'أقل من الكمية' in await pg.inner_text('#new-err'); step('رفض بيع كمية غير موجودة في المحفظة')
-    await pg.click('#new-all'); assert await pg.input_value('#new-amount')=='78.04'; step('زر "الكل" يملأ الرصيد مع ترك 2.5% لرسوم الضمان')
+    assert 'أقصى ما تقدر تعرضه 77.5 USDT' in await pg.inner_text('#new-err'); step('رسالة الرصيد تذكر أقصى كمية ممكنة بعد العمولة ورسوم الضمان')
+    await pg.click('#new-all'); assert await pg.input_value('#new-amount')=='77.5'; step('زر "بيع الكل" يملأ أقصى كمية يحسبها الخادم (max_sell)')
     await pg.fill('#new-min','5')
     await pg.click('#new-go'); await pg.wait_for_timeout(800)
     assert 'أقل صفقة 10' in await pg.inner_text('#new-err'); step('رسالة خطأ عربية للحد الأدنى')

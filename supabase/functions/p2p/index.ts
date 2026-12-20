@@ -326,6 +326,18 @@ async function sellerFunds(network: string, tronAddr: string, evm: string | null
   const b = await onchainBalances(tronAddr);
   return { usdt: b.usdt, check: (need: string) => L.checkSellerFunds(b.usdt, b.trx, need) };
 }
+// مسار ضمان إعلان البيع قبل معرفة المشتري: العقد فقط إن كان مفعّلاً للجميع (لا قائمة مجرّبين) وإيداع الكمية + العمولة داخل سقفه،
+// وإلا OxaPay (الأحوط: هامش الرسوم 2.5%). فحص الطلب نفسه يعرف المسار الفعلي.
+async function adViaContract(network: string, amount: string | number): Promise<boolean> {
+  if (!ESC.CFG.contract || network !== 'BEP20' || ESC.CFG.testers.length) return false;
+  return EL.withinMaxDeal(L.escrowBase({ amount_usdt: String(amount), seller_fee_usdt: L.feeFor(amount, FEE_BPS) }), await ESC.maxDeal());
+}
+// أقصى ما يمكن عرضه للبيع من الرصيد، بنفس حساب فحص الإعلان
+async function maxSellFor(network: string, usdtMicro: bigint): Promise<string> {
+  const c = L.maxSellable(usdtMicro, FEE_BPS, true);
+  if (await adViaContract(network, c)) return c;
+  return L.maxSellable(usdtMicro, FEE_BPS, false);
+}
 // رصيد USDT للبائع على BNB Chain، مخزّن دقيقة واحدة لكل بائع (السوق يُفتح كثيراً). null = تعذّر الفحص
 const fundsCache = new Map<string, { at: number; usdt: bigint }>();
 async function sellerUsdtCached(addr: string, evm: string | null | undefined): Promise<bigint | null> {
@@ -434,7 +446,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       const empty = new Set<string>();
       await Promise.all(uniq.map(async (o) => {
         const usdt = await sellerUsdtCached(o.seller, evm[o.seller]);
-        if (usdt != null && L.offerOutOfFunds(usdt, o.min_usdt)) empty.add(o.id);
+        if (usdt != null && L.offerOutOfFunds(usdt, o.min_usdt, FEE_BPS, await adViaContract(o.network, o.min_usdt))) empty.add(o.id);
       }));
       if (empty.size) {
         const stopped = uniq.filter((o) => empty.has(o.id));
@@ -622,7 +634,8 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     if (p.network === 'BEP20') {
       if (!L.isEvmAddr(profile.evm_address)) throw new Error('EVM_REQUIRED');
       const b = await bscBalances(profile.evm_address);
-      return { network: 'BEP20', usdt: L.fromMicro(b.usdt), bnb: (Number(b.bnb / 1000000000000n) / 1e6).toFixed(5), min_bnb: L.fromWei(L.SELLER_MIN_BNB_WEI) };
+      return { network: 'BEP20', usdt: L.fromMicro(b.usdt), bnb: (Number(b.bnb / 1000000000000n) / 1e6).toFixed(5), min_bnb: L.fromWei(L.SELLER_MIN_BNB_WEI),
+        max_sell: await maxSellFor('BEP20', b.usdt), sell_fee_bps: FEE_BPS };
     }
     const b = await onchainBalances(me);
     return { network: 'TRC20', usdt: L.fromMicro(b.usdt), trx: (Number(b.trx) / 1e6).toFixed(2) };
@@ -652,7 +665,8 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       const f = await sellerFunds(network, me, profile.evm_address);
       const { data: mine } = await db.from('offers').select('available_usdt').eq('seller', me).eq('side', 'sell').eq('network', network).eq('active', true);
       const committed = (mine || []).reduce((s, o) => s + L.toMicro(String(o.available_usdt)), 0n);
-      if (f.usdt - committed < L.withEscrowFee(v.available_usdt)) throw new Error('INSUFFICIENT_SELLER_USDT');
+      // الكمية + عمولة صاحب الإعلان (0.5%) + هامش OxaPay إن لم يكن المسار عبر العقد: نفس فحص الطلب، فلا يُقبل إعلان تفشل صفقته الكاملة
+      if (f.usdt - committed < L.sellerNeed(v.available_usdt, FEE_BPS, await adViaContract(network, v.available_usdt))) throw new Error('INSUFFICIENT_SELLER_USDT');
       f.check('0');
     }
     // إعلان واحد نشط لكل نوع (بيع/شراء): التكرار يملأ السوق بنفس الشخص
@@ -727,12 +741,16 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       const d = spf && L.payDetails(payMethod, spf);
       if (d) { payName = d.name; payAccount = d.acct; } else if (payMethod !== 'bankak' || !payAccount) throw new Error('OFFER_UNAVAILABLE');
     }
+    // عقد الضمان: لا رسوم شبكة على الطرفين (الغاز علينا)، فقط رسوم المنصة
+    // والإيداع (الكمية + عمولة البائع صاحب إعلان البيع) داخل سقف العقد؛ غير ذلك أو تعذّر قراءة السقف = OxaPay كما كان
+    const viaContract = EL.useContract(ESC.CFG, network, [seller, buyer])
+      && EL.withinMaxDeal(L.escrowBase({ amount_usdt: amount, seller_fee_usdt: side === 'sell' ? L.feeFor(amount, FEE_BPS) : '0' }), await ESC.maxDeal());
     if (side === 'buy') {
       if (profile.verify_status !== 'approved') throw new Error('VERIFY_REQUIRED');
       const d = L.payDetails(payMethod, profile);
       if (!d) throw new Error('PAY_METHOD_NOT_SAVED');
       const f = await sellerFunds(network, me, profile.evm_address);
-      if (f.usdt < L.withEscrowFee(amount)) throw new Error('INSUFFICIENT_SELLER_USDT'); // البائع المنفّذ لإعلان شراء بلا عمولة
+      if (f.usdt < L.sellerNeed(amount, 0, viaContract)) throw new Error('INSUFFICIENT_SELLER_USDT'); // البائع المنفّذ لإعلان شراء بلا عمولة
       f.check('0');
       payName = d.name; payAccount = d.acct;
     }
@@ -740,17 +758,13 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     if (side === 'sell') {
       const sb = await sellerFunds(network, offer.seller, sellerEvm ?? null).catch(() => null);
       // البائع صاحب إعلان البيع يودع الكمية + عمولته
-      if (sb && sb.usdt < L.withEscrowFee(L.escrowBase({ amount_usdt: amount, seller_fee_usdt: L.feeFor(amount, FEE_BPS) }))) {
-        if (sb.usdt < L.withEscrowFee(String(offer.min_usdt))) await db.from('offers').update({ active: false }).eq('id', offer.id);
+      if (sb && sb.usdt < L.sellerNeed(amount, FEE_BPS, viaContract)) {
+        if (L.offerOutOfFunds(sb.usdt, offer.min_usdt, FEE_BPS, await adViaContract(network, offer.min_usdt))) await db.from('offers').update({ active: false }).eq('id', offer.id);
         throw new Error('SELLER_INSUFFICIENT');
       }
     }
     const { data: ok } = await db.rpc('p2p_reserve', { p_offer: offer.id, p_amount: amount });
     if (!ok) throw new Error('AMOUNT_UNAVAILABLE');
-    // عقد الضمان: لا رسوم شبكة على الطرفين (الغاز علينا)، فقط رسوم المنصة
-    // والإيداع (الكمية + عمولة البائع صاحب إعلان البيع) داخل سقف العقد؛ غير ذلك أو تعذّر قراءة السقف = OxaPay كما كان
-    const viaContract = EL.useContract(ESC.CFG, network, [seller, buyer])
-      && EL.withinMaxDeal(L.escrowBase({ amount_usdt: amount, seller_fee_usdt: side === 'sell' ? L.feeFor(amount, FEE_BPS) : '0' }), await ESC.maxDeal());
     // العمولة على صاحب الإعلان فقط: البائع في إعلان البيع، والمشتري في إعلان الشراء
     const fees = L.orderFees(amount, FEE_BPS, viaContract ? '0' : netFeeOf(network), side);
     const total = Math.round(Number(amount) * Number(offer.price_sdg) * 100) / 100;
