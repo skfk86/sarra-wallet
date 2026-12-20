@@ -1107,9 +1107,36 @@
     ['p2p', 'pay'].forEach(function (k) { var b = $('adm-pause-' + k); b.setAttribute('aria-checked', ADM_PAUSE[k] ? 'true' : 'false'); });
     var on = ADM_PAUSE.p2p || ADM_PAUSE.pay; $('adm-pause').classList.toggle('on', on);
   }
+  // ===== عقد الضمان: حالة الملكية وقبولها من محفظة الإدارة =====
+  function shortAddr(a) { return a ? String(a).slice(0, 6) + '…' + String(a).slice(-4) : '—'; }
+  async function admEscLoad() {
+    var dl = $('adm-esc-kv'), b = $('adm-esc-accept'); if (!dl) return;
+    if (!core.escrowOwnerInfo) { $('adm-esc').hidden = true; return; }
+    dl.textContent = ''; b.hidden = true;
+    try {
+      var r = await core.escrowOwnerInfo();
+      kv(dl, 'العقد', shortAddr(r.contract));
+      kv(dl, 'المالك', shortAddr(r.owner) + (r.iAmOwner ? ' (هذه المحفظة)' : ''));
+      if (r.pendingOwner && !/^0x0{40}$/i.test(r.pendingOwner)) kv(dl, 'معروضة الملكية على', shortAddr(r.pendingOwner) + (r.canAccept ? ' (هذه المحفظة)' : ''));
+      kv(dl, 'المشرف', shortAddr(r.arbiter) + (r.iAmArbiter ? ' (هذه المحفظة)' : ' ⚠️ ليس هذه المحفظة'));
+      kv(dl, 'سقف الصفقة', r.maxDeal + ' USDT');
+      kv(dl, 'الحالة', r.paused ? 'موقوف (لا صفقات جديدة)' : 'يعمل');
+      b.hidden = !r.canAccept;
+    } catch (e) { kv(dl, 'الحالة', 'تعذّرت القراءة من الشبكة. حاول لاحقاً'); }
+  }
+  $('adm-esc-accept').onclick = function () {
+    var b = this;
+    authorize('قبول ملكية عقد الضمان', async function () {
+      busyBtn(b, true, 'جارٍ القبول…');
+      try { var r = await core.escrowAcceptOwnership(); toast('صارت هذه المحفظة مالكة العقد'); if (r && r.url) console.log('acceptOwnership', r.url); }
+      catch (e) { toast(WalletCore.errorText(e), true); }
+      busyBtn(b, false); admEscLoad();
+    });
+  };
   async function admPauseLoad() {
     try { var r = await p2p('admin.pause.get'); ADM_PAUSE = { p2p: !!r.p2p, pay: !!r.pay }; admPauseShow(); } catch (e) {}
     if (state.p2p.loadCfgForm) state.p2p.loadCfgForm();
+    admEscLoad();
   }
   ['p2p', 'pay'].forEach(function (k) {
     $('adm-pause-' + k).onclick = async function () {

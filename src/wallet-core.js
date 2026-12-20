@@ -87,7 +87,8 @@
   };
   var EVM_PATH = "m/44'/60'/0'/0/0";
   // عقد ضمان P2P المعتمد على BNB Chain الحقيقية (فارغ = غير مفعّل بعد؛ يُضاف بعد التدقيق والنشر)
-  var ESCROW_PINNED = { 56: '' };
+  // نُشر 2026-12-20 (المعاملة 0x20333d5d…7cf9)، والكود مطابق للمصدر في contracts/src (نفس بصمة الترجمة)
+  var ESCROW_PINNED = { 56: '0x8C28eA9A27E3f00AA4868bA46B9Ca1F4C682D2A4' };
   var ERC20_IFACE_ABI = ['function balanceOf(address) view returns (uint256)', 'function transfer(address,uint256) returns (bool)', 'function allowance(address,address) view returns (uint256)', 'function approve(address,uint256) returns (bool)'];
   function E() { return root.ethers || null; }
   function evmFromMnemonic(mnemonic) {
@@ -1252,6 +1253,27 @@
         return new ethers.Wallet(session.evm.privateKey).signTypedData(this.escrowDomain(esc),
           { Resolve: [{ name: 'dealId', type: 'bytes32' }, { name: 'toBuyer', type: 'bool' }] }, { dealId: id, toBuyer: !!toBuyer });
       },
+      // ملكية عقد الضمان (للإدارة): المالك الحالي والمعلَّق، وقبول الملكية من هذه المحفظة إن كانت هي المعروض عليها.
+      // الملكية لا تحرّك أموال الصفقات؛ تتيح الإيقاف وتغيير السقف وعنوان الرسوم واقتراح مشرف بمهلة يومين
+      escrowOwnerInfo: async function () {
+        var ethers = E(); if (!ethers || !ESCROW_PINNED[56]) throw new Error('BAD_ESCROW');
+        var i = new ethers.Interface(['function owner() view returns (address)', 'function pendingOwner() view returns (address)', 'function arbiter() view returns (address)', 'function maxDeal() view returns (uint256)', 'function paused() view returns (bool)']);
+        var c = EVM_CHAINS.bsc, to = ESCROW_PINNED[56];
+        var r = await evmCall(c, async function (p) {
+          var q = async function (f) { return i.decodeFunctionResult(f, await p.call({ to: to, data: i.encodeFunctionData(f) }))[0]; };
+          return { owner: await q('owner'), pendingOwner: await q('pendingOwner'), arbiter: await q('arbiter'), maxDeal: await q('maxDeal'), paused: await q('paused') };
+        });
+        var me = session && session.evm ? session.evm.address : '';
+        return { contract: to, owner: r.owner, pendingOwner: r.pendingOwner, arbiter: r.arbiter, maxDeal: ethers.formatUnits(r.maxDeal, 18), paused: !!r.paused,
+          me: me, iAmOwner: sameAddr(r.owner, me), canAccept: sameAddr(r.pendingOwner, me), iAmArbiter: sameAddr(r.arbiter, me), url: EVM_CHAINS.bsc.explorer + '/address/' + to };
+      },
+      escrowAcceptOwnership: async function () {
+        var ethers = E(); if (!session || !session.evm) throw new Error('LOCKED');
+        var info = await this.escrowOwnerInfo(); if (!info.canAccept) throw new Error('NOT_PENDING_OWNER');
+        var i = new ethers.Interface(['function acceptOwnership()']);
+        var hash = await evmExec(EVM_CHAINS.bsc, { to: ESCROW_PINNED[56], value: 0n, data: i.encodeFunctionData('acceptOwnership') }, true);
+        return { txid: hash, url: EVM_CHAINS.bsc.explorer + '/tx/' + hash };
+      },
       bridgeEnabled: function () { return this.evmEnabled() && opts.bridge !== false; },
       // toSym اختياري: عند تساويه مع الشبكة نفسها يصبح تبديلاً داخل الشبكة (مثل USDT ↔ BNB على BNB Chain)
       bridgeQuote: async function (fromNet, toNet, sym, amountStr, toSym) {
@@ -1514,6 +1536,7 @@
     PRICE_MOVED: 'تغيّر السعر أكثر من الحد المسموح. راجع المبلغ الجديد وحاول مجدداً',
     APPROVE_PENDING: 'لم تُؤكَّد الموافقة بعد على الشبكة. انتظر دقيقة ثم أعد التبديل',
     BAD_ESCROW: 'بيانات عقد الضمان غير صحيحة. حدّث الطلب، وإن تكرر تواصل مع الدعم',
+    NOT_PENDING_OWNER: 'ملكية العقد غير معروضة على هذه المحفظة',
     INSUFFICIENT_TRX_SWAP: 'رصيد TRX غير كافٍ لهذا المبلغ مع رسوم الشبكة. يجب أن يبقى 15 TRX على الأقل للرسوم، وأكثر إن كانت الرسوم المقدّرة أعلى',
     TRONWEB_NOT_LOADED: 'تعذّر تحميل مكتبة الشبكة'
   };

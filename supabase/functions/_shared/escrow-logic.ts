@@ -6,6 +6,7 @@ export const STATE = { None: 0, Open: 1, Paid: 2, Released: 3, Refunded: 4 } as 
 export const ESCROW_ABI = [
   'function deals(bytes32) view returns (address seller, address buyer, uint128 amount, uint128 fee, uint64 openedAt, uint64 paidAt, uint32 payWindow, uint8 state)',
   'function arbiter() view returns (address)',
+  'function maxDeal() view returns (uint256)',
   'function releaseBySig(bytes32 id, bytes sig)',
   'function cancelBySig(bytes32 id, bytes sig)',
   'function markPaidBySig(bytes32 id, bytes sig)',
@@ -84,4 +85,9 @@ export function planFor(role: string, action: string, status: string, d: ChainDe
 export function useContract(cfg: { contract: string; testers: string[] }, network: string, parties: string[]) {
   if (!cfg.contract || network !== 'BEP20') return false;
   return !cfg.testers.length || parties.every((a) => cfg.testers.includes(a));
+}
+
+// الإيداع في العقد (الكمية + عمولة البائع) يجب ألا يتجاوز سقف العقد، وإلا يرفضه العقد ويعلق الطلب بانتظار الإيداع
+export function withinMaxDeal(base: string, max: bigint | null) {
+  return max !== null && toUnits18(base) <= max;
 }
