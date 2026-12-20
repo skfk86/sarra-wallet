@@ -12,7 +12,7 @@
     BUYER_CANCEL_LIMIT: 'ألغيت طلبات كثيرة بعد إيداع البائع، فتوقف فتح طلبات شراء جديدة مؤقتاً (إلغاءان في اليوم أو 4 في الأسبوع)', AMOUNT_UNAVAILABLE: 'الكمية خارج حدود الإعلان أو غير متوفرة', DEPOSIT_ARRIVED: 'وصل إيداع البائع، فلا يمكن إلغاء الطلب الآن. حدّث الطلب لترى خطوتك التالية', DEPOSIT_PENDING: 'إيداع البائع في الطريق وينتظر تأكيد الشبكة. انتظر دقائق ثم حدّث الطلب', DEPOSIT_CHECK_FAILED: 'تعذّر التأكد من حالة الإيداع الآن. حاول الإلغاء بعد قليل', ALREADY_WAITING: 'لديك طلب على هذا الإعلان بانتظار إيداع البائع. انتظره أو ألغه أولاً', TOO_MANY_OPEN: 'لديك 3 طلبات مفتوحة أو عليها نزاع. أكملها أولاً', OFFER_BUSY: 'هذا الإعلان عليه طلبات بانتظار إيداع البائع. حاول بعد دقائق أو اختر إعلاناً آخر',
     ESCROW_UNAVAILABLE: 'خدمة الضمان غير متاحة الآن. حاول لاحقاً', INVALID_STATE: 'حالة الطلب تغيّرت. حدّث الصفحة', NO_DEPOSIT: 'لا يوجد إيداع مؤكد لهذا الطلب في OxaPay', PAYOUT_UNKNOWN_CONFIRM: 'المحاولة السابقة مجهولة النتيجة: راجع سجل Payouts في OxaPay أولاً، ثم أكّد أنه لا توجد دفعة', PAYOUT_CONFIRM_REQUIRED: 'أكّد أولاً أنك رأيت الدفعة في OxaPay', STILL_PROCESSING: 'الدفع ما زال جارياً (أقل من 10 دقائق). انتظر ثم راجع OxaPay',
     PAY_WINDOW_OPEN: 'لا يمكن الإلغاء قبل انتهاء مهلة الدفع', NOT_ALLOWED: 'غير مسموح', NOT_FOUND: 'الطلب غير موجود',
-    EXPIRED_REQUEST: 'وقت هاتفك غير مضبوط. فعّل الوقت التلقائي من الإعدادات', BAD_SIGNATURE: 'تعذّر التحقق من المحفظة',
+    EXPIRED_REQUEST: 'وقت هاتفك غير مضبوط. فعّل الوقت التلقائي من الإعدادات', BAD_SIGNATURE: 'تعذّر التحقق من المحفظة', ESCROW_SIG_INVALID: 'التوقيع لا يطابق هذه الصفقة. حدّث الطلب وحاول مرة أخرى', ESCROW_MISMATCH: 'الصفقة في العقد لا تطابق الطلب. تواصل مع الدعم', ESCROW_NOT_FUNDED: 'لم يصل الإيداع إلى العقد بعد', ESCROW_NOT_DISPUTED: 'لم يعلن المشتري الدفع في العقد، فلا حكم فيها. انتظر انتهاء مهلة الدفع لإرجاعها', BUYER_MARKED_PAID: 'أعلن المشتري أنه دفع. لا يُعاد المبلغ إلا بتحريرك أو بحكم المشرف', RESOLVE_TOO_EARLY: 'لا يُسمح بالحكم قبل مرور 24 ساعة على إعلان الدفع، حتى يرى الطرفان النزاع', NOT_ARBITER: 'هذه المحفظة ليست محفظة المشرف المسجّلة في العقد', CHAIN_BUSY: 'تعذّر التسجيل على الشبكة الآن. حاول بعد دقيقة',
     MIN_TOO_LOW: 'أقل صفقة 10 USDT', MAX_LT_MIN: 'أكبر صفقة يجب أن تكون أكبر من الأقل', AMOUNT_LT_MIN: 'الكمية المعروضة أقل من أقل صفقة',
     BAD_BANKAK_ACCOUNT: 'رقم حساب بنكك غير صحيح (أرقام فقط)', BAD_BANKAK_NAME: 'اكتب اسم صاحب الحساب',
     BAD_PRICE_SDG: 'اكتب السعر', BAD_MIN_USDT: 'اكتب أقل صفقة', BAD_MAX_USDT: 'اكتب أكبر صفقة', BAD_AMOUNT_USDT: 'اكتب الكمية',
@@ -584,12 +584,14 @@
     var v = 0; try { v = Number(WalletCore.fromUnits(WalletCore.toUnitsFloor($('buy-amt').value, 6), 6)); } catch (e) {}
     var ok = v >= Number(o.min_usdt) && v <= offerMax(o);
     var net = netFeeOf(o);
-    var fee = Math.round((Math.floor(v * (state.p2p.feeBps || 50) / 10000 * 1e6) / 1e6 + net) * 1e6) / 1e6;
+    // العمولة على صاحب الإعلان فقط: من يشتري من إعلان بيع لا يدفع عمولة (يدفعها البائع)، وفي إعلان الشراء تُخصم من صاحبه المشتري
+    var bps = o.side === 'buy' ? (state.p2p.feeBps || 50) : 0;
+    var fee = Math.round((Math.floor(v * bps / 10000 * 1e6) / 1e6 + net) * 1e6) / 1e6;
     $('buy-total').textContent = v ? fmt(v * o.price_sdg) + ' ج.س' : '—';
     $('buy-conv').textContent = v ? (state.p2p.buyUnit === 'sdg' ? '≈ ' + fmt(v, 6) + ' USDT' : '≈ ' + fmt(v * o.price_sdg) + ' ج.س') : '—';
     var inRange = !v || ok; $('buy-range').style.color = inRange ? '' : 'var(--err)';
     var bf = $('buy-fee'); bf.textContent = v ? fmt(fee, 6) + ' USDT' : '—';
-    if (v) bf.appendChild(el('small', 'display:block;font-size:11px;font-weight:400;color:var(--mu)', ((state.p2p.feeBps || 50) / 100) + '%' + (net ? ' + ' + net + ' رسوم الشبكة' : '')));
+    if (v) bf.appendChild(el('small', 'display:block;font-size:11px;font-weight:400;color:var(--mu)', (bps ? (bps / 100) + '% عمولة صاحب الإعلان' : 'بلا عمولة عليك') + (net ? ' + ' + net + ' رسوم الشبكة' : '')));
     $('buy-recv').textContent = v ? fmt(v - fee, 6) + ' USDT' : '—';
     // البيع لإعلان شراء: أنت البائع، فنتحقق من رصيدك قبل فتح الطلب برسالة موجهة لك
     var mb = state.p2p.myBal;

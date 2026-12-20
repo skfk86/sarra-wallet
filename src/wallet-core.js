@@ -86,6 +86,8 @@
     }
   };
   var EVM_PATH = "m/44'/60'/0'/0/0";
+  // عقد ضمان P2P المعتمد على BNB Chain الحقيقية (فارغ = غير مفعّل بعد؛ يُضاف بعد التدقيق والنشر)
+  var ESCROW_PINNED = { 56: '' };
   var ERC20_IFACE_ABI = ['function balanceOf(address) view returns (uint256)', 'function transfer(address,uint256) returns (bool)', 'function allowance(address,address) view returns (uint256)', 'function approve(address,uint256) returns (bool)'];
   function E() { return root.ethers || null; }
   function evmFromMnemonic(mnemonic) {
@@ -1182,6 +1184,74 @@
         return { txid: hash, url: c.explorer + '/tx/' + hash, status: status };
       },
       // ===== نقل بين الشبكات عبر LI.FI (بدون مفتاح؛ الحد لكل جهاز) =====
+      // ===== عقد ضمان P2P (SarraEscrow) =====
+      // الشبكة التجريبية (97) تقبل العنوان الذي يرسله الخادم (عملة بلا قيمة)؛
+      // الشبكة الحقيقية (56) لا تقبل إلا عقداً مثبّتاً هنا في التطبيق، فلا يستطيع خادم مخترَق توجيه الإيداع لعقد آخر
+      escrowChain: function (esc) {
+        var ethers = E(); if (!ethers || !esc || esc.kind !== 'contract') throw new Error('BAD_ESCROW');
+        var c, token;
+        if (esc.chain_id === 97) {
+          c = { id: 97, name: 'BNB Testnet', short: 'BEP20', native: 'tBNB', explorer: 'https://testnet.bscscan.com', rpcs: ['https://bsc-testnet-rpc.publicnode.com'] };
+          token = esc.token;
+        } else if (esc.chain_id === 56 && ESCROW_PINNED[56]) {
+          c = EVM_CHAINS.bsc; token = EVM_CHAINS.bsc.tokens[0].addr;
+          if (!sameAddr(esc.contract, ESCROW_PINNED[56]) || !sameAddr(esc.token, token)) throw new Error('BAD_ESCROW');
+        } else throw new Error('BAD_ESCROW');
+        if (!ethers.isAddress(esc.contract) || !ethers.isAddress(token) || !ethers.isAddress(esc.buyer)) throw new Error('BAD_ESCROW');
+        return { c: c, token: token };
+      },
+      // معرّف الصفقة يُحسب هنا من رقم الطلب وعنوان البائع: لا أوقّع ولا أودع لصفقة ليست لي.
+      // البائع: البائع هو أنا. المشتري: المشتري المسجّل في الصفقة هو أنا
+      escrowCheckDeal: function (esc, asBuyer) {
+        var ethers = E(); if (!session || !session.evm) throw new Error('LOCKED');
+        var me = session.evm.address;
+        if (asBuyer && !sameAddr(esc.buyer, me)) throw new Error('BAD_ESCROW');
+        var seller = asBuyer ? esc.seller : me;
+        if (!ethers.isAddress(seller)) throw new Error('BAD_ESCROW');
+        var id = ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(['bytes32', 'address'], [esc.order_key, ethers.getAddress(seller)]));
+        if (id !== esc.deal_id) throw new Error('BAD_ESCROW');
+        return id;
+      },
+      escrowDomain: function (esc) {
+        var ethers = E(), x = this.escrowChain(esc);
+        return { name: 'SarraEscrow', version: '2', chainId: x.c.id, verifyingContract: ethers.getAddress(esc.contract) };
+      },
+      // إيداع البائع: موافقة على المبلغ بالضبط ثم فتح الصفقة في العقد (معاملتان، الغاز من BNB البائع)
+      escrowDeposit: async function (esc) {
+        var ethers = E(), x = this.escrowChain(esc), c = x.c; this.escrowCheckDeal(esc);
+        var amount = BigInt(esc.amount), fee = BigInt(esc.fee), total = amount + fee, me = session.evm.address;
+        if (amount <= 0n || total !== BigInt(esc.total)) throw new Error('BAD_ESCROW');
+        var erc = new ethers.Interface(ERC20_IFACE_ABI);
+        var esIf = new ethers.Interface(['function open(bytes32 orderId, address buyer, uint128 amount, uint128 fee, uint32 payWindow) returns (bytes32)']);
+        var win = Number(esc.pay_window); if (!(win >= 600 && win <= 86400)) throw new Error('BAD_ESCROW');
+        var have = await evmCall(c, async function (p) {
+          var b = BigInt(erc.decodeFunctionResult('balanceOf', await p.call({ to: x.token, data: erc.encodeFunctionData('balanceOf', [me]) }))[0]);
+          var a = BigInt(erc.decodeFunctionResult('allowance', await p.call({ to: x.token, data: erc.encodeFunctionData('allowance', [me, esc.contract]) }))[0]);
+          return { b: b, a: a };
+        });
+        if (have.b < total) throw new Error('INSUFFICIENT_TOKEN');
+        if (have.a < total) await evmExec(c, { to: x.token, value: 0n, data: erc.encodeFunctionData('approve', [esc.contract, total]) }, true);
+        var hash = await evmExec(c, { to: esc.contract, value: 0n, data: esIf.encodeFunctionData('open', [esc.order_key, esc.buyer, amount, fee, win]) }, true);
+        return { txid: hash, url: c.explorer + '/tx/' + hash };
+      },
+      // تواقيع بلا غاز يمرّرها الخادم للعقد، ولا تصلح إلا لهذه الصفقة على هذا العقد وهذه الشبكة:
+      // Release من البائع، وPaid وCancel من المشتري
+      escrowSign: async function (esc, kind) {
+        var ethers = E();
+        if (['Release', 'Paid', 'Cancel'].indexOf(kind) < 0) throw new Error('BAD_ESCROW');
+        var id = this.escrowCheckDeal(esc, kind !== 'Release'), t = {}; t[kind] = [{ name: 'dealId', type: 'bytes32' }];
+        return new ethers.Wallet(session.evm.privateKey).signTypedData(this.escrowDomain(esc), t, { dealId: id });
+      },
+      escrowSignRelease: function (esc) { return this.escrowSign(esc, 'Release'); },
+      // حكم المشرف (محفظة الأدمن): العقد لا يقبله إلا من المشرف المسجّل، وبعد 24 ساعة من إعلان الدفع
+      escrowSignResolve: async function (esc, toBuyer) {
+        var ethers = E(); if (!session || !session.evm) throw new Error('LOCKED');
+        if (!ethers.isAddress(esc.seller)) throw new Error('BAD_ESCROW');
+        var id = ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(['bytes32', 'address'], [esc.order_key, ethers.getAddress(esc.seller)]));
+        if (id !== esc.deal_id) throw new Error('BAD_ESCROW');
+        return new ethers.Wallet(session.evm.privateKey).signTypedData(this.escrowDomain(esc),
+          { Resolve: [{ name: 'dealId', type: 'bytes32' }, { name: 'toBuyer', type: 'bool' }] }, { dealId: id, toBuyer: !!toBuyer });
+      },
       bridgeEnabled: function () { return this.evmEnabled() && opts.bridge !== false; },
       // toSym اختياري: عند تساويه مع الشبكة نفسها يصبح تبديلاً داخل الشبكة (مثل USDT ↔ BNB على BNB Chain)
       bridgeQuote: async function (fromNet, toNet, sym, amountStr, toSym) {
@@ -1443,6 +1513,7 @@
     INSUFFICIENT_TRX: 'رصيد TRX غير كافٍ',
     PRICE_MOVED: 'تغيّر السعر أكثر من الحد المسموح. راجع المبلغ الجديد وحاول مجدداً',
     APPROVE_PENDING: 'لم تُؤكَّد الموافقة بعد على الشبكة. انتظر دقيقة ثم أعد التبديل',
+    BAD_ESCROW: 'بيانات عقد الضمان غير صحيحة. حدّث الطلب، وإن تكرر تواصل مع الدعم',
     INSUFFICIENT_TRX_SWAP: 'رصيد TRX غير كافٍ لهذا المبلغ مع رسوم الشبكة. يجب أن يبقى 15 TRX على الأقل للرسوم، وأكثر إن كانت الرسوم المقدّرة أعلى',
     TRONWEB_NOT_LOADED: 'تعذّر تحميل مكتبة الشبكة'
   };

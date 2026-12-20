@@ -645,10 +645,15 @@
     if (kind === 'danger') b.style.cssText = 'color:var(--err)';
     b.onclick = fn; $('ord-actions').appendChild(b); return b;
   }
-  async function doAction(act, confirmText, needAuth, extra) {
-    var run = function () { refreshOrder('order.action', Object.assign({ action: act, reason: state.p2p.reason || '' }, extra || {})); };
+  // sign: لطلبات عقد الضمان، دالة تُرجع توقيع المحفظة على هذا الإجراء (بعد الرمز أو البصمة)
+  async function doAction(act, confirmText, needAuth, extra, sign) {
+    var run = async function () {
+      var ex = Object.assign({ action: act, reason: state.p2p.reason || '' }, extra || {});
+      if (sign) { try { ex.sig = await sign(); } catch (e) { return toast(WalletCore.errorText(e), true); } }
+      refreshOrder('order.action', ex);
+    };
     if (confirmText && !(await askConfirm(confirmText))) return;
-    if (needAuth) authorize('تأكيد العملية', run); else run();
+    if (needAuth || sign) authorize('تأكيد العملية', run); else run();
   }
   // ===== لوحة النزاع: زَرُوق يشرح لكل طرف ما المطلوب منه، وعدّاد أدلة الطرفين (3 لكل طرف) =====
   function agoText(t) {
@@ -718,7 +723,9 @@
     kv(dl, 'الشبكة', netLabel(o.network));
     kv(dl, 'طريقة الدفع', PM.name);
     kv(dl, 'يستلم المشتري', fmt(o.buyer_receives, 6) + ' USDT', true);
-    kv(dl, 'العمولة ورسوم الشبكة', fmt(o.fee_usdt, 6) + ' USDT', true);
+    var sfee = Number(o.seller_fee_usdt) || 0; // عمولة البائع صاحب إعلان البيع، تُضاف فوق الكمية في الإيداع
+    kv(dl, sfee ? 'رسوم الشبكة على المشتري' : 'العمولة ورسوم الشبكة', fmt(o.fee_usdt, 6) + ' USDT', true);
+    if (sfee) kv(dl, 'عمولة البائع صاحب الإعلان', fmt(sfee, 6) + ' USDT', true);
     kv(dl, 'الكمية', fmt(o.amount_usdt, 6) + ' USDT', true);
     kv(dl, 'رقم الطلب', String(o.id).slice(0, 8).toUpperCase());
     if (o.created_at) kv(dl, 'وقت الإنشاء', new Date(o.created_at).toLocaleString('ar', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }));
@@ -734,17 +741,31 @@
       }
     }
     if (o.pay_deadline && o.status === 'funded') kv(dl, 'آخر موعد للدفع', new Date(o.pay_deadline).toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' }));
-    if (o.deposit_address && o.status === 'awaiting_deposit') {
-      var gw = Math.max(0, Math.round((Number(o.deposit_amount) - Number(o.amount_usdt)) * 1e6) / 1e6);
+    // ضمان بعقد ذكي: المال في العقد لا لدى أي جهة، ولا رسوم بوابة ولا رسوم إرجاع
+    var ec = !!(o.escrow && o.escrow.kind === 'contract');
+    // عقد الضمان: كل إجراء يحرّك المال أو يغيّره يحتاج توقيع صاحبه (بلا رسوم، والخادم يدفع الغاز)
+    var esSign = function (kind) { return ec ? function () { return core.escrowSign(o.escrow, kind); } : null; };
+    if (ec) kv(dl, 'الضمان', 'عقد ذكي على BNB Chain' + (o.escrow.chain_id === 97 ? ' (الشبكة التجريبية)' : '') + ' · لا يُحرَّك إلا للمشتري أو لك');
+    if (ec && o.status === 'awaiting_deposit') {
+      kv(dl, 'المبلغ الكامل للإيداع', fmt(o.deposit_amount, 6) + ' USDT' + (sfee ? ' (الكمية + عمولتك)' : ''), true);
+      if (role === 'seller') {
+        kv(dl, 'إن أُلغيت الصفقة', 'تعود ' + fmt(o.deposit_amount, 6) + ' USDT كاملة');
+        var wc = el('div', 'margin-top:4px;line-height:1.8;font-size:13px'); wc.className = 'note';
+        wc.textContent = 'الإيداع معاملتان من محفظتك: موافقة ثم إيداع في العقد. رسوم الشبكة بعملة BNB (نحو 0.05$)، ولا تُخصم من USDT.';
+        dl.appendChild(wc);
+      }
+    } else if (o.deposit_address && o.status === 'awaiting_deposit') {
+      var gw = Math.max(0, Math.round((Number(o.deposit_amount) - Number(o.amount_usdt) - sfee) * 1e6) / 1e6);
       kv(dl, 'كمية البيع', fmt(o.amount_usdt, 6) + ' USDT');
+      if (sfee) kv(dl, 'عمولتك كصاحب الإعلان', fmt(sfee, 6) + ' USDT');
       kv(dl, 'رسوم بوابة الضمان', fmt(gw, 6) + ' USDT');
       kv(dl, 'المبلغ الكامل للإيداع', fmt(o.deposit_amount, 6) + ' USDT', true);
       // الإلغاء بعد الإيداع (من أي طرف أو بانتهاء المهلة): تُعاد الكمية بعد خصم رسوم شبكة الإرجاع، فيعرفها البائع قبل أن يودع
-      if (role === 'seller') kv(dl, 'إن أُلغيت الصفقة', 'تُعاد ' + fmt(Math.max(0, Number(o.amount_usdt) - (o.network === 'BEP20' ? (Number(state.p2p.netFeeBep) || 0.3) : (Number(state.p2p.netFee) || 1))), 6) + ' USDT (بعد خصم رسوم الشبكة)');
+      if (role === 'seller') kv(dl, 'إن أُلغيت الصفقة', 'تُعاد ' + fmt(Math.max(0, Number(o.amount_usdt) + sfee - (o.network === 'BEP20' ? (Number(state.p2p.netFeeBep) || 0.3) : (Number(state.p2p.netFee) || 1))), 6) + ' USDT (بعد خصم رسوم الشبكة)');
       if (role === 'seller') {
         var bep = o.network === 'BEP20', wn = el('div', 'margin-top:4px;line-height:1.8;font-size:13px');
         wn.className = 'note warn';
-        wn.textContent = '⚠️ يجب أن يصل إلى الضمان ' + fmt(o.deposit_amount, 6) + ' USDT كاملة (الكمية + رسوم البوابة). أي مبلغ أقل لا يُفعّل الصفقة ويحتاج استرداداً يدوياً. '
+        wn.textContent = '⚠️ يجب أن يصل إلى الضمان ' + fmt(o.deposit_amount, 6) + ' USDT كاملة (الكمية' + (sfee ? ' + عمولتك' : '') + ' + رسوم البوابة). أي مبلغ أقل لا يُفعّل الصفقة ويحتاج استرداداً يدوياً. '
           + 'رسوم الشبكة تُدفع منفصلة بعملة ' + (bep ? 'BNB (أقل من 0.01$)' : 'TRX (نحو 13 TRX)') + ' من محفظتك، ولا تُخصم من USDT. '
           + 'اضغط زر "إيداع" هنا فقط، ولا ترسل يدوياً من محفظة أو منصة أخرى.';
         dl.appendChild(wn);
@@ -814,10 +835,11 @@
           if (o.deposit_expires_at && Date.now() > Date.parse(o.deposit_expires_at) - 120000) { busyBtn(b, false); return toast('مهلة الإيداع على وشك الانتهاء. ألغِ هذا الطلب وافتح طلباً جديداً حتى لا يصل الإيداع متأخراً', true); }
           // نسجّل المحاولة قبل الإرسال: خطأ شبكة بعد خروج المعاملة لا يجوز أن يسمح بإيداع ثانٍ بضغطة واحدة
           try { localStorage.setItem(depKey, String(Date.now())); } catch (e) {}
-          try { var dr = o.network === 'BEP20' ? await core.evmSend('bsc', 'USDT', o.deposit_address, String(o.deposit_amount)) : await core.sendUSDT(o.deposit_address, String(o.deposit_amount)); lhAdd({ kind: 'send', net: o.network === 'BEP20' ? 'bsc' : 'tron', coin: 'USDT', amount: String(o.deposit_amount), to: o.deposit_address, via: 'إيداع في ضمان P2P', txid: dr && dr.txid, url: dr && dr.url, status: (dr && dr.status) || 'SUCCESS' }); try { localStorage.setItem(depKey, String(Date.now())); } catch (e) {} state.balances = null; state.historyCache = null; toast('تم الإيداع، بانتظار تأكيد الضمان'); }
+          try { var dr = ec ? await core.escrowDeposit(o.escrow) : o.network === 'BEP20' ? await core.evmSend('bsc', 'USDT', o.deposit_address, String(o.deposit_amount)) : await core.sendUSDT(o.deposit_address, String(o.deposit_amount)); lhAdd({ kind: 'send', net: o.network === 'BEP20' ? 'bsc' : 'tron', coin: 'USDT', amount: String(o.deposit_amount), to: o.deposit_address, via: 'إيداع في ضمان P2P', txid: dr && dr.txid, url: dr && dr.url, status: (dr && dr.status) || 'SUCCESS' }); try { localStorage.setItem(depKey, String(Date.now())); } catch (e) {} state.balances = null; state.historyCache = null; toast('تم الإيداع، بانتظار تأكيد الضمان'); }
           catch (e) {
             // خطأ قبل الإرسال مؤكد (رصيد، رسوم، قفل…): لم يخرج شيء، فنسمح بالمحاولة مباشرة
-            if (e && /^(INSUFFICIENT|LOW_|LOCKED|INVALID|BAD_|SELF_SEND)/.test(e.message || '')) { try { localStorage.removeItem(depKey); } catch (e2) {} }
+            // العقد يرفض فتح نفس الصفقة مرتين، فلا خطر إيداع مزدوج: إعادة المحاولة متاحة دائماً
+            if (ec || (e && /^(INSUFFICIENT|LOW_|LOCKED|INVALID|BAD_|SELF_SEND)/.test(e.message || ''))) { try { localStorage.removeItem(depKey); } catch (e2) {} }
             toast(WalletCore.errorText(e), true);
           }
           busyBtn(b, false); refreshOrder('order.refresh');
@@ -828,21 +850,24 @@
     var rc = o.receipts || 0;
     if (role === 'buyer' && ['funded', 'paid'].indexOf(s) >= 0 && rc < 3) actionBtn(rc ? 'رفع إيصال آخر (' + rc + '/3)' : 'رفع إيصال', s === 'funded' ? 'ghost' : 'primary', pickReceipt, 'clip', rc ? null : 'رفع إيصال تحويل ' + PM.name);
     if ((role === 'seller' || role === 'admin') && rc && s !== 'disputed') actionBtn('عرض إيصال الدفع (' + rc + ')', 'ghost', showReceipts, 'receipt');
-    if (role === 'buyer' && s === 'funded') actionBtn('حوّلت المبلغ عبر ' + PM.name, 'primary', function () { doAction('mark_paid', 'هل حوّلت ' + fmt(o.total_sdg) + ' ج.س فعلاً عبر ' + PM.name + ' إلى حساب البائع؟ الادعاء الكاذب يؤدي لحظر حسابك.'); });
-    if (role === 'seller' && (s === 'funded' || s === 'paid')) actionBtn('استلمت المبلغ · حرّر USDT', 'primary', function () { doAction('release', 'تأكد أن ' + fmt(o.total_sdg) + ' ج.س وصلت فعلاً إلى حسابك في ' + PM.name + (o.buyer_name ? ' من حساب باسم «' + o.buyer_name + '»' : '') + '. لا يمكن التراجع بعد التحرير.', true); });
+    if (role === 'buyer' && s === 'funded') actionBtn('حوّلت المبلغ عبر ' + PM.name, 'primary', function () { doAction('mark_paid', 'هل حوّلت ' + fmt(o.total_sdg) + ' ج.س فعلاً عبر ' + PM.name + ' إلى حساب البائع؟ الادعاء الكاذب يؤدي لحظر حسابك.', false, null, esSign('Paid')); });
+    if (role === 'seller' && (s === 'funded' || s === 'paid')) actionBtn('استلمت المبلغ · حرّر USDT', 'primary', function () { doAction('release', 'تأكد أن ' + fmt(o.total_sdg) + ' ج.س وصلت فعلاً إلى حسابك في ' + PM.name + (o.buyer_name ? ' من حساب باسم «' + o.buyer_name + '»' : '') + '. لا يمكن التراجع بعد التحرير.', true, null, esSign('Release')); });
     if ((role === 'buyer' || role === 'seller') && s === 'paid') actionBtn('فتح نزاع', 'danger', async function () {
       var reason = await askConfirm('اكتب سبب النزاع باختصار. سيراجع المشرف المحادثة وإيصال بنكك.', true);
       if (!reason) return; state.p2p.reason = reason; doAction('dispute');
     });
     if (s === 'awaiting_deposit' && role !== 'admin') actionBtn('إلغاء الطلب', 'danger', function () { doAction('cancel', 'إلغاء الطلب؟'); });
-    if (role === 'buyer' && s === 'funded') actionBtn('إلغاء الطلب', 'danger', function () { doAction('cancel', 'إلغاء الطلب؟ لا تلغِ إن كنت قد حوّلت المبلغ. يُعاد USDT للبائع بعد خصم ' + netFeeOf(o) + ' USDT رسوم الشبكة. بعد إلغاءين كهذين في اليوم يتوقف فتح طلبات جديدة مؤقتاً.'); }, null, 'إلغاء الطلب، يعود USDT للبائع');
-    if (role === 'seller' && s === 'funded' && o.pay_deadline && Date.now() > Date.parse(o.pay_deadline)) actionBtn('انتهت المهلة · استرد USDT', 'danger', function () { doAction('cancel', 'استرداد USDT وإلغاء الطلب؟ يُخصم ' + netFeeOf(o) + ' USDT رسوم شبكة الإرسال من المبلغ المُعاد.', true); });
+    if (role === 'buyer' && s === 'funded') actionBtn('إلغاء الطلب', 'danger', function () { doAction('cancel', 'إلغاء الطلب؟ لا تلغِ إن كنت قد حوّلت المبلغ. ' + (ec ? 'يعود USDT كاملاً للبائع.' : 'يُعاد USDT للبائع بعد خصم ' + netFeeOf(o) + ' USDT رسوم الشبكة.') + ' بعد إلغاءين كهذين في اليوم يتوقف فتح طلبات جديدة مؤقتاً.', false, null, esSign('Cancel')); }, null, 'إلغاء الطلب، يعود USDT للبائع');
+    if (role === 'seller' && s === 'funded' && o.pay_deadline && Date.now() > Date.parse(o.pay_deadline)) actionBtn('انتهت المهلة · استرد USDT', 'danger', function () { doAction('cancel', 'استرداد USDT وإلغاء الطلب؟ ' + (ec ? 'يعود المبلغ كاملاً من العقد.' : 'يُخصم ' + netFeeOf(o) + ' USDT رسوم شبكة الإرسال من المبلغ المُعاد.'), true); });
     if (role === 'admin') {
       // فشل سابق مجهول النتيجة: قد يكون OxaPay أرسل المال فعلاً، فإعادة المحاولة قد تدفع مرتين
       var unk = /^UNKNOWN_RESULT/.test(o.payout_error || ''), warnTxt = unk ? '⚠️ المحاولة السابقة انقطعت ولا نعرف نتيجتها. افتح لوحة OxaPay ← Payouts وتأكد أنه لا توجد دفعة لهذا الطلب قبل المتابعة، وإلا سيُدفع المبلغ مرتين. ' : '';
       if (o.payout_error) kv(dl, 'خطأ الإرسال', o.payout_error);
       // نتيجة مجهولة: تأكيد ثانٍ صريح يُرسل للخادم (الخادم يرفض بدونه)
       var adminDo = async function (act, q) {
+        // عقد الضمان: الحكم توقيع من محفظة المشرف المسجّلة في العقد، وإعادة المحاولة آمنة (الخادم يقرأ حالة الصفقة أولاً)
+        if (ec) return doAction(act, q + ' يُنفَّذ بتوقيع محفظتك كمشرف، ولا يقبله العقد قبل مرور 24 ساعة على إعلان الدفع.', true, { confirmed_unpaid: true },
+          function () { return core.escrowSignResolve(o.escrow, act === 'admin_release'); });
         if (unk && !(await askConfirm('هل فتحت OxaPay ← Payouts وتأكدت بنفسك أنه لا توجد أي دفعة بالوصف «Sarra P2P … ' + o.id + '»؟ إن لم تتأكد فاضغط إلغاء.'))) return;
         doAction(act, warnTxt + q, true, unk ? { confirmed_unpaid: true } : null);
       };

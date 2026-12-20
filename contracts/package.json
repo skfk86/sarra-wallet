@@ -1,0 +1,7 @@
+{
+  "name": "sarra-escrow",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node compile.mjs", "test": "node compile.mjs && node --test test/escrow.test.mjs" },
+  "devDependencies": { "solc": "0.8.28", "ganache": "7.9.2", "ethers": "6.13.4" }
+}

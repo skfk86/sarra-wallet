@@ -75,7 +75,7 @@ Deno.serve(async (req) => {
     if (locked) {
       try {
         // نفس حارس التحرير: info هنا من سؤال OxaPay المباشر أعلاه، والمبلغ تحت السقف ولا يتجاوز المودَع
-        const refundAmt = L.refundAmount(o.amount_usdt, o.network === 'BEP20' ? env('P2P_NETWORK_FEE_BEP20', '0.3') : env('P2P_NETWORK_FEE_USDT', '1'));
+        const refundAmt = L.refundAmount(L.escrowBase(o), o.network === 'BEP20' ? env('P2P_NETWORK_FEE_BEP20', '0.3') : env('P2P_NETWORK_FEE_USDT', '1'));
         const g = L.payoutGuard(info, o, refundAmt, MAX_PAYOUT); if (g) throw new Error('OXAPAY: ' + g);
         // منع إعادة الدفع من سجل OxaPay (نفس فحص p2p): دفعة قائمة لهذا الطلب أو تعذّر الفحص = لا دفع
         let prev: Record<string, any> | null;

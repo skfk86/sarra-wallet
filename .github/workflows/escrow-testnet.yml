@@ -1,0 +1,48 @@
+# نشر عقد ضمان P2P على شبكة BNB التجريبية (لا أموال حقيقية).
+# الأسرار المطلوبة:
+#   ESCROW_DEPLOYER_KEY   : اختياري. بدونه تُنشأ محفظة ناشرة مؤقتة: انسخ عنوانها من السجل واشحنه من الصنبور خلال 20 دقيقة.
+#   SUPABASE_ACCESS_TOKEN : موجود أصلاً
+name: Escrow contract (testnet)
+on:
+  workflow_dispatch:
+    inputs:
+      testers_tron:
+        description: 'عناوين TRON للمجرّبين في صُرّة، مفصولة بفواصل (هم فقط يستخدمون العقد)'
+        required: true
+      testers_evm:
+        description: 'عناوين BNB Chain (0x) لنفس المجرّبين، لتصلهم USDT تجريبية وtBNB للغاز'
+        required: true
+      arbiter:
+        description: 'عنوان BNB Chain (0x) لمحفظة الأدمن في صُرّة: هي المشرف الذي يوقّع أحكام النزاع'
+        required: true
+      max_deal:
+        description: 'أقصى مبلغ للصفقة الواحدة بالـ USDT'
+        required: false
+        default: '100'
+      fee_recipient:
+        description: 'عنوان استلام الرسوم (اختياري، الافتراضي = محفظة الأدمن)'
+        required: false
+permissions: { contents: read }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Test contract
+        working-directory: contracts
+        run: npm install --no-audit --no-fund && npm test
+      - name: Deploy to BNB testnet
+        working-directory: contracts
+        env:
+          ESCROW_DEPLOYER_KEY: ${{ secrets.ESCROW_DEPLOYER_KEY }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          TESTERS_TRON: ${{ inputs.testers_tron }}
+          TESTERS_EVM: ${{ inputs.testers_evm }}
+          FEE_RECIPIENT: ${{ inputs.fee_recipient }}
+          ARBITER: ${{ inputs.arbiter }}
+          MAX_DEAL: ${{ inputs.max_deal }}
+        run: |
+          node deploy.mjs

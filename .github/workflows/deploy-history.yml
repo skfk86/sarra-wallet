@@ -69,7 +69,7 @@ jobs:
           q() { python3 -c "import json,sys;print(json.dumps({'query':sys.argv[1]}))" "$1" > /tmp/q.json
             curl -s -o /tmp/r.txt -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/osdojhpsfbcqguoctbpk/database/query" \
               -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data @/tmp/q.json; }
-          for m in 030_presence 031_offer_stop_reason 033_admin_restrict; do
+          for m in 030_presence 031_offer_stop_reason 032_escrow_contract 033_admin_restrict 040_seller_fee; do
             q "create table if not exists public.sarra_migrations (name text primary key, applied_at timestamptz not null default now()); alter table public.sarra_migrations enable row level security;" >/dev/null
             q "select count(*)::int n from public.sarra_migrations where name = '$m'" >/dev/null
             if grep -Eq '"n": ?1[^0-9]' /tmp/r.txt; then echo "migration $m: مطبّق سابقاً، تخطّي"; continue; fi

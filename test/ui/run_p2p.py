@@ -101,6 +101,7 @@ async def handler(route):
     if o['status'] not in t[0]: return await err('INVALID_STATE')
     o['status']=t[1]
     if t[1]=='disputed': o['dispute_reason']=p.get('reason')
+    if p['action']=='release': st['last_sig']=p.get('sig')
   if a=='receipt.upload': o['receipts']=o.get('receipts',0)+1; st['msgs'].setdefault(o['id'],[]).append({'id':99,'sender':ME,'body':'📎 رفع المشتري إيصال تحويل بنكك','created_at':__import__('datetime').datetime.utcnow().isoformat()+'Z'})
   if a=='message.send': st['msgs'].setdefault(o['id'],[]).append({'id':len(st['msgs'].get(o['id'],[]))+1,'sender':ME,'body':p['body'],'created_at':__import__('datetime').datetime.utcnow().isoformat()+'Z'})
   return await ok(view(o))
@@ -203,7 +204,7 @@ async def main():
     assert await pg.input_value('#buy-amt')=='50', await pg.input_value('#buy-amt'); step('«135,000» جنيه تُقرأ مئة وخمسة وثلاثين ألفاً = 50 USDT (لا 135 جنيهاً)')
     await pg.click('[data-unit=usdt]')
     await pg.fill('#buy-amt','50')
-    assert '135,000' in await pg.inner_text('#buy-total'); assert '0.55' in await pg.inner_text('#buy-fee') and 'رسوم الشبكة' in await pg.inner_text('#buy-fee'); assert '49.45' in await pg.inner_text('#buy-recv'); step('العمولة 0.5% + 0.3 USDT رسوم شبكة BNB وما يستلمه المشتري')
+    assert '135,000' in await pg.inner_text('#buy-total'); bf=await pg.inner_text('#buy-fee'); assert bf.strip().startswith('0.3') and 'بلا عمولة عليك' in bf and 'رسوم الشبكة' in bf, bf; assert '49.7' in await pg.inner_text('#buy-recv'); step('الشراء من إعلان بيع بلا عمولة (على صاحب الإعلان): 0.3 USDT رسوم شبكة BNB فقط وما يستلمه المشتري')
     await no_overflow('الشراء')
     await pg.click('#buy-go'); await pg.wait_for_timeout(1200)
     assert not await vis('nick-sheet'); step('الشراء مباشرة بدون طلب الاسم')
@@ -271,6 +272,23 @@ async def main():
     assert not await vis('ord-bank'); step('البائع لا يرى بطاقة "حوّل إلى" الخاصة بالمشتري')
     await pg.click('#ord-actions button:has-text("حرّر USDT")'); await pg.click('#ask-yes'); await pin('123456'); await pg.wait_for_timeout(1500)
     assert st['orders']['sell1']['status']=='released' and 'اكتملت' in await pg.inner_text('#ord-status'); step('التحرير بعد التأكيد والرمز ← اكتملت الصفقة')
+    # ضمان بعقد ذكي: لا رسوم بوابة، والتحرير بتوقيع البائع نفسه (يُرسل للخادم مع الطلب)
+    esc=await pg.evaluate('''()=>{const E=window.ethers,v=JSON.parse(localStorage.getItem('sarra.vault.v1')),me=v.evmAddress,k=E.id('sarra-order:esc1');
+      return {kind:'contract',chain_id:97,contract:'0x'+'11'.repeat(20),token:'0x'+'22'.repeat(20),order_key:k,seller:me,buyer:'0x'+'33'.repeat(20),amount:'11940000000000000000',fee:'60000000000000000',total:'12000000000000000000',pay_window:1500,
+        deal_id:E.keccak256(E.AbiCoder.defaultAbiCoder().encode(['bytes32','address'],[k,me]))}}''')
+    st['orders']['esc1']=dict(st['orders']['sell1'],id='esc1',amount_usdt=12,total_sdg=32400,fee_usdt=0.06,status='awaiting_deposit',deposit_amount=12,escrow=esc,created_at='2026-10-24T09:30:00Z')
+    async def open_esc():  # إعادة فتح «طلباتي» لتحميل القائمة من جديد ثم فتح طلب العقد
+      for _ in range(3):
+        if await vis('s-order') or await vis('s-p2p-orders'): await pg.click('#s-order [data-back]' if await vis('s-order') else '#s-p2p-orders [data-back]'); await pg.wait_for_timeout(300)
+      await pg.click('#p2p-orders-btn'); await pg.wait_for_timeout(800)
+      await pg.click('#orders-list button:has-text("بيع 12")'); await pg.wait_for_timeout(800)
+    await open_esc()
+    t=await pg.inner_text('#s-order'); assert 'عقد ذكي على BNB Chain (الشبكة التجريبية)' in t and 'رسوم بوابة الضمان' not in t and 'تعود 12' in t, t
+    assert '12' in await pg.inner_text('#ord-actions button.btn-primary:has-text("إيداع")'); step('ضمان العقد: بلا رسوم بوابة، والإلغاء يعيد المبلغ كاملاً')
+    st['orders']['esc1']['status']='paid'; await open_esc()
+    await pg.click('#ord-actions button:has-text("حرّر USDT")'); await pg.click('#ask-yes'); await pin('123456'); await pg.wait_for_timeout(1500)
+    sig=st.get('last_sig') or ''; ok_sig=await pg.evaluate('([e,s])=>{const E=window.ethers;return E.verifyTypedData({name:"SarraEscrow",version:"2",chainId:97,verifyingContract:E.getAddress(e.contract)},{Release:[{name:"dealId",type:"bytes32"}]},{dealId:e.deal_id},s)===JSON.parse(localStorage.getItem("sarra.vault.v1")).evmAddress}',[esc,sig])
+    assert ok_sig and st['orders']['esc1']['status']=='released', (sig, st['orders']['esc1']['status']); step('ضمان العقد: التحرير يرسل توقيع البائع على هذه الصفقة')
     st['orders']['buy1']['status']='released'
     await pg.click('#s-order [data-back]'); await pg.click('#orders-list button:has-text("شراء 50")') if await vis('s-p2p-orders') else None; await pg.wait_for_timeout(1000)
     if len(sys.argv)>2: await pg.wait_for_timeout(400); await pg.screenshot(path=sys.argv[2]+'/p2p-success.png', full_page=True)

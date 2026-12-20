@@ -358,6 +358,34 @@ t('الإلغاء اليدوي قبل الإيداع: لا إلغاء إن وص�
   assert.equal(L.cancelBlockedByDeposit({ status: 'Paying' }), 'DEPOSIT_PENDING');
   assert.equal(L.cancelBlockedByDeposit({ status: 'Waiting', txs: [{ amount: 10, currency: 'USDT' }] }), 'DEPOSIT_PENDING');
 });
+t('العمولة على صاحب الإعلان فقط (قرار المالك): إعلان بيع على البائع فوق الكمية، وإعلان شراء على المشتري', () => {
+  // إعلان بيع: المشتري المنفّذ يدفع رسوم الشبكة فقط، والبائع يودع الكمية + 0.5%
+  const sell = L.orderFees('100', 50, '1', 'sell');
+  assert.deepEqual(sell, { fee_usdt: '1', seller_fee_usdt: '0.5' });
+  assert.equal(L.buyerReceives('100', sell.fee_usdt), '99');
+  assert.equal(L.escrowBase({ amount_usdt: '100', ...sell }), '100.5');
+  assert.equal(L.refundAmount(L.escrowBase({ amount_usdt: '100', ...sell }), '1'), '99.5');
+  // عقد الضمان (بلا رسوم شبكة): المشتري يستلم الكمية كاملة
+  assert.deepEqual(L.orderFees('100', 50, '0', 'sell'), { fee_usdt: '0', seller_fee_usdt: '0.5' });
+  // إعلان شراء: كما كان، العمولة تُخصم من المشتري صاحب الإعلان، والبائع المنفّذ يودع الكمية فقط
+  const buy = L.orderFees('100', 50, '1', 'buy');
+  assert.deepEqual(buy, { fee_usdt: '1.5', seller_fee_usdt: '0' });
+  assert.equal(L.escrowBase({ amount_usdt: '100', ...buy }), '100');
+  // طلب قديم بلا العمود = 0
+  assert.equal(L.escrowBase({ amount_usdt: '100' }), '100');
+  // الإيداع يجب أن يغطي الكمية + عمولة البائع
+  const ord = { id: 'ord-s', amount_usdt: '100', seller_fee_usdt: '0.5' };
+  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 100, currency: 'USDT', order_id: 'ord-s' }, ord), 'إيداع بلا العمولة لا يُفعّل الصفقة');
+  assert.ok(L.paymentMatches({ status: 'Paid', amount: '100.5', currency: 'USDT', order_id: 'ord-s' }, ord));
+  // حارس الدفع يسمح بإرجاع الكمية + العمولة (ناقص رسوم الشبكة) لكن لا أكثر مما أودع البائع
+  const g = { ...ord, deposit_track_id: 'trk-s' }, gi = { status: 'Paid', amount: '100.5', currency: 'USDT', order_id: 'ord-s', track_id: 'trk-s' };
+  const big = { id: 'ord-b', amount_usdt: '1000', seller_fee_usdt: '5', deposit_track_id: 'trk-b' }, bi = { status: 'Paid', amount: '1005', currency: 'USDT', order_id: 'ord-b', track_id: 'trk-b' };
+  assert.equal(L.payoutGuard(bi, big, L.refundAmount(L.escrowBase(big), '1'), '5000'), null, 'إرجاع 1004 من إيداع 1005');
+  assert.equal(L.payoutGuard(gi, g, '100.6', '1000'), 'GUARD_OVER_ORDER');
+  // الأرباح تشمل عمولة البائع
+  const e = L.earningsSummary([{ amount_usdt: '100', fee_usdt: '1', seller_fee_usdt: '0.5', network: 'TRC20', updated_at: new Date(now).toISOString() }], () => '1', now);
+  assert.equal(e.all.commission, '0.5'); assert.equal(e.all.net_fees, '1');
+});
 t('حارس الدفع: الصفقة الصحيحة تمر كما هي (تحرير وإرجاع)', () => {
   const ord = { id: 'ord-1', amount_usdt: '100', deposit_track_id: 'trk-1' }, info = { status: 'Paid', amount: 100, currency: 'USDT', order_id: 'ord-1', track_id: 'trk-1' };
   assert.equal(L.payoutGuard(info, ord, L.buyerReceives('100', L.tradeFee('100', 50, '1')), '1000'), null); // تحرير للمشتري

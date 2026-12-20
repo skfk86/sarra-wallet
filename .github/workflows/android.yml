@@ -36,6 +36,10 @@ jobs:
       - name: Run core tests
         run: npm test
 
+      - name: Escrow contract tests
+        working-directory: contracts
+        run: npm install --no-audit --no-fund && npm test
+
       - name: Run UI tests (Chromium)
         run: |
           pip install --quiet playwright==1.65.3
