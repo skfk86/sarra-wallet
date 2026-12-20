@@ -65,7 +65,7 @@ async def main():
       if 'kind=chart' in u: CG.append(u.replace('kind=chart&','')); return await r.fulfill(json={'prices':[[1792000000000+k*3600000, 600+30*math.sin(k/5)+k] for k in range(50)]})
       return await r.fulfill(status=400, json={})
     await pg.route('https://api.coingecko.com/**', cg)
-    for host in ['bsc-dataseed.bnbchain.org','bsc-rpc.publicnode.com','ethereum-rpc.publicnode.com','polygon-bor-rpc.publicnode.com']:
+    for host in ['bsc-dataseed.bnbchain.org','bsc-rpc.publicnode.com','ethereum-rpc.publicnode.com','polygon-bor-rpc.publicnode.com','eth.drpc.org','polygon.drpc.org']:
       await pg.route(f'https://{host}/**', rpc); await pg.route(f'https://{host}', rpc)
     async def p2pmock(route):
       b=json.loads(route.request.post_data); m=json.loads(b['message']) if 'message' in b else {'action':b.get('action'),'params':{}}
@@ -77,7 +77,7 @@ async def main():
     async def pin(d):
       for c in d: await pg.click(f'#keypad button:text-is("{c}")')
       await pg.wait_for_timeout(2500)
-    await pg.click('[data-go=create]'); await pg.click('#reveal'); await pg.check('#agree'); await pg.click('#backup-next')
+    await pg.click('[data-go=create]'); await pg.click('#reveal'); _qw=await pg.eval_on_selector_all('#words .mono','e=>e.map(x=>x.textContent)'); await pg.check('#agree'); await pg.click('#backup-next'); await pg.evaluate("ws=>document.querySelectorAll('#quiz [data-q]').forEach(r=>[...r.querySelectorAll('.chip')].find(b=>b.textContent===ws[+r.dataset.q]).click())", _qw); await pg.click('#quiz-ok')
     await pin('123456'); await pin('123456'); await pg.wait_for_timeout(2500); await pg.click('#intro-ok'); await pg.wait_for_timeout(1500)
     await pg.wait_for_timeout(1000)
     syms=await pg.locator('#assets .coin-row').evaluate_all('els=>els.map(e=>e.dataset.asset)')

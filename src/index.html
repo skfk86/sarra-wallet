@@ -91,6 +91,7 @@
     </div>
     <button class="icon-btn" id="refresh" aria-label="تحديث الرصيد"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
   </header>
+  <div class="card" id="bc-card" hidden role="status" style="display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-color:var(--ac)"><span aria-hidden="true">📢</span><span id="bc-text" style="flex:1;font-size:14px;line-height:1.7;white-space:pre-wrap"></span><button type="button" class="icon-btn flat" id="bc-x" aria-label="إخفاء الرسالة" style="width:32px;height:32px;flex:none">✕</button></div>
   <button type="button" class="upd-card" id="upd-card" hidden><b>تحديث جديد متاح</b><span id="upd-ver"></span><em>تنزيل</em></button>
   <div class="card hero-card">
     <div class="row between"><span class="muted" style="font-size:14px" id="bal-label">رصيد الدولار الرقمي</span>
@@ -224,7 +225,7 @@
   <div class="note ok"><span>المفتاح الخاص مشفّر على هذا الجهاز ولا يُرسل لأي سيرفر.</span></div>
   <h2 class="muted" style="font-size:13px">الحساب</h2>
   <div class="list">
-    <button type="button" class="li" id="sec-acc"><span class="ic"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a7 7 0 0 1 14 0v1"/></svg></span><span class="t">حسابي وبياناتي<small id="sec-acc-sub">معرّف صُرّة، التوثيق، رقم الهاتف</small></span><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px;color:var(--mu)"><path d="m15 18-6-6 6-6"/></svg></button>
+    <button type="button" class="li" id="sec-acc"><span class="ic"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a7 7 0 0 1 14 0v1"/></svg></span><span class="t">حسابي وبياناتي<small id="sec-acc-sub">معرّف صُرّة، التوثيق، حسابات الدفع</small></span><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px;color:var(--mu)"><path d="m15 18-6-6 6-6"/></svg></button>
   </div>
   <h2 class="muted" style="font-size:13px">الحماية</h2>
   <div class="list">
@@ -360,7 +361,7 @@
       <div><dt>أقل مبلغ ستستلمه</dt><dd class="ltr" id="sw-min">—</dd></div>
       <div><dt>أقصى انزلاق للسعر</dt><dd class="ltr" id="sw-slip">0.5%</dd></div>
       <div><dt>المسار</dt><dd class="ltr" id="sw-route">—</dd></div>
-      <div><dt>رسوم مزود التبديل</dt><dd>0.3% (SunSwap) تُحسب ضمن السعر</dd></div>
+      <div><dt>رسوم مزود التبديل</dt><dd><bdi>0.3%</bdi> لـ <bdi>SunSwap</bdi>، ضمن السعر</dd></div>
       <div><dt>رسوم الشبكة</dt><dd>تُدفع بعملة TRX من رصيدك</dd></div>
       <div id="sw-fee-row" hidden><dt>عمولة صُرّة</dt><dd class="ltr" id="sw-fee">—</dd></div>
     </dl>
@@ -371,25 +372,24 @@
 </section>
 
 <!-- ===== P2P: السوق ===== -->
-<section class="screen with-tabs" id="s-p2p" aria-label="سوق P2P" style="gap:14px;padding-bottom:calc(max(env(safe-area-inset-bottom), var(--safe-area-inset-bottom, 0px)) + 150px)">
-  <div class="row between" style="gap:8px">
-    <div style="display:flex;flex-direction:column;min-width:0">
-      <h1 style="font-size:22px">سوق P2P</h1>
-      <span class="muted" style="font-size:12px">اشترِ وبِع USDT بالجنيه عبر بنكك، بضمان</span>
+<section class="screen with-tabs" id="s-p2p" aria-label="سوق P2P" style="gap:12px">
+  <!-- تصميم 1 و2 و6: الرأس يجمع العنوان وسعر الصرف واسمك في سطرين، و«طلباتي» و«+ إعلان» أزرار مكتوبة فوق (زر الإعلان العائم كان يغطي زر الشراء) -->
+  <div class="p2p-head">
+    <div class="p2p-head-t">
+      <h1>سوق P2P</h1>
+      <div class="p2p-sub">
+        <span class="p2p-rate" id="p2p-rate" hidden><span class="live" aria-hidden="true"></span><b id="p2p-rate-val"></b><span class="muted" id="p2p-rate-range"></span></span>
+        <button type="button" class="p2p-nick" id="p2p-nick-btn" hidden aria-label="تعديل اسمك في السوق"></button>
+      </div>
     </div>
-    <div class="row" style="gap:8px;flex-shrink:0">
-      <button type="button" class="icon-btn" id="p2p-admin-btn" hidden aria-label="لوحة الأدمن"><svg class="i" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg></button>
-      <button type="button" class="icon-btn" id="p2p-orders-btn" aria-label="طلباتي" style="position:relative"><svg class="i" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg><span class="nbadge" id="orders-badge" hidden style="top:-6px;left:-6px"></span></button>
+    <div class="p2p-head-b">
+      <button type="button" class="icon-btn" id="p2p-admin-btn" hidden aria-label="لوحة الأدمن" title="لوحة الأدمن"><svg class="i" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg></button>
+      <button type="button" class="hbtn" id="p2p-orders-btn" aria-label="طلباتي"><svg class="i" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg><span>طلباتي</span><span class="nbadge" id="orders-badge" hidden style="top:-6px;left:-6px"></span></button>
+      <button type="button" class="hbtn hbtn-ac" id="p2p-new-btn" aria-label="نشر إعلان"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span>إعلان</span></button>
     </div>
   </div>
 
   <div class="p2p-active" id="p2p-active" hidden aria-live="polite"></div>
-
-  <div class="rate-strip" id="p2p-rate" hidden>
-    <span class="live" aria-hidden="true"></span>
-    <div style="display:flex;flex-direction:column;min-width:0;flex-grow:1"><span class="muted" style="font-size:11px">سعر الصرف المرجعي</span><b style="font-size:18px" id="p2p-rate-val"></b></div>
-    <span class="muted" style="font-size:11px;text-align:left;line-height:1.6" id="p2p-rate-range"></span>
-  </div>
 
   <div class="side-tog" role="tablist" aria-label="نوع الصفقة">
     <button type="button" role="tab" class="on" data-p2ptab="market" aria-selected="true">أريد الشراء</button>
@@ -401,14 +401,24 @@
     <button type="button" class="chip" role="tab" data-p2ptab="mine" aria-selected="false" style="height:44px;flex-shrink:0;border-radius:14px">إعلاناتي</button>
   </div>
 
-  <div class="row" style="gap:8px;align-items:center;justify-content:space-between">
-    <div class="info-line" id="p2p-hint"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px;flex-shrink:0;color:var(--ac)"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg><span>حوّل الجنيهات فقط بعد أن يظهر في طلبك «محجوز في الضمان»: عندها تكون USDT مقفلة لك، ولا يستطيع البائع سحبها.</span></div>
+  <!-- تصميم (بعد 1.0.14): الترتيب وفلتر طرق الدفع في صف واحد. الترتيب زر صغير يفتح قائمة -->
+  <div class="p2p-tools" id="p2p-tools">
+    <div class="p2p-sortw" id="p2p-sortw">
+      <button type="button" class="p2p-sort-btn" id="p2p-sort-btn" aria-haspopup="true" aria-expanded="false" aria-controls="p2p-sort" aria-label="ترتيب الإعلانات: أحسن سعر"><svg class="i" viewBox="0 0 24 24"><path d="M7 4v16"/><path d="m3 8 4-4 4 4"/><path d="M17 20V4"/><path d="m13 16 4 4 4-4"/></svg><span id="p2p-sort-l">أحسن سعر</span><i class="p2p-sort-dot" aria-hidden="true"></i></button>
+      <div class="p2p-sort" id="p2p-sort" role="radiogroup" aria-label="ترتيب الإعلانات" hidden>
+        <button type="button" class="on" data-p2psort="price" role="radio" aria-checked="true">أحسن سعر</button>
+        <button type="button" data-p2psort="fast" role="radio" aria-checked="false">أسرع تحرير</button>
+        <button type="button" data-p2psort="trades" role="radio" aria-checked="false">أكتر صفقات</button>
+      </div>
+    </div>
+    <div class="pm-filter" id="p2p-pm" role="radiogroup" aria-label="طريقة الدفع" hidden></div>
   </div>
-  <button type="button" class="chip" id="p2p-nick-btn" style="align-self:flex-start;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;height:32px;font-size:12px" aria-label="تعديل اسمك في السوق"></button>
+
+  <!-- التنبيه: سطر قصير كامل، والضغط يعرض الشرح -->
+  <button type="button" class="info-line p2p-hint" id="p2p-hint" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px;flex-shrink:0;color:var(--ac)"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg><span class="h-txt"><span class="h-s" id="p2p-hint-s">لا تحوّل قبل أن يظهر «محجوز في الضمان»</span><span class="h-l" id="p2p-hint-l">حوّل الجنيهات فقط بعد أن يظهر في طلبك «محجوز في الضمان»: عندها تكون USDT مقفلة لك، ولا يستطيع البائع سحبها.</span></span><svg class="i h-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
 
   <div id="p2p-list"><p class="muted">جارٍ التحميل…</p></div>
 
-  <button type="button" class="fab" id="p2p-new-btn" aria-label="نشر إعلان"><svg class="i" viewBox="0 0 24 24" style="width:22px;height:22px;stroke-width:2.4"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span>إعلان</span></button>
 </section>
 
 <!-- ===== P2P: شراء من إعلان ===== -->
@@ -446,6 +456,12 @@
 
   <!-- الطرف الآخر والإعلان -->
   <div class="card" id="buy-offer" style="display:flex;flex-direction:column;gap:14px;padding:16px"></div>
+
+  <!-- طريقة الدفع لهذه الصفقة -->
+  <div class="card pm-pick" id="buy-pm" hidden>
+    <div class="row between"><b style="font-size:14px" id="buy-pm-t">ادفع عن طريق</b><span class="muted" style="font-size:12px" id="buy-pm-n"></span></div>
+    <div class="pm-opts" id="buy-pm-opts" role="radiogroup" aria-labelledby="buy-pm-t"></div>
+  </div>
 
   <!-- الكمية -->
   <div class="card" style="display:flex;flex-direction:column;gap:12px;padding:16px">
@@ -494,24 +510,44 @@
   <label class="lbl" for="new-price">سعرك لكل USDT (جنيه سوداني)</label>
   <div class="field"><input id="new-price" inputmode="decimal" placeholder="0" dir="ltr"></div>
   <p class="muted" id="new-range" style="font-size:12px;margin-top:-10px"></p>
-  <div class="note ok" role="note" id="new-net-note" style="align-items:center;gap:10px"><img src="assets/coins/bnb.png" alt="" style="width:26px;height:26px;border-radius:50%"><span><b>شبكة التداول: BNB Smart Chain (BEP20)</b><br>تداول USDT في سوق P2P يتم على هذه الشبكة فقط، ورسومها بالسنتات.</span></div>
-  <div class="note ok" id="new-bal"><span>جارٍ فحص رصيدك…</span></div>
+  <!-- تصميم (بعد 1.0.14): الشبكة والرصيد وشرح الإيداع في بطاقة واحدة هادئة، بدل ثلاث صناديق خضراء متتالية -->
+  <div class="card new-info" id="new-info">
+    <div class="ni-row ni-net" role="note" id="new-net-note"><img src="assets/coins/bnb.png" alt=""><span><b>شبكة التداول: BNB Smart Chain (BEP20)</b><small>تداول USDT في سوق P2P يتم على هذه الشبكة فقط، ورسومها بالسنتات.</small></span></div>
+    <div class="ni-row ni-bal" id="new-bal" aria-live="polite"><span>جارٍ فحص رصيدك…</span></div>
+    <div class="ni-row ni-tip" id="new-sellnote"><span id="new-sellnote-t">عند كل صفقة تودع الكمية + رسوم بوابة الضمان (بـ USDT، يظهر المبلغ الدقيق قبل الإيداع)، وتحتاج قليلاً من BNB لرسوم الشبكة. لذلك يعرض التطبيق أقصى كمية يمكنك بيعها فعلاً.</span></div>
+    <div class="ni-row ni-tip" id="new-buynote" hidden><span>البائع يحجز USDT في الضمان أولاً، ثم تحوّل له بالجنيه بالطريقة اللي اخترتها وتستلم USDT في محفظتك على الشبكة التي اخترتها. لا يلزمك رصيد الآن.</span></div>
+  </div>
   <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
     <div style="display:flex;flex-direction:column;gap:6px"><label class="lbl" for="new-amount">الكمية المعروضة</label><div class="field"><input id="new-amount" inputmode="decimal" placeholder="USDT" dir="ltr"><button type="button" class="chip" id="new-all" style="height:30px;padding:0 10px;flex-shrink:0">الكل</button></div></div>
     <div style="display:flex;flex-direction:column;gap:6px"><label class="lbl" for="new-min">أقل صفقة</label><div class="field"><input id="new-min" inputmode="decimal" placeholder="USDT" dir="ltr"></div></div>
   </div>
-  <div class="card" id="new-payee-card" style="display:flex;flex-direction:column;gap:6px;padding:12px 16px">
-    <div class="row between"><span class="muted" style="font-size:13px">تستلم الدفع على</span><span class="tag-bk">بنكك</span></div>
-    <b id="new-payee" style="font-size:15px"></b>
-    <div class="row between"><span class="muted" style="font-size:12px">حساب بنكك الموثّق باسمك</span><button type="button" class="chip" id="new-change-acct" style="height:30px;flex-shrink:0">تغيير الحساب</button></div>
+  <div class="card pm-pick" id="new-payee-card">
+    <div class="row between"><b style="font-size:14px" id="new-pm-t">طرق الدفع</b><button type="button" class="pm-link" id="new-pm-manage">حساباتي ‹</button></div>
+    <span class="muted" style="font-size:12px;margin-top:-4px" id="new-pm-hint">اختر الطرق التي تقبلها. المشتري يختار واحدة منها.</span>
+    <div class="pm-chips" id="new-pm" role="group" aria-labelledby="new-pm-t"></div>
+    <div class="pm-recv" id="new-pm-recv">
+      <span class="muted" style="font-size:12px">تستلم الدفع على</span>
+      <div class="pm-recv-row" data-pm="bankak"><span class="pm-mark sm" style="--pm:#E53935">ب</span><b id="new-payee"></b><button type="button" class="chip" id="new-change-acct" style="height:28px;padding:0 10px;font-size:12px;flex-shrink:0">تغيير</button></div>
+      <div id="new-pm-rows" style="display:contents"></div>
+    </div>
   </div>
   <fieldset style="margin:0;padding:0;border:0"><legend class="lbl" style="padding:0;margin-bottom:8px">مهلة الدفع للمشتري</legend>
     <div class="chips" id="new-win"><button type="button" class="chip on" data-win="15">15 دقيقة</button><button type="button" class="chip" data-win="30">30 دقيقة</button><button type="button" class="chip" data-win="60">60 دقيقة</button></div>
   </fieldset>
-  <div class="note ok" id="new-buynote" hidden><span>البائع يحجز USDT في الضمان أولاً، ثم تحوّل له بالجنيه عبر بنكك وتستلم USDT في محفظتك على الشبكة التي اخترتها. لا يلزمك رصيد الآن.</span></div>
-  <div class="note ok" id="new-sellnote"><span id="new-sellnote-t">عند كل صفقة تودع الكمية + رسوم بوابة الضمان (بـ USDT، يظهر المبلغ الدقيق قبل الإيداع)، وتحتاج قليلاً من BNB لرسوم الشبكة. لذلك يعرض التطبيق أقصى كمية يمكنك بيعها فعلاً.</span></div>
   <div class="note err" id="new-err" hidden></div>
   <button class="btn btn-primary" id="new-go">نشر الإعلان</button>
+</section>
+
+<!-- ===== P2P: طرق الدفع (حساباتي) ===== -->
+<section class="screen" id="s-p2p-pay" aria-label="طرق الدفع">
+  <div class="row"><button class="icon-btn" data-back aria-label="رجوع"><svg class="i" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button><h1 style="font-size:20px">طرق الدفع</h1></div>
+  <div class="pm-hero">
+    <span class="pm-hero-i" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/></svg></span>
+    <div style="display:flex;flex-direction:column;gap:3px;min-width:0"><b style="font-size:15px">احفظ حساباتك مرة واحدة</b><span style="font-size:12.5px;line-height:1.7" id="pay-hero-s">تختار منها في كل إعلان، والمشتري يشوف الطريقة اللي اختارها بس.</span></div>
+  </div>
+  <div class="pm-holder"><span class="muted" style="font-size:12px">الاسم في كل الحسابات</span><b id="pay-holder">—</b><span class="vbadge">موثّق</span></div>
+  <div class="pm-list" id="pay-list"></div>
+  <p class="muted" style="font-size:12px;line-height:1.8;margin:0">لازم كل حساب يكون باسمك الموثّق. لو المشتري حوّل لحساب باسم مختلف، الضمان ما بيحميه.</p>
 </section>
 
 <!-- ===== P2P: التوثيق ===== -->
@@ -526,20 +562,35 @@
     <div class="rv-steps"><span class="on">✓ أُرسلت البيانات</span><span class="cur">● قيد المراجعة</span><span>○ التوثيق</span></div>
     <button class="btn btn-ghost" data-go="home" style="width:100%;max-width:300px;margin-top:6px">العودة للمحفظة</button>
   </div>
-  <div id="ver-form" style="display:flex;flex-direction:column;gap:14px">
-    <p class="muted" style="font-size:13px;line-height:1.8">التوثيق مطلوب مرة واحدة قبل نشر أي إعلان بيع، لحماية المشترين. بياناتك لا تظهر لأحد، والمشتري يرى فقط اسمك وحساب بنكك عند فتح طلب معك. تُحذف صورة الهوية بعد المراجعة.</p>
-    <label class="lbl" for="ver-name">الاسم الرباعي كما في الهوية وبنكك</label>
-    <div class="field"><input id="ver-name" autocomplete="off" maxlength="60"></div>
-    <label class="lbl" for="ver-phone">رقم الهاتف</label>
-    <div class="field"><input id="ver-phone" inputmode="tel" dir="ltr" placeholder="09xxxxxxxx" autocomplete="off"></div>
-    <label class="lbl" for="ver-acct">رقم حساب بنكك (بنفس الاسم)</label>
-    <div class="field"><input id="ver-acct" inputmode="numeric" dir="ltr" autocomplete="off"></div>
-    <span class="lbl">صورة الهوية أو الجواز</span>
-    <label class="card" for="ver-file" id="ver-pick" style="display:flex;align-items:center;justify-content:center;min-height:120px;cursor:pointer;border-style:dashed;text-align:center;padding:12px">
-      <span class="muted" id="ver-pick-txt">اضغط لالتقاط أو اختيار صورة واضحة</span>
-      <img id="ver-prev" alt="" hidden style="max-width:100%;max-height:180px;border-radius:12px">
-    </label>
-    <input type="file" id="ver-file" accept="image/*" capture="environment" hidden>
+  <div id="ver-form" class="ver-form">
+    <div class="ver-hero">
+      <span class="ver-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg></span>
+      <div><b id="ver-h">وثّق هويتك مرة واحدة</b><p id="ver-intro">التوثيق يحمي المشترين والبائعين: كل من يتداول في السوق شخص حقيقي باسمه.</p></div>
+    </div>
+    <ul class="ver-why" aria-label="لماذا التوثيق">
+      <li>بياناتك لا تظهر لأحد. الطرف الآخر يرى اسمك فقط عند فتح طلب معك.</li>
+      <li>تُحذف صورة الهوية بعد المراجعة.</li>
+      <li id="ver-why-pm">حسابات الدفع (بنكك وبرافو) تضيفها بعد القبول من «حساباتي» بنفس اسمك.</li>
+    </ul>
+    <div class="card ver-card">
+      <span class="ver-sec">بياناتك</span>
+      <label class="lbl" for="ver-name" id="ver-name-l">الاسم الرباعي كما في الهوية</label>
+      <div class="field"><input id="ver-name" autocomplete="off" maxlength="60" placeholder="مثال: محمد أحمد علي حسن"></div>
+      <label class="lbl" for="ver-phone">رقم الهاتف</label>
+      <div class="field"><input id="ver-phone" inputmode="tel" dir="ltr" placeholder="09xxxxxxxx" autocomplete="off"></div>
+      <div id="ver-acct-w" class="ver-acct-w">
+        <label class="lbl" for="ver-acct">رقم حساب بنكك (بنفس الاسم)</label>
+        <div class="field"><input id="ver-acct" inputmode="numeric" dir="ltr" autocomplete="off"></div>
+      </div>
+    </div>
+    <div class="card ver-card">
+      <span class="ver-sec">صورة الهوية أو الجواز</span>
+      <label for="ver-file" id="ver-pick" class="ver-pick">
+        <span id="ver-pick-txt" class="ver-pick-t"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M14 10h4M14 14h4M6 16h6"/></svg><b>التقط صورة الهوية</b><small>صورة واضحة، كل الأركان ظاهرة، بلا انعكاس ضوء</small></span>
+        <img id="ver-prev" alt="صورة الهوية" hidden>
+      </label>
+      <input type="file" id="ver-file" accept="image/*" capture="environment" hidden>
+    </div>
     <label class="row" hidden style="gap:10px;font-size:14px;line-height:1.7;cursor:pointer"><input type="checkbox" id="ver-phone-link" style="width:20px;height:20px;accent-color:var(--ac);flex-shrink:0">اسمح للآخرين بالإرسال لي برقم هاتفي</label>
     <div class="note err" id="ver-err" hidden></div>
     <button class="btn btn-primary" id="ver-go">إرسال للمراجعة</button>
@@ -575,6 +626,11 @@
       <button type="button" class="switch" role="switch" id="adm-pause-pay" aria-checked="false" aria-label="إيقاف بوابة الدفع"><span></span></button></div>
     <small class="muted" id="adm-pause-note" style="font-size:11.5px;line-height:1.7">الصفقات والفواتير القائمة تكمل عادياً: الإفراج والإرجاع والإلغاء والنزاع والمحادثة. يسري خلال 15 ثانية.</small>
   </div>
+  <div class="card" id="adm-pm" style="display:flex;flex-direction:column;gap:8px">
+    <div class="row between"><h2 style="font-size:16px">طرق الدفع</h2><span class="muted" style="font-size:12px" id="adm-pm-n"></span></div>
+    <div id="adm-pm-list" style="display:flex;flex-direction:column"></div>
+    <small class="muted" style="font-size:11.5px;line-height:1.7">الطريقة المقفولة تختفي من السوق وما بتنفتح بيها طلبات جديدة. الطلبات القائمة تكمل عادياً.</small>
+  </div>
   <button class="btn btn-ghost" id="adm-tickets">تذاكر الدعم</button>
   <div id="adm-tickets-list" style="display:flex;flex-direction:column;gap:10px"></div>
   <div class="card" style="display:flex;flex-direction:column;gap:12px">
@@ -589,6 +645,34 @@
     <p class="muted" id="adm-range" style="font-size:13px"></p>
     <button class="btn btn-primary" id="adm-rate-go">حفظ السعر</button>
     <p class="muted" style="font-size:12px;line-height:1.7">الإعلانات الحالية خارج النطاق الجديد تختفي من السوق تلقائياً حتى يعدّل البائع سعره.</p>
+  </div>
+  <div class="card" style="display:flex;flex-direction:column;gap:10px">
+    <h2 style="font-size:16px">البحث عن مستخدم</h2>
+    <div class="field"><input id="adm-user-q" autocomplete="off" spellcheck="false" placeholder="اسم، هاتف، حساب بنكك، أو عنوان"></div>
+    <button class="btn btn-ghost" id="adm-user-go">بحث</button>
+    <div id="adm-user-res" style="display:flex;flex-direction:column;gap:8px"></div>
+  </div>
+  <button class="btn btn-ghost" id="adm-orders">سجل الصفقات</button>
+  <div class="card" style="display:flex;flex-direction:column;gap:10px">
+    <h2 style="font-size:16px">إعدادات السوق</h2>
+    <label class="lbl" for="adm-fee">عمولة الصفقة % (0 – 2)</label>
+    <div class="field"><input id="adm-fee" inputmode="decimal" dir="ltr" placeholder="0.5"></div>
+    <label class="lbl" for="adm-min">أقل مبلغ للصفقة USDT (1 – 1000)</label>
+    <div class="field"><input id="adm-min" inputmode="decimal" dir="ltr" placeholder="10"></div>
+    <span class="lbl">أطول مهلة دفع يختارها البائع</span>
+    <div class="chips" id="adm-win"><button type="button" class="chip" data-mw="15">15 د</button><button type="button" class="chip" data-mw="30">30 د</button><button type="button" class="chip on" data-mw="60">60 د</button></div>
+    <button class="btn btn-primary" id="adm-cfg-go">حفظ الإعدادات</button>
+    <small class="muted" style="font-size:11.5px;line-height:1.7">تسري على الصفقات والإعلانات الجديدة فقط. الصفقات القائمة تكمل بعمولتها الأصلية.</small>
+  </div>
+  <button class="btn btn-ghost" id="adm-audit">سجل إجراءات المشرف</button>
+  <div class="card" style="display:flex;flex-direction:column;gap:10px">
+    <h2 style="font-size:16px">رسالة لكل المستخدمين</h2>
+    <div class="field"><textarea id="adm-bc-text" maxlength="300" rows="3" placeholder="مثال: صيانة الليلة من 12 إلى 1، السوق متوقف مؤقتاً" style="width:100%;resize:vertical;border:0;background:none;font:inherit;color:inherit"></textarea></div>
+    <div class="chips" id="adm-bc-h"><button type="button" class="chip" data-bch="6">6 ساعات</button><button type="button" class="chip on" data-bch="24">يوم</button><button type="button" class="chip" data-bch="72">3 أيام</button><button type="button" class="chip" data-bch="168">أسبوع</button></div>
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+      <button class="btn btn-primary" id="adm-bc-go">نشر الرسالة</button><button class="btn btn-ghost" id="adm-bc-clear">حذف الرسالة</button>
+    </div>
+    <small class="muted" id="adm-bc-now" style="font-size:11.5px;line-height:1.7">تظهر شريطاً أعلى الرئيسية، ويستطيع المستخدم إخفاءها.</small>
   </div>
   <button class="btn btn-ghost" id="adm-queue">النزاعات والمعاملات المتأخرة</button>
   <button class="btn btn-ghost" id="adm-verify">طلبات التوثيق</button>
@@ -608,6 +692,17 @@
 <section class="screen" id="s-p2p-orders" aria-label="طلباتي">
   <div class="row"><button class="icon-btn" data-back aria-label="رجوع"><svg class="i" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button><h1 style="font-size:20px" id="orders-title">طلباتي</h1></div>
   <div id="orders-list"><p class="muted">جارٍ التحميل…</p></div>
+</section>
+
+<!-- ===== P2P: ملف التاجر (سمعته كاملة وإعلاناته) ===== -->
+<section class="screen" id="s-p2p-trader" aria-label="ملف التاجر" style="gap:12px">
+  <div class="row"><button class="icon-btn" data-back aria-label="رجوع"><svg class="i" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button><h1 style="font-size:20px">ملف التاجر</h1></div>
+  <div class="card tr-head" id="tr-head"></div>
+  <div class="tr-grid" id="tr-grid"></div>
+  <div class="card tr-rows" id="tr-rows"></div>
+  <div class="tr-new" id="tr-new" role="note" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg><span>حساب جديد بلا صفقات مكتملة بعد. ابدأ معه بمبلغ صغير، ولا تحوّل قبل أن يظهر «محجوز في الضمان».</span></div>
+  <h3 class="tr-sec" id="tr-ads-t">إعلاناته</h3>
+  <div id="tr-ads" style="display:flex;flex-direction:column;gap:10px"></div>
 </section>
 
 <!-- ===== P2P: الطلب ===== -->
@@ -632,22 +727,23 @@
   </div>
   <div class="steps3" id="ord-steps" aria-hidden="true"><span>1 الضمان</span><span>2 الدفع</span><span>3 الاستلام</span></div>
   <div class="card ord-win" id="ord-win" hidden><span class="muted" style="font-size:13px">وصلت إلى محفظتك</span><b class="w-amt" id="ord-win-amt"></b><span class="muted" style="font-size:12px" id="ord-win-s"></span><button type="button" class="btn btn-primary" id="ord-win-go" style="width:100%;margin-top:6px">عرض المحفظة</button></div>
-  <button type="button" class="bn-party" id="ord-chat-card"><span class="cc-av" id="ord-cc-av">؟</span><span class="cc-t"><b id="ord-cc-name">المحادثة</b><small id="ord-cc-last">لا رسائل بعد</small></span><span class="cc-n" id="ord-cc-n" hidden></span><span class="bn-chat-pill"><svg class="i" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>محادثة</span></button>
-  <div class="bn-sec"><h3>معلومات الطلب</h3><div class="bn-amt"><span>المبلغ الإجمالي</span><b class="ltr" id="ord-big"></b></div><dl class="kv bn-kv" id="ord-kv"></dl></div>
+  <!-- تصميم (بعد 1.0.14): بيانات حساب البائع أول شي تحت حالة الطلب، لأنها ما يحتاجه المشتري وقت التحويل (كانت تحت جدول المعلومات) -->
   <div class="bn-sec" id="ord-bank" hidden>
     <h3>طريقة الدفع</h3>
-    <div class="bn-pm"><span class="bn-pm-bar"></span><b>بنكك</b><span class="muted" style="font-size:12px">تحويل من تطبيق بنكك فقط</span></div>
+    <div class="bn-pm pm-card" id="ord-pm"><span class="pm-mark" id="ord-pm-mark" aria-hidden="true">ب</span><span class="pm-t"><b id="ord-pm-name">بنكك</b><small class="muted" id="ord-pm-sub">حوّل من بنكك باسمك الموثّق فقط</small></span></div>
     <ol class="bn-steps">
       <li><span>حوّل المبلغ الظاهر بالضبط إلى هذا الحساب</span>
         <div class="bn-row"><span>المبلغ</span><span class="bn-v"><b class="ltr" id="ord-bamt"></b><button type="button" class="bn-copy" id="ord-copy-amt" aria-label="نسخ المبلغ"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button></span></div>
         <div class="bn-row"><span>اسم الحساب</span><span class="bn-v"><b id="ord-bname"></b><span class="vbadge">موثّق</span></span></div>
-        <div class="bn-row"><span>رقم الحساب</span><span class="bn-v"><b class="ltr" id="ord-bacct"></b><button type="button" class="bn-copy" id="ord-copy" aria-label="نسخ رقم الحساب"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button></span></div>
+        <div class="bn-row"><span id="ord-bacct-l">رقم الحساب</span><span class="bn-v"><b class="ltr" id="ord-bacct"></b><button type="button" class="bn-copy" id="ord-copy" aria-label="نسخ رقم الحساب"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button></span></div>
       </li>
-      <li><span>ارفع صورة إيصال التحويل من بنكك</span></li>
+      <li><span id="ord-step-rc">ارفع صورة إيصال التحويل من بنكك</span></li>
       <li><span>اضغط «حوّلت المبلغ» لإبلاغ البائع</span></li>
     </ol>
     <div class="bn-warn"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 2 21h20z"/><path d="M12 10v4M12 17.5v.5"/></svg><span>لا تكتب في ملاحظة التحويل كلمات مثل USDT أو عملات رقمية. ولا تحوّل من حساب باسم شخص آخر.</span></div>
   </div>
+  <button type="button" class="bn-party" id="ord-chat-card"><span class="cc-av" id="ord-cc-av">؟</span><span class="cc-t"><b id="ord-cc-name">المحادثة</b><small id="ord-cc-last">لا رسائل بعد</small></span><span class="cc-n" id="ord-cc-n" hidden></span><span class="bn-chat-pill"><svg class="i" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>محادثة</span></button>
+  <div class="bn-sec"><h3>معلومات الطلب</h3><div class="bn-amt"><span>المبلغ الإجمالي</span><b class="ltr" id="ord-big"></b></div><dl class="kv bn-kv" id="ord-kv"></dl></div>
   <div class="bn-bar" id="ord-actions"></div>
 </section>
 
@@ -678,7 +774,7 @@
     <b id="cel-t" style="font-size:20px">تم توثيق حسابك 🎉</b>
     <p class="muted" style="font-size:14px;line-height:1.8;margin:0">أصبح بإمكانك الآن:</p>
     <div style="display:flex;flex-direction:column;gap:6px;font-size:14px;text-align:right;width:100%">
-      <span>✓ نشر إعلانات البيع والشراء في سوق P2P</span><span>✓ اسمك الموثّق يظهر لمن يرسل إليك بمعرّف صُرّة</span><span>✓ شارة "موثّق" تزيد ثقة المتعاملين معك</span>
+      <span>✓ نشر إعلانات البيع والشراء في سوق P2P</span><span>✓ اسمك الموثّق يظهر لمن يرسل إليك بمعرّف صُرّة</span><span>✓ شارة "موثّق" تزيد ثقة المتعاملين معك</span><span id="cel-pm" hidden style="color:var(--ac);font-weight:700">الخطوة التالية: أضف حساب بنكك أو برافو من «حساباتي» لتستلم الدفع</span>
     </div>
     <button class="btn btn-primary" id="cel-ok" style="width:100%">رائع</button>
   </div>
@@ -696,7 +792,7 @@
     <b id="coins-t" style="font-size:18px">العملات والشبكات المدعومة</b>
     <p class="muted" style="font-size:13px;margin:0;line-height:1.8">تستقبل وترسل صُرّة نفس العملات على كل شبكة:</p>
     <div class="list" id="coins-list"></div>
-    <div class="note warn" style="font-size:13px;line-height:1.9;flex-direction:column;align-items:flex-start"><span><b>⚠️ الشبكة يجب أن تتطابق عند الطرفين.</b> من بينانس مثلاً اسحب USDT على <b>BSC (BEP20)</b> إلى عنوانك الذي يبدأ بـ 0x.</span></div>
+    <div class="note warn" style="font-size:13px;line-height:1.9;flex-direction:column;align-items:flex-start"><span><b>⚠️ الشبكة يجب أن تتطابق عند الطرفين.</b> من بينانس مثلاً اسحب USDT على <b>BSC (BEP20)</b> إلى عنوانك الذي يبدأ بـ&nbsp;<bdi>0x</bdi>.</span></div>
     <div class="note ok" style="font-size:13px;line-height:1.9"><span>عنوانك <b>0x</b> واحد لـ BNB Chain وPolygon وEthereum، وعنوان <b>T</b> مختلف لـ TRON.</span></div>
     <div class="note warn" style="font-size:13px;line-height:1.9"><span>عملة غير موجودة في القائمة (مثل DAI على BNB Chain) لا تضيع، لكنها لا تظهر في التطبيق. تصل إليها باستيراد كلماتك في محفظة أخرى.</span></div>
     <div class="note err" style="font-size:13px;line-height:1.9"><span><b>لا ترسل من شبكات غير مدعومة</b> مثل Bitcoin أو Solana أو TON: المبلغ يضيع لأن صُرّة لا تملك عنواناً عليها.</span></div>
@@ -740,15 +836,29 @@
   </div>
 </div>
 
+<!-- ===== P2P: إضافة طريقة دفع ===== -->
+<div class="sheet-bg" id="pm-sheet" role="dialog" aria-modal="true" aria-labelledby="pm-sh-title">
+  <div class="sheet pm-sheet">
+    <div class="pm-sh-head"><span class="pm-mark lg" id="pm-sh-mark" aria-hidden="true">Br</span><div style="display:flex;flex-direction:column;gap:2px;min-width:0"><h2 id="pm-sh-title" style="font-size:18px">إضافة برافو</h2><span class="muted" style="font-size:12px" id="pm-sh-sub">مرة واحدة، وتستخدمه في كل إعلاناتك</span></div></div>
+    <div class="pm-chips" id="pm-sh-pick" role="radiogroup" aria-label="الطريقة" hidden></div>
+    <div class="pm-holder"><span class="muted" style="font-size:12px">باسم</span><b id="pm-sh-holder">—</b><span class="vbadge">موثّق</span></div>
+    <label class="lbl" for="pm-sh-acct" id="pm-sh-l">رقم المحفظة</label>
+    <div class="field"><input id="pm-sh-acct" inputmode="numeric" dir="ltr" autocomplete="off" maxlength="26" placeholder="0912345678"></div>
+    <div class="note err" id="pm-sh-err" hidden></div>
+    <button class="btn btn-primary" id="pm-sh-go">حفظ</button>
+    <button class="btn btn-ghost" id="pm-sh-no">إلغاء</button>
+  </div>
+</div>
+
 <!-- ===== القائمة الجانبية ===== -->
 <div class="drawer-bg" id="drawer-bg"></div>
 <aside class="drawer" id="drawer" aria-label="القائمة" aria-hidden="true">
   <div class="row" style="gap:12px;padding:6px 4px 14px;border-bottom:1px solid var(--div)">
     <img src="assets/logo.png" alt="" style="width:48px;height:48px;border-radius:14px">
-    <div style="display:flex;flex-direction:column;min-width:0"><b style="font-size:18px">صُرّة</b><span class="muted" style="font-size:12px">محفظة الدولار الرقمي · <span id="drawer-ver"></span></span></div>
+    <div style="display:flex;flex-direction:column;min-width:0"><b style="font-size:18px">صُرّة</b><span class="muted" style="font-size:12px">محفظة الدولار الرقمي<span id="drawer-ver"></span></span></div>
   </div>
   <nav class="list" style="border:0;background:none;box-shadow:none">
-    <button type="button" class="li" data-menu="account"><span class="ic"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a7 7 0 0 1 14 0v1"/></svg></span><span class="t">حسابي وبياناتي<small>معرّف صُرّة، التوثيق، حساب بنكك</small></span><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px;color:var(--mu)"><path d="m15 18-6-6 6-6"/></svg></button>
+    <button type="button" class="li" data-menu="account"><span class="ic"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a7 7 0 0 1 14 0v1"/></svg></span><span class="t">حسابي وبياناتي<small>معرّف صُرّة، التوثيق، حسابات الدفع</small></span><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px;color:var(--mu)"><path d="m15 18-6-6 6-6"/></svg></button>
     <button type="button" class="li" data-menu="support"><span class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><span class="t">الدعم الفني<small>اكتب لنا ونرد عليك داخل التطبيق</small></span><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px;color:var(--mu)"><path d="m15 18-6-6 6-6"/></svg></button>
     <button type="button" class="li" data-menu="privacy"><span class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span><span class="t">الخصوصية وحذف البيانات<small>ما نجمعه وكيف تحذفه</small></span><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px;color:var(--mu)"><path d="m15 18-6-6 6-6"/></svg></button>
     <button type="button" class="li" data-menu="coins"><span class="ic"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="9" r="6"/><path d="M15.5 9.5a6 6 0 1 1-6 6"/></svg></span><span class="t">العملات والشبكات المدعومة<small>ما يمكنك استقباله وإرساله</small></span><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px;color:var(--mu)"><path d="m15 18-6-6 6-6"/></svg></button>
@@ -785,8 +895,12 @@
   <div class="list" id="acc-data">
     <div class="li" style="cursor:default"><span class="ic"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a7 7 0 0 1 14 0v1"/></svg></span><span class="t">الاسم<small id="acc-name2">—</small></span></div>
     <div class="li" style="cursor:default"><span class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg></span><span class="t">رقم الهاتف<small class="ltr" style="text-align:right" id="acc-phone">—</small></span></div>
-    <div class="li" style="cursor:default"><span class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg></span><span class="t">حساب بنكك<small class="ltr" style="text-align:right" id="acc-bank">—</small></span></div>
+    <div class="li" style="cursor:default" id="acc-bank-row"><span class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg></span><span class="t">حساب بنكك<small class="ltr" style="text-align:right" id="acc-bank">—</small></span></div>
     <button type="button" class="li" id="acc-go"><span class="ic" style="color:var(--ac)"><svg class="i" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span><span class="t" style="color:var(--ac)">تعديل البيانات<small>يُراجَع التعديل قبل اعتماده</small></span><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px;color:var(--mu)"><path d="m15 18-6-6 6-6"/></svg></button>
+  </div>
+  <h2 class="muted" style="font-size:13px" id="acc-pm-h" hidden>الدفع في السوق</h2>
+  <div class="list" id="acc-pm-card" hidden>
+    <button type="button" class="li" id="acc-pm"><span class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/></svg></span><span class="t">طرق الدفع<small id="acc-pm-sum">بنكك</small></span><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px;color:var(--mu)"><path d="m15 18-6-6 6-6"/></svg></button>
   </div>
   <h2 class="muted" style="font-size:13px" hidden>الاستلام</h2>
   <div class="list" id="acc-phone-card" hidden>
@@ -829,7 +943,7 @@
   <div class="card" style="display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:1.9">
     <b>لا نجمع شيئاً لاستخدام المحفظة</b>
     <p class="muted" style="margin:0">كلمات الاسترجاع ومفاتيحك تبقى مشفّرة على هاتفك فقط، ولا تصل إلينا أبداً. الأرصدة والمعاملات تُقرأ مباشرة من الشبكات العامة. نسخة سجلّك وصفقاتك تُحفظ على خادمنا <b>مشفّرة بمفتاح محفظتك</b>، فلا نستطيع قراءتها، وتعود لك إذا أعدت تثبيت التطبيق.</p>
-    <b>عند استخدام سوق P2P أو الإرسال برقم الهاتف فقط</b>
+    <b>عند استخدام سوق P2P فقط</b>
     <p class="muted" style="margin:0">نحفظ: اسمك، رقم هاتفك، حساب بنكك، وعنوان محفظتك العام. صورة الهوية تُحذف بعد مراجعة التوثيق. إيصالات بنكك في الصفقات يراها البائع والمشرف فقط. سجل الصفقات المالية يُحفظ لحل النزاعات.</p>
     <b>الحذف التلقائي</b>
     <p class="muted" style="margin:0">الصفقة المكتملة: تُحذف رسائلها وإيصالاتها وبيانات الحساب البنكي بعد 3 أيام. الملغاة: بعد 180 يوماً. الإعلان المتوقف: بعد 30 يوماً. المفتوحة والنزاعات لا تُمسّ. يبقى من الصفقة المبلغ والعمولة والتاريخ فقط. هاتفك يحفظ آخر 20 عملية، والسجل الكامل على مستكشف كل شبكة.</p>
@@ -851,7 +965,7 @@
   <div class="card" style="display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;background:var(--hero)">
     <img src="assets/logo.png" alt="" style="width:72px;height:72px;border-radius:20px">
     <b style="font-size:22px">صُرّة</b>
-    <p class="muted" style="font-size:14px;line-height:1.8">محفظة سودانية للدولار الرقمي على 4 شبكات (TRON وBNB Chain وEthereum وPolygon): احفظ قيمة مالك، أرسل واستلم في ثوانٍ، واشترِ وبِع بالجنيه عبر بنكك بضمان.</p>
+    <p class="muted" style="font-size:14px;line-height:1.8">محفظة سودانية للدولار الرقمي على 4 شبكات هي <bdi>TRON</bdi> و <bdi>BNB Chain</bdi> و <bdi>Ethereum</bdi> و <bdi>Polygon</bdi>. احفظ قيمة مالك، أرسل واستلم في ثوانٍ، واشترِ وبِع بالجنيه عبر بنكك بضمان.</p>
     <span class="muted" style="font-size:12px" id="about-ver"></span>
   </div>
   <h2 class="muted" style="font-size:13px">كيف يحميك التطبيق</h2>
@@ -863,11 +977,11 @@
   <h2 class="muted" style="font-size:13px">الرسوم</h2>
   <dl class="kv card" style="padding:4px 16px">
     <div><dt>الإرسال والاستلام</dt><dd>رسوم الشبكة فقط، بدون عمولة</dd></div>
-    <div><dt>التبديل على TRON</dt><dd><bdi id="about-swapfee">0.8%</bdi> + رسوم SunSwap</dd></div>
+    <div><dt>التبديل على TRON</dt><dd>عمولة <bdi id="about-swapfee">0.8%</bdi> + رسوم <bdi>SunSwap</bdi></dd></div>
     <div><dt>التبديل على BNB/Ethereum/Polygon</dt><dd><bdi id="about-evmfee">0.8%</bdi></dd></div>
     <div><dt>النقل بين الشبكات</dt><dd><bdi id="about-brfee">0.5%</bdi></dd></div>
     <div><dt>التداول الفوري</dt><dd>نفس عمولة التبديل على شبكتها</dd></div>
-    <div><dt>سوق P2P</dt><dd>0.5% + رسوم الشبكة، يدفعها المشتري</dd></div>
+    <div><dt>سوق P2P</dt><dd>عمولة <bdi>0.5%</bdi> + رسوم الشبكة، يدفعها المشتري</dd></div>
     <div><dt>الإعلانات</dt><dd>لا يوجد</dd></div>
   </dl>
   <div class="note warn"><span>احفظ كلمات الاسترجاع الـ12 على ورقة. من يملكها يملك أموالك، ومن يفقدها يفقدها. لن نطلبها منك أبداً.</span></div>
@@ -984,27 +1098,38 @@
 
 <!-- ===== التداول: قائمة السوق ===== -->
 <section class="screen with-tabs" id="s-trade" aria-label="التداول" style="gap:14px">
-  <div class="row between"><h1 style="font-size:22px">التداول</h1><span class="tr-live off" id="tr-live"><i></i>جارٍ الاتصال</span></div>
-  <div class="tr-self"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg><span>التبديل يتم من محفظتك مباشرة على الشبكة، وبتوقيعك أنت.</span></div>
-  <div class="tr-pf" id="tr-pf">
-    <div class="tr-pf-top"><span>قيمة مراكزك المفتوحة</span><button type="button" class="tr-eye" id="tr-pf-hist">سجل الصفقات</button></div>
-    <b class="ltr" id="tr-pf-val">—</b>
+  <!-- تصميم (ديسمبر 2026): رأس بعنوان وسطر ثقة، ثم البطاقة، ثم البحث والفرز في كتلة واحدة، ثم مراكزك والسوق -->
+  <header class="tr-hd">
+    <div class="tr-hd-r"><h1>التداول</h1><span class="tr-live off" id="tr-live"><i></i>جارٍ الاتصال</span></div>
+    <p class="tr-self"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg><span>التبديل يتم من محفظتك مباشرة على الشبكة، وبتوقيعك أنت.</span></p>
+  </header>
+  <div class="tr-start" id="tr-start" hidden>
+    <div class="tr-start-h"><span class="tr-start-ic" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></span>
+      <div><b>ابدأ أول صفقة</b><small>اشترِ أي عملة بمبلغ صغير من رصيد USDT الذي في محفظتك.</small></div></div>
+    <ol class="tr-steps" aria-label="خطوات الصفقة"><li><i>1</i>اختر عملة</li><li><i>2</i>حدّد المبلغ</li><li><i>3</i>أكّد بتوقيعك</li></ol>
+    <button type="button" class="btn btn-primary" id="tr-start-go">اشترِ أول عملة</button>
+  </div>
+  <div class="tr-pf" id="tr-pf" hidden>
+    <div class="tr-pf-top"><span class="tr-pf-lbl"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9v9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg>قيمة مراكزك المفتوحة</span><button type="button" class="tr-eye" id="tr-pf-hist"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>سجل الصفقات</button></div>
+    <div class="tr-pf-mid"><b class="ltr" id="tr-pf-val">—</b><em class="ltr tr-roi" id="tr-pf-roi"></em></div>
     <div class="tr-pf-row">
-      <div><span>ربح/خسارة مفتوحة</span><b class="ltr" id="tr-pf-un">—</b><em class="ltr tr-roi" id="tr-pf-roi"></em></div>
+      <div><span>ربح غير محقق</span><b class="ltr" id="tr-pf-un">—</b></div>
       <div><span>ربح محقق</span><b class="ltr" id="tr-pf-re">—</b></div>
-      <div><span>عدد الصفقات</span><b class="ltr" id="tr-pf-n">0</b></div>
+      <div><span>الصفقات</span><b class="ltr" id="tr-pf-n">0</b></div>
     </div>
     <div class="alloc on-dark" id="tr-alloc" hidden></div>
   </div>
-  <div class="field tr-search"><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px;color:var(--mu);flex-shrink:0"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="tr-q" placeholder="ابحث عن عملة (BTC، ETH…)" autocomplete="off"></div>
-  <div class="tr-tabs" id="tr-sort" role="tablist">
-    <button type="button" data-sort="all" class="on">الكل</button><button type="button" data-sort="fav">★ المفضلة</button><button type="button" data-sort="gain">الأكثر صعوداً</button><button type="button" data-sort="loss">الأكثر هبوطاً</button><button type="button" data-sort="mine">ممتلكاتي</button>
+  <div class="tr-tools">
+    <div class="field tr-search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="tr-q" type="search" enterkeyhint="search" placeholder="ابحث عن عملة بالاسم أو الرمز" aria-label="ابحث عن عملة" autocomplete="off" spellcheck="false"><button type="button" class="tr-q-x" id="tr-q-x" hidden aria-label="مسح البحث"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+    <div class="tr-tabs" id="tr-sort" role="tablist" aria-label="فرز السوق">
+      <button type="button" role="tab" aria-selected="true" data-sort="all" class="on">الكل</button><button type="button" role="tab" aria-selected="false" data-sort="fav"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>المفضلة</button><button type="button" role="tab" aria-selected="false" data-sort="gain"><svg class="i up" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>الأكثر صعوداً</button><button type="button" role="tab" aria-selected="false" data-sort="loss"><svg class="i dn" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l6 6 4-4 8 8"/><path d="M15 17h6v-6"/></svg>الأكثر هبوطاً</button><button type="button" role="tab" aria-selected="false" data-sort="mine"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5"/><path d="M17 14h.01"/></svg>ممتلكاتي</button>
+    </div>
   </div>
   <div id="tr-open" hidden style="display:flex;flex-direction:column;gap:8px">
     <div class="row between"><b style="font-size:16px">مراكزي المفتوحة</b><small class="muted" id="tr-open-n"></small></div>
     <div id="tr-open-l" style="display:flex;flex-direction:column;gap:8px"></div>
   </div>
-  <b style="font-size:16px;margin-top:4px">السوق</b>
+  <div class="tr-sec"><h2>السوق</h2><span id="tr-count"></span></div>
   <div class="tr-head"><span>العملة / الحجم</span><span>آخر سعر / تغيّر 24س</span></div>
   <div class="tr-list" id="tr-list"></div>
   <p class="muted" style="font-size:11px;line-height:1.8;text-align:center;margin:4px 0 0">بيانات السوق مرجعية من مصادر عامة وقد تختلف قليلاً عن سعر التنفيذ؛ السعر النهائي يظهر قبل تأكيد كل صفقة. التنفيذ يتم من محفظتك مباشرة على الشبكة. المؤشرات للمعلومة فقط وليست نصيحة مالية.</p>
@@ -1020,7 +1145,7 @@
   <div class="pr-top">
     <div style="display:flex;flex-direction:column;gap:4px;min-width:0">
       <b class="ltr" id="pr-price">—</b>
-      <div class="row" style="gap:8px"><span class="pr-chg" id="pr-chg">—</span><span class="muted ltr" id="pr-usd" style="font-size:12px"></span></div>
+      <div class="row" style="gap:8px"><span class="pr-chg" id="pr-chg">—</span><span class="muted" style="font-size:12px">تغيّر 24 ساعة</span></div>
     </div>
     <dl class="pr-stats">
       <div><dt>أعلى 24س</dt><dd class="ltr" id="pr-hi">—</dd></div>
@@ -1093,6 +1218,16 @@
   <button type="button" class="tab" data-tab="security"><svg class="i" style="width:22px;height:22px" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/></svg>الأمان</button>
 </nav>
 
+<!-- ===== الجديد في صُرّة (مرة واحدة بعد التحديث) ===== -->
+<div class="sheet-bg" id="wn-sheet" role="dialog" aria-modal="true" aria-labelledby="wn-title">
+  <div class="sheet wn-sheet">
+    <div class="wn-head"><span class="wn-badge" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M20 12v9H4v-9"/><path d="M2 7h20v5H2z"/><path d="M12 21V7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg></span><h2 id="wn-title">الجديد في صُرّة</h2></div>
+    <div class="wn-list" id="wn-list"></div>
+    <button class="btn btn-primary" id="wn-go">جرّب سوق P2P</button>
+    <button class="btn btn-ghost" id="wn-ok">لاحقاً</button>
+  </div>
+</div>
+
 <!-- ===== قبل أن تبدأ (مرة واحدة) ===== -->
 <div class="sheet-bg" id="intro-sheet" role="dialog" aria-modal="true" aria-labelledby="intro-title">
   <div class="sheet">
@@ -1113,10 +1248,24 @@
 <div class="sheet-bg" id="forgot-sheet" role="dialog" aria-modal="true" aria-labelledby="forgot-title">
   <div class="sheet">
     <h2 id="forgot-title" style="font-size:18px">نسيت رمز القفل؟</h2>
-    <p class="muted" style="font-size:14px;line-height:1.8">لا يمكن استرجاع الرمز. لكن أموالك محفوظة على الشبكة، وتستعيدها بكلمات الاسترجاع الـ12: نحذف المحفظة من هذا الجهاز، ثم تستوردها بالكلمات وتختار رمزاً جديداً.</p>
-    <div class="note err"><span>لا تتابع إلا إن كانت الكلمات الـ12 مكتوبة عندك. بدونها ستفقد الوصول لأموالك نهائياً.</span></div>
-    <button class="btn" id="forgot-yes" style="background:var(--danger-bg);color:var(--danger-tx)">الكلمات عندي، احذف واستورد</button>
+    <p class="muted" style="font-size:14px;line-height:1.8">لا يمكن استرجاع الرمز، لكن أموالك محفوظة على الشبكة. اكتب كلمات الاسترجاع، ونتأكد أنها لمحفظتك هذه، ثم تختار رمزاً جديداً. لا يُحذف شيء قبل التأكد.</p>
+    <div class="field"><textarea id="forgot-mn" rows="3" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="word1 word2 word3 …" style="width:100%;resize:none;border:0;background:none;font:inherit;color:inherit"></textarea></div>
+    <p class="note err" id="forgot-err" hidden></p>
+    <button class="btn btn-primary" id="forgot-yes">تحقق واختر رمزاً جديداً</button>
     <button class="btn btn-ghost" id="forgot-no">إلغاء</button>
+    <button type="button" class="link-btn" id="forgot-wipe" style="font-size:12.5px;color:var(--danger);background:none;border:0;padding:6px">ليست عندي الكلمات: احذف المحفظة من هذا الجهاز</button>
+  </div>
+</div>
+
+<!-- ===== اختبار كلمات الاسترجاع عند الإنشاء ===== -->
+<div class="sheet-bg" id="quiz-sheet" role="dialog" aria-modal="true" aria-labelledby="quiz-title">
+  <div class="sheet">
+    <h2 id="quiz-title" style="font-size:18px">تأكد أنك كتبت الكلمات</h2>
+    <p class="muted" style="font-size:14px;line-height:1.8">اختر الكلمة الصحيحة لكل رقم، من الورقة التي كتبتها.</p>
+    <div id="quiz"></div>
+    <p class="note err" id="quiz-err" hidden></p>
+    <button class="btn btn-primary" id="quiz-ok" disabled>تأكيد</button>
+    <button class="btn btn-ghost" id="quiz-back">رجوع للكلمات</button>
   </div>
 </div>
 
@@ -1137,8 +1286,9 @@
     <div class="od-side" id="od-side" role="tablist"><button type="button" data-side="buy" class="on">شراء</button><button type="button" data-side="sell">بيع</button></div>
     <h2 id="od-title" class="sr-only">أمر تداول</h2>
     <div class="netbar" id="od-nets" role="tablist" aria-label="الشبكة"></div>
+    <div class="note warn" id="od-peg" hidden style="font-size:12px;line-height:1.7"></div>
     <div class="od-in">
-      <div class="row between"><span class="muted" style="font-size:12px" id="od-in-l">تدفع</span><span class="muted" style="font-size:12px">المتاح: <bdi class="ltr" id="od-avail">—</bdi></span></div>
+      <div class="row between"><span class="muted" style="font-size:12px" id="od-in-l">تدفع</span><span class="muted" style="font-size:12px">المتاح: <bdi class="ltr" id="od-avail" tabindex="-1">—</bdi></span></div>
       <div class="row ltr" style="gap:8px"><input id="od-amt" inputmode="decimal" placeholder="0.00" autocomplete="off"><b id="od-unit">USDT</b></div>
       <div class="pct" id="od-pct"><button type="button" data-p="25">25%</button><button type="button" data-p="50">50%</button><button type="button" data-p="75">75%</button><button type="button" data-p="100" class="max">الكل</button></div>
     </div>
@@ -1159,6 +1309,7 @@
 <!-- ===== تفاصيل صفقة ===== -->
 <div class="sheet-bg" id="td-sheet" role="dialog" aria-modal="true" aria-labelledby="td-title">
   <div class="sheet" style="gap:12px">
+    <div class="td-rc" id="td-rc" hidden aria-live="polite"><div class="okring" id="td-rc-ring"><div class="okdot"><svg class="i" style="width:28px;height:28px;stroke-width:2.6" viewBox="0 0 24 24"><path id="td-rc-ic" d="M20 6 9 17l-5-5"/></svg></div></div><b id="td-rc-t"></b><small id="td-rc-s"></small></div>
     <div class="td-h"><span class="sd" id="td-side">شراء</span><h2 id="td-title" class="ltr" style="font-size:18px;margin:0">BTC/USDT</h2><span class="td-st" id="td-st"></span></div>
     <div class="td-big"><span id="td-big-l">الكمية</span><b class="ltr" id="td-qty">—</b></div>
     <dl class="kv" id="td-kv"></dl>
@@ -1300,8 +1451,11 @@
 <script src="logic/format.js"></script>
 <script src="logic/indicators.js"></script>
 <script src="logic/records.js"></script>
+<script src="logic/cache.js"></script>
 <script src="logic/registry.js"></script>
 <script src="logic/rxmatch.js"></script>
+<script src="logic/p2psort.js"></script>
+<script src="logic/paymethods.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

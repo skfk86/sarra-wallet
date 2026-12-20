@@ -14,7 +14,7 @@ async def main():
     async def pin(d):
       for c in d: await pg.click(f'#keypad button:text-is("{c}")')
       await pg.wait_for_timeout(2500)
-    await pg.click('[data-go=create]'); await pg.click('#reveal'); await pg.check('#agree'); await pg.click('#backup-next')
+    await pg.click('[data-go=create]'); await pg.click('#reveal'); _qw=await pg.eval_on_selector_all('#words .mono','e=>e.map(x=>x.textContent)'); await pg.check('#agree'); await pg.click('#backup-next'); await pg.evaluate("ws=>document.querySelectorAll('#quiz [data-q]').forEach(r=>[...r.querySelectorAll('.chip')].find(b=>b.textContent===ws[+r.dataset.q]).click())", _qw); await pg.click('#quiz-ok')
     await pin('123456'); await pin('123456'); await pg.wait_for_timeout(1500)
     box=json.loads(await pg.evaluate("localStorage.getItem('sarra.vault.v1') || Object.keys(localStorage).filter(k=>k.indexOf('vault')>=0).map(k=>localStorage.getItem(k))[0]"))
     assert box['v']==2 and box['dk']==1 and 'ct' in box and 'abandon' not in json.dumps(box), box.keys()

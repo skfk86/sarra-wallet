@@ -21,7 +21,7 @@ async def main():
     await pg.route('https://api.coingecko.com/**', cg)
     await pg.route('https://data-api.binance.vision/**', T['binance'])
     await pg.route('https://li.quest/**', T['lifi'])
-    for host in ['bsc-dataseed.bnbchain.org','bsc-rpc.publicnode.com','ethereum-rpc.publicnode.com','polygon-bor-rpc.publicnode.com']:
+    for host in ['bsc-dataseed.bnbchain.org','bsc-rpc.publicnode.com','ethereum-rpc.publicnode.com','polygon-bor-rpc.publicnode.com','eth.drpc.org','polygon.drpc.org']:
       await pg.route(f'https://{host}/**', E.rpc); await pg.route(f'https://{host}', E.rpc)
     await pg.route('https://mock.supabase.co/**', P['handler'])
     await pg.route('https://mock.supabase.co/functions/v1/market**', lambda r: r.fulfill(status=404, json={}))
@@ -31,7 +31,7 @@ async def main():
       await pg.wait_for_timeout(2500)
     shot=lambda n: pg.screenshot(path=f'{OUT}/{n}.png')
     await shot('00-welcome')
-    await pg.click('[data-go=create]'); await pg.click('#reveal'); await pg.check('#agree'); await pg.click('#backup-next')
+    await pg.click('[data-go=create]'); await pg.click('#reveal'); _qw=await pg.eval_on_selector_all('#words .mono','e=>e.map(x=>x.textContent)'); await pg.check('#agree'); await pg.click('#backup-next'); await pg.evaluate("ws=>document.querySelectorAll('#quiz [data-q]').forEach(r=>[...r.querySelectorAll('.chip')].find(b=>b.textContent===ws[+r.dataset.q]).click())", _qw); await pg.click('#quiz-ok')
     await pin('135790'); await pin('135790'); await pg.wait_for_timeout(2500); await pg.click('#intro-ok'); await pg.wait_for_timeout(3000)
     await shot('01-home')
     await pg.click('.actions [data-go=receive]'); await pg.wait_for_timeout(1500); await shot('03-receive')

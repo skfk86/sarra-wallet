@@ -10,7 +10,7 @@ type Db = any;
 export type Deps = {
   db: Db;                                                              // عميل Supabase بصلاحية الخدمة
   verify: (message: string, signature: string) => Promise<string>;     // يعيد عنوان TRON الموقِّع
-  rpc: (net: string, method: string, params: unknown[]) => Promise<any>; // JSON-RPC للشبكة
+  rpc: (net: string, method: string, params: unknown[], alt?: string) => Promise<any>; // JSON-RPC للشبكة
   fetch: typeof fetch;                                                 // لإرسال إشعارات التجار
   now: () => number;
   cfg: { feeBps: number; feeMin: bigint; topup: Record<string, string>; payPage: string; ipLimit?: number; grace?: bigint; lowCredit?: bigint; bonus?: { min: bigint; bps: number }[] };
@@ -27,8 +27,8 @@ export function createApp(d: Deps) {
   const MAX_PENDING = 200, LATE_GRACE_MIN = 20;
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, authorization', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Expose-Headers': 'x-request-id, retry-after' };
   // رقم الطلب وعنوان IP لكل طلب على حدة: الخادم يعالج طلبات متزامنة، والمتغير المشترك كان يخلط بينها
-  const als = new AsyncLocalStorage<{ reqId: string; ip: string }>();
-  const RQ = () => als.getStore() || { reqId: '', ip: '' };
+  const als = new AsyncLocalStorage<{ reqId: string; ip: string; edge: string }>();
+  const RQ = () => als.getStore() || { reqId: '', ip: '', edge: '' };
   // ===== طبقة الحماية الأولى (في الذاكرة، بدون قاعدة بيانات): حد لكل IP، وحجم الطلب =====
   const IP_MAX = d.cfg.ipLimit ?? 120, IP_WIN = 60000, BAD_KEY_MAX = 20, BAD_KEY_WIN = 600000, MAX_BODY = 16384, TEST_TTL_MS = 3 * 60000;
   const mem = new Map<string, { n: number; t: number }>();
@@ -44,6 +44,10 @@ export function createApp(d: Deps) {
     const h = req.headers, x = h.get('x-nf-client-connection-ip') || h.get('cf-connecting-ip') || (h.get('x-forwarded-for') || '').split(',')[0] || h.get('x-real-ip') || '';
     return x.trim().slice(0, 64);
   }
+  // عنوان الاتصال الذي تضعه Cloudflare أمام Supabase: لا يستطيع العميل تزويره (بخلاف x-nf-… وx-forwarded-for).
+  // للطلبات عبر وسيط Netlify هو عنوان Netlify المشترك، فحدّه أوسع؛ لكنه يمنع من يزوّر الرؤوس من تجاوز الحدود بلا سقف
+  function edgeIp(req: Request) { return (req.headers.get('cf-connecting-ip') || '').trim().slice(0, 64); }
+  const EDGE_MULT = 20;
   async function readJson(req: Request): Promise<Record<string, any>> {
     const t = await req.text().catch(() => '');
     if (t.length > MAX_BODY) throw new Error('PAYLOAD_TOO_LARGE');
@@ -78,10 +82,15 @@ export function createApp(d: Deps) {
     // من يجرّب مفاتيح خاطئة كثيرة يُحظر 10 دقائق (في الذاكرة ثم في قاعدة البيانات عبر كل النسخ)
     // المفتاح الصحيح لا يُحظر أبداً (حتى لا يستطيع أحد حظر تاجر بانتحال عنوانه)؛ الحظر يطال المحاولات الخاطئة فقط
     const badKey = async () => {
-      const ip = RQ().ip;
+      const { ip, edge } = RQ();
       if (ip) {
         if (!memHit('bad:' + ip, BAD_KEY_MAX, BAD_KEY_WIN)) throw new Error('RATE_LIMITED');
         await hit('ip:' + ip, 'pay_badkey', BAD_KEY_MAX, 600);
+      }
+      // رأس IP قابل للتزوير عند الاتصال المباشر بالخادم: نعدّ أيضاً على عنوان الاتصال الحقيقي (Cloudflare) فلا يكفي تغيير الرأس
+      if (edge && edge !== ip) {
+        if (!memHit('badedge:' + edge, BAD_KEY_MAX * EDGE_MULT, BAD_KEY_WIN)) throw new Error('RATE_LIMITED');
+        await hit('edge:' + edge, 'pay_badkey_edge', BAD_KEY_MAX * EDGE_MULT, 600);
       }
       throw new Error('UNAUTHORIZED');
     };
@@ -124,7 +133,7 @@ export function createApp(d: Deps) {
     if (order_id && !/^[\w.:\-]{1,64}$/.test(order_id)) throw new Error('BAD_ORDER_ID');
     const description = p.description == null ? null : String(p.description).slice(0, 140);
     const mins = Math.min(120, Math.max(10, Number(p.expires_min) || 30));
-    const existing = async () => order_id ? (await db.from('pay_invoices').select('*').eq('merchant_id', m.id).eq('test', test).eq('order_id', order_id).in('status', ['pending', 'paid']).maybeSingle()).data : null;
+    const existing = async () => order_id ? (await db.from('pay_invoices').select('*').eq('merchant_id', m.id).eq('test', test).eq('order_id', order_id).in('status', ['pending', 'paid']).is('cancelled_at', null).maybeSingle()).data : null;
     // نفس رقم الطلب ببيانات مختلفة (مبلغ أو شبكة أو عملة) خطأ صريح، لا الفاتورة القديمة بصمت: وإلا قد يدفع العميل مبلغ السلة القديم
     const same = (r: Record<string, any>) => String(r.amount) === amount.toString() && r.network === net && (r.currency || 'USDT') === currency && r.kind === kind;
     const dup = await existing(); if (dup) { if (!same(dup)) throw new Error('ORDER_ID_CONFLICT'); return dup; } // إعادة إرسال الطلب نفسه لا تنشئ فاتورة ثانية
@@ -175,6 +184,14 @@ export function createApp(d: Deps) {
       const hook = p.webhook_url ? P.safeWebhookUrl(p.webhook_url) : null; if (p.webhook_url && !hook) throw new Error('BAD_WEBHOOK_URL');
       const evm = p.evm_addr ? String(p.evm_addr) : null; if (evm && !P.isEvmAddr(evm)) throw new Error('BAD_EVM_ADDRESS');
       const tron = p.tron_addr ? String(p.tron_addr) : me; if (!P.matchHex('tron', tron)) throw new Error('BAD_TRON_ADDRESS');
+      // عنوان الاستلام لا يكون عنوان شحن البوابة ولا عنوان تاجر آخر: كان يتيح حجز مبالغ الفواتير على عنوان غيره فتفشل فواتيره
+      const ours = [TOPUP.tron, TOPUP.evm].filter(Boolean).map((x) => String(x).toLowerCase());
+      if ((evm && ours.includes(evm.toLowerCase())) || ours.includes(tron.toLowerCase())) throw new Error('ADDRESS_IN_USE');
+      for (const [col, v] of [['evm_addr', evm], ['tron_addr', tron]] as const) {
+        if (!v || (cur && String(cur[col] || '').toLowerCase() === v.toLowerCase())) continue; // عنوانه الحالي: لا يُمنع من تعديل متجره
+        const { data: other } = await db.from('pay_merchants').select('id,address').ilike(col, v).limit(2);
+        if ((other || []).some((o) => o.address !== me)) throw new Error('ADDRESS_IN_USE');
+      }
       const row = { name, webhook_url: hook, evm_addr: evm, tron_addr: tron };
       const q = cur ? db.from('pay_merchants').update(row).eq('id', cur.id) : db.from('pay_merchants').insert({ ...row, address: me, webhook_secret: P.newHookSecret() });
       const { data, error } = await q.select().maybeSingle(); if (error || !data) throw new Error('SERVER_ERROR');
@@ -232,7 +249,7 @@ export function createApp(d: Deps) {
     let settled = 0, cursor = last, scanned = 0;
     for (let round = 0; round < 3; round++) {
       // أول دورة بعد الخمول: نرجع بضع دقائق لنغطي ما بين إنشاء الفاتورة وتشغيل الماسح
-      const rg: [number, number] | null = cursor == null ? [head - N.cap + 1, head] : blockRange(cursor, head, N.cap, N.cap * 200) /* بعد انقطاع طويل نلحق تدريجياً بدل القفز وتفويت التحويلات */;
+      const rg: [number, number] | null = cursor == null ? [head - N.cap + 1, head] : blockRange(cursor, head, N.cap, Number.MAX_SAFE_INTEGER) /* لا قفز أبداً وفي فواتير معلّقة: نلحق تدريجياً، والإنهاء ينتظر اللحاق */;
       if (!rg) break;
       // كل عملة لها عقدها: نستعلم سجلات كل عقد على حدة، ونطابق فواتير تلك العملة فقط
       for (const cur of [...new Set(pending.map((p) => p.currency || 'USDT'))]) {
@@ -245,6 +262,12 @@ export function createApp(d: Deps) {
         const groups = N.kind === 'tron' ? hexes.map((h) => [h]) : Array.from({ length: Math.ceil(hexes.length / 50) }, (_, i) => hexes.slice(i * 50, i * 50 + 50));
         for (const g of groups) logs.push(...(await d.rpc(net, 'eth_getLogs', [{ ...base, topics: [TRANSFER, null, g.length === 1 ? topicOf(g[0]) : g.map(topicOf)] }]) || []));
         for (const h of P.matchLogs(net, logs as any[], pc, cur)) {
+          // تأكيد ثانٍ قبل اعتبار الفاتورة مدفوعة: إيصال المعاملة من خادم آخر يجب أن يحمل نفس التحويل وبحالة نجاح.
+          // خادم واحد خبيث أو معطوب لا يكفي لتسجيل دفعة وهمية. تعذّر السؤال = لا نتقدم بالمؤشر ونعيد لاحقاً
+          const orig = (logs as any[]).find((l) => String(l.transactionHash) + ':' + String(l.logIndex ?? '') === h.key);
+          const rc = await d.rpc(net, 'eth_getTransactionReceipt', [h.tx], 'alt');
+          if (!rc) throw new Error('RECEIPT_UNAVAILABLE');
+          if (!P.receiptConfirms(rc, orig)) { console.error('pay: receipt mismatch, not settling', net, h.tx); continue; }
           const { data } = await db.rpc('pay_settle', { p_id: h.id, p_tx: h.tx, p_key: h.key, p_payer: h.from });
           if (data) settled++;
         }
@@ -253,7 +276,7 @@ export function createApp(d: Deps) {
       await db.from('push_state').upsert({ chain: sk, last_block: cursor, updated_at: new Date(d.now()).toISOString() });
       if (cursor >= head) break;
     }
-    return { head, scanned, settled };
+    return { head, scanned, settled, caughtUp: cursor != null && cursor >= head };
   }
   async function sendHook(url: string, secret: string, payload: unknown) {
     const body = JSON.stringify(payload), ts = Math.floor(d.now() / 1000);
@@ -303,16 +326,22 @@ export function createApp(d: Deps) {
     const { data: pend } = await db.from('pay_invoices').select('id,network,match_hex,exact,currency').eq('status', 'pending').eq('test', false).limit(5000); // التجريبية لا تُراقَب
     const { data: st } = await db.from('push_state').select('chain,last_block').like('chain', 'pay:%');
     const lastOf = Object.fromEntries((st || []).map((s) => [s.chain, Number(s.last_block)]));
-    const report: Record<string, unknown> = {};
+    const report: Record<string, unknown> = {}, okNets: string[] = [];
     await Promise.all(Object.keys(P.NETS).map(async (net) => {
-      try { report[net] = await scanNet(net, (pend || []).filter((p) => p.network === net), lastOf['pay:' + net] ?? null); }
-      catch (e) { report[net] = 'error: ' + String((e as Error)?.message || e).slice(0, 120); }
+      try {
+        const r = await scanNet(net, (pend || []).filter((p) => p.network === net), lastOf['pay:' + net] ?? null); report[net] = r;
+        // تُنهى الفواتير فقط على شبكة نجح مسحها ولحق بآخر كتلة: زبون دفع في الوقت لا تُنهى فاتورته لأن الشبكة كانت متعطلة
+        if (r === 'idle' || (r as { caughtUp: boolean }).caughtUp) okNets.push(net);
+      } catch (e) { report[net] = 'error: ' + String((e as Error)?.message || e).slice(0, 120); }
     }));
     const cut = new Date(d.now() - LATE_GRACE_MIN * 60000).toISOString(), nowIso = new Date(d.now()).toISOString();
-    await db.from('pay_invoices').update({ status: 'expired', hook_state: 'pending', hook_event: 'invoice.expired', hook_next: nowIso, hook_attempts: 0 }).eq('status', 'pending').eq('kind', 'payment').eq('test', false).lt('expires_at', cut);
+    // إلغاء طلبه التاجر ومضت عليه فترة السماح بلا دفع: يصبح نهائياً ويُرسل إشعاره
+    await db.from('pay_invoices').update({ status: 'cancelled', hook_state: 'pending', hook_event: 'invoice.cancelled', hook_next: nowIso, hook_attempts: 0 }).eq('status', 'pending').eq('kind', 'payment').eq('test', false).in('network', okNets).lt('cancelled_at', cut);
+    await db.from('pay_invoices').update({ status: 'cancelled', hook_state: 'none' }).eq('status', 'pending').eq('kind', 'topup').in('network', okNets).lt('cancelled_at', cut);
+    await db.from('pay_invoices').update({ status: 'expired', hook_state: 'pending', hook_event: 'invoice.expired', hook_next: nowIso, hook_attempts: 0 }).eq('status', 'pending').eq('kind', 'payment').eq('test', false).is('cancelled_at', null).in('network', okNets).lt('expires_at', cut);
     // التجريبية لا تُدفع فعلياً، فلا فترة سماح لها
     await db.from('pay_invoices').update({ status: 'expired', hook_state: 'pending', hook_event: 'invoice.expired', hook_next: nowIso, hook_attempts: 0 }).eq('status', 'pending').eq('kind', 'payment').eq('test', true).lt('expires_at', nowIso);
-    await db.from('pay_invoices').update({ status: 'expired' }).eq('status', 'pending').eq('kind', 'topup').lt('expires_at', cut);
+    await db.from('pay_invoices').update({ status: 'expired' }).eq('status', 'pending').eq('kind', 'topup').is('cancelled_at', null).in('network', okNets).lt('expires_at', cut);
     await db.from('pay_hook_log').delete().lt('at', new Date(d.now() - 30 * 86400000).toISOString());
     // تنظيف سجلات حدود الطلبات والـ nonce القديمة: الصفحة العامة تضيف سجلاً مع كل تحديث، فلا ننتظر خادم P2P لينظّفها
     if (new Date(d.now()).getUTCMinutes() % 10 === 0) await db.rpc('p2p_cleanup').then(() => {}, () => {});
@@ -321,7 +350,7 @@ export function createApp(d: Deps) {
   }
 
   // ===== محاكاة الدفع للفواتير التجريبية فقط (لا مال ولا شبكة) =====
-  async function simulate(row: Record<string, any> | null, status: string) {
+  async function simulate(row: Record<string, any> | null, status: string, notify = true) {
     if (!row) throw new Error('NOT_FOUND');
     if (!row.test) throw new Error('NOT_TEST_INVOICE');
     if (row.status !== 'pending') throw new Error('NOT_PENDING');
@@ -332,6 +361,8 @@ export function createApp(d: Deps) {
       : { status: 'expired', expires_at: now, hook_state: 'pending', hook_event: 'invoice.expired', hook_next: now, hook_attempts: 0 };
     const { data } = await db.from('pay_invoices').update(upd).eq('id', row.id).eq('status', 'pending').eq('test', true).select('*').maybeSingle();
     if (!data) throw new Error('NOT_PENDING');
+    // زر المحاكاة في الصفحة العامة لا يحتاج مفتاحاً: لا نرسل منه إشعاراً موقّعاً بسرّ التاجر (قد يتعامل معه متجر كدفع حقيقي)
+    if (!notify) { await db.from('pay_invoices').update({ hook_state: 'none' }).eq('id', row.id); return (await db.from('pay_invoices').select('*').eq('id', row.id).maybeSingle()).data; }
     await deliverHooks(row.id); // الإشعار فوراً، والفشل يُعاد كالمعتاد
     return (await db.from('pay_invoices').select('*').eq('id', row.id).maybeSingle()).data;
   }
@@ -340,7 +371,15 @@ export function createApp(d: Deps) {
   async function cancelInvoice(row: Record<string, any> | null) {
     if (!row) throw new Error('NOT_FOUND');
     if (row.status !== 'pending') throw new Error('NOT_PENDING');
+    if (row.cancelled_at) throw new Error('NOT_PENDING');
     const now = new Date(d.now()).toISOString();
+    // الفاتورة الحقيقية تبقى مراقَبة (معلّقة داخلياً) خلال فترة السماح: تحويل وصل قبل الإلغاء أو بعده بقليل يسددها وتُخصم الرسوم.
+    // كان الإلغاء الفوري بعد رؤية التحويل وقبل الماسح يتهرب من الرسوم. الإلغاء النهائي وإشعاره من cron بعد المهلة
+    if (!row.test) {
+      const { data } = await db.from('pay_invoices').update({ cancelled_at: now }).eq('id', row.id).eq('status', 'pending').is('cancelled_at', null).select('*').maybeSingle();
+      if (!data) throw new Error('NOT_PENDING');
+      return data;
+    }
     const { data } = await db.from('pay_invoices').update({ status: 'cancelled', cancelled_at: now, hook_state: row.kind === 'payment' ? 'pending' : 'none', hook_event: 'invoice.cancelled', hook_next: now, hook_attempts: 0 })
       .eq('id', row.id).eq('status', 'pending').select('*').maybeSingle();
     if (!data) throw new Error('NOT_PENDING');
@@ -349,24 +388,26 @@ export function createApp(d: Deps) {
   }
 
   function handle(req: Request): Promise<Response> {
-    return als.run({ reqId: 'req_' + P.randHex(8), ip: clientIp(req) }, () => handleIn(req));
+    return als.run({ reqId: 'req_' + P.randHex(8), ip: clientIp(req), edge: edgeIp(req) }, () => handleIn(req));
   }
   async function handleIn(req: Request): Promise<Response> {
-    const { reqId, ip } = RQ();
+    const { reqId, ip, edge } = RQ();
     if (req.method === 'OPTIONS') return new Response('ok', { headers: { ...cors, 'X-Request-Id': reqId } });
     const path = new URL(req.url).pathname.replace(/^.*?\/pay(?=\/|$)/, '').replace(/\/+$/, '') || '/';
     try {
       if (ip && !memHit('ip:' + ip, IP_MAX, IP_WIN)) throw new Error('RATE_LIMITED');
+      if (edge && edge !== ip && !memHit('edge:' + edge, IP_MAX * EDGE_MULT, IP_WIN)) throw new Error('RATE_LIMITED');
       const len = Number(req.headers.get('content-length') || 0); if (len > MAX_BODY) throw new Error('PAYLOAD_TOO_LARGE');
       if (path === '/cron' && req.method === 'POST') {
         const { data: cfg } = await db.from('push_cfg').select('v').eq('k', 'cron_secret').maybeSingle();
-        if (!cfg || req.headers.get('x-cron') !== cfg.v) return new Response('forbidden', { status: 403 });
+        if (!cfg || !P.safeEq(req.headers.get('x-cron') || '', String(cfg.v))) return new Response('forbidden', { status: 403 });
         return json(await cron());
       }
       let m: RegExpMatchArray | null;
       if ((m = path.match(/^\/v1\/public\/(inv_[0-9a-f]{20})$/)) && req.method === 'GET') {
         // الحد في الذاكرة لا يكفي وحده (الخادم يعمل بنسخ كثيرة)، فالصفحة العامة لها حد في قاعدة البيانات أيضاً
         if (ip) await hit('ip:' + ip, 'pay_pub', 300, 60);
+        if (edge && edge !== ip) await hit('edge:' + edge, 'pay_pub_edge', 300 * EDGE_MULT, 60);
         const { data } = await db.from('pay_invoices').select('*, pay_merchants(name)').eq('id', m[1]).maybeSingle();
         if (!data) throw new Error('NOT_FOUND');
         return json({ invoice: { ...P.invoiceView(data, PAY_PAGE, d.now(), false), kind: data.kind, merchant: data.kind === 'topup' ? 'شحن رصيد بوابة صُرّة' : (data.pay_merchants as { name: string } | null)?.name || '' } });
@@ -374,7 +415,7 @@ export function createApp(d: Deps) {
       if ((m = path.match(/^\/v1\/public\/(inv_[0-9a-f]{20})\/simulate$/)) && req.method === 'POST') { // زر «محاكاة الدفع» في صفحة الدفع
         await hit('pub:' + m[1], 'pay_sim', 5, 3600); if (ip) await hit('ip:' + ip, 'pay_sim_ip', 30, 3600);
         const { data } = await db.from('pay_invoices').select('*').eq('id', m[1]).maybeSingle();
-        return json({ invoice: P.invoiceView(await simulate(data, 'paid'), PAY_PAGE, d.now(), false) });
+        return json({ invoice: P.invoiceView(await simulate(data, 'paid', false), PAY_PAGE, d.now(), false) });
       }
       if (path === '/v1/merchant' && req.method === 'POST') {
         const { message, signature } = await readJson(req);

@@ -10,11 +10,24 @@
   };
 
   // ===== نسيت الرمز =====
-  $('forgot-pin').onclick = function () { $('forgot-sheet').classList.add('show'); };
-  $('forgot-no').onclick = function () { $('forgot-sheet').classList.remove('show'); };
+  // الكلمات أولاً: نتأكد أنها تُخرج نفس عنوان المحفظة المحفوظة، ثم نعيد التشفير برمز جديد (بلا حذف ولا فقدان للسجل)
+  function forgotClose() { setSecure(false); $('forgot-sheet').classList.remove('show'); $('forgot-mn').value = ''; $('forgot-err').hidden = true; }
+  $('forgot-pin').onclick = function () { $('forgot-mn').value = ''; $('forgot-err').hidden = true; $('forgot-sheet').classList.add('show'); setSecure(true); };
+  $('forgot-no').onclick = forgotClose;
   $('forgot-yes').onclick = async function () {
-    $('forgot-sheet').classList.remove('show');
-    await wipeAndRestart('import');
+    var m = $('forgot-mn').value, err = $('forgot-err');
+    if (!core.validateMnemonic(m)) { err.textContent = 'الكلمات غير صحيحة. اكتب الـ12 كلمة (أو 24) بالترتيب كما على الورقة.'; err.hidden = false; return; }
+    if (!(await core.mnemonicMatches(m))) { err.textContent = 'هذه الكلمات لمحفظة أخرى، وليست للمحفظة المحفوظة على هذا الجهاز.'; err.hidden = false; return; }
+    forgotClose();
+    await bioDisable(); // البصمة كانت مربوطة بالرمز القديم
+    state.mnemonic = m; state.pinRecover = true;
+    openPin('create');
+  };
+  $('forgot-wipe').onclick = async function () {
+    var t = await askConfirm('بدون الكلمات لن تستطيع الوصول لأموال هذه المحفظة أبداً بعد حذفها. للتأكيد اكتب: احذف', true, 'حذف نهائي', 'رجوع');
+    if (typeof t !== 'string') return;
+    if (t.trim() !== 'احذف') return toast('لم يُحذف شيء', true);
+    forgotClose(); await wipeAndRestart('import');
   };
 
   // بعد حذف المحفظة نعيد تشغيل التطبيق من الصفر: لا يبقى في الذاكرة أي شيء من المحفظة القديمة
@@ -26,7 +39,7 @@
     await bioDisable();
     try {
       // السجل المحلي وإشعارات الاستلام تخص المحفظة المحذوفة: تُحذف معها
-      Object.keys(localStorage).forEach(function (k) { if (/^sarra\.(me|lh|rx|rxb|bal|tr|kl|push|pfv|chatSeen)\.|^sarra\.(rxe|exactAsked|pfp|lastsend|lastbridge|mc|mcNote)$/.test(k)) localStorage.removeItem(k); });
+      Object.keys(localStorage).forEach(function (k) { if (/^sarra\.(me|lh|rx|rxb|bal|tr|kl|push|pfv|chatSeen)\.|^sarra\.(rxe|exactAsked|pfp|lastsend|lastbridge|mc|mcNote|sidpin)$/.test(k)) localStorage.removeItem(k); });
       sessionStorage.setItem('sarra.after-wipe', next);
     } catch (e) {}
     location.reload();
@@ -103,7 +116,7 @@
     $('drawer').classList.toggle('show', on); $('drawer-bg').classList.toggle('show', on);
     $('drawer').setAttribute('aria-hidden', on ? 'false' : 'true'); $('menu-btn').setAttribute('aria-expanded', on ? 'true' : 'false');
   }
-  $('menu-btn').onclick = function () { $('drawer-ver').textContent = APP_VERSION ? 'الإصدار ' + APP_VERSION : ''; openDrawer(true); };
+  $('menu-btn').onclick = function () { $('drawer-ver').textContent = APP_VERSION ? ' · الإصدار ' + APP_VERSION : ''; openDrawer(true); };
   $('drawer-bg').onclick = function () { openDrawer(false); };
   document.querySelectorAll('[data-menu]').forEach(function (b) {
     b.onclick = function () {

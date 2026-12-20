@@ -27,7 +27,7 @@ async def handler(route):
   if a=='pay.hooktest': return await route.fulfill(json=st.pop('hook',{'ok':True,'status':200}))
   if a=='pay.topup':
     bonus='2' if float(p['amount'])>=20 else '0'
-    return await route.fulfill(json={'invoice':{'id':'inv_'+'d'*20,'kind':'topup','network':p['network'],'address':TOPUP_TRON if p['network']=='tron' else '0x'+'ab'*20,'amount':p['amount'],'bonus':bonus,'expires_at':'2099-01-01T00:00:00Z','pay_url':'https://skfk86.github.io/sarra-wallet/pay.html?i=inv_'+'d'*20,'pay_amount':p['amount']+'.000777'}})
+    return await route.fulfill(json={'invoice':{'id':'inv_'+'d'*20,'kind':'topup','network':p['network'],'address':TOPUP_TRON if p['network']=='tron' else '0x'+'ab'*20,'amount':p['amount'],'bonus':bonus,'expires_at':'2099-01-01T00:00:00Z','pay_url':'https://pay.sarrapay.com/?i=inv_'+'d'*20,'pay_amount':p['amount']+'.000777'}})
   return await route.fulfill(status=400,json={'error':'BAD_ACTION'})
 async def main():
   async with async_playwright() as pw:
@@ -45,7 +45,7 @@ async def main():
       w=await pg.evaluate("Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth")
       bad=await pg.evaluate('''Array.from(document.querySelectorAll('.screen.active *')).filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&(r.right>window.innerWidth+1||r.left<-1)}).slice(0,3).map(e=>e.tagName+'#'+e.id)''')
       assert w<=0 and not bad, (name,w,bad); step('لا شيء يخرج عن الشاشة (360px): '+name)
-    await pg.click('[data-go=create]'); await pg.click('#reveal'); await pg.check('#agree'); await pg.click('#backup-next')
+    await pg.click('[data-go=create]'); await pg.click('#reveal'); _qw=await pg.eval_on_selector_all('#words .mono','e=>e.map(x=>x.textContent)'); await pg.check('#agree'); await pg.click('#backup-next'); await pg.evaluate("ws=>document.querySelectorAll('#quiz [data-q]').forEach(r=>[...r.querySelectorAll('.chip')].find(b=>b.textContent===ws[+r.dataset.q]).click())", _qw); await pg.click('#quiz-ok')
     await pin('123456'); await pin('123456'); await pg.wait_for_timeout(1200); await pg.click('#intro-ok'); await pg.wait_for_timeout(1500)
     await pg.click('#menu-btn'); await pg.wait_for_timeout(300); await pg.click('[data-menu=merchant]'); await pg.wait_for_timeout(1500)
     assert await pg.locator('#s-merchant').is_visible() and await pg.locator('#mc-form').is_visible() and not await pg.locator('#mc-dash').is_visible()
@@ -77,7 +77,7 @@ async def main():
     assert await pg.locator('#ask-sheet.show').count()==1 and await pg.inner_text('#ask-yes')=='ادفع من محفظتي' and '5.000777' in await pg.inner_text('#ask-text'); step('بعد إنشاء الشحن: اختيار الدفع من المحفظة أو صفحة دفع، مع المبلغ الدقيق')
     await pg.click('#ask-no'); await pg.wait_for_timeout(400)
     tp=[c for c in st['calls'] if c[0]=='pay.topup']; op=await pg.evaluate('window.__opened')
-    assert len(tp)==1 and tp[0][1]=={'amount':'5','network':'bsc'} and len(op)==1 and 'pay.html?i=inv_' in op[0], (tp,op); step('شحن الرصيد: نقرتان = طلب واحد، وتُفتح صفحة الدفع')
+    assert len(tp)==1 and tp[0][1]=={'amount':'5','network':'bsc'} and len(op)==1 and 'https://pay.sarrapay.com/?i=inv_' in op[0], (tp,op); step('شحن الرصيد: نقرتان = طلب واحد، وتُفتح صفحة الدفع')
     n=len(await pg.evaluate('window.__opened'))
     await pg.fill('#mc-top-amt','5'); await pg.click('#mc-top'); await pg.wait_for_timeout(1200)
     await pg.evaluate("window.__core.st().askBack=true;document.getElementById('ask-no').click()"); await pg.wait_for_timeout(500)

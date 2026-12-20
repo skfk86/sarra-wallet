@@ -74,13 +74,13 @@
     if (Date.now() - (ES.q.at || 0) > 60000) { $('es-quote-btn').click(); esErr('انتهت صلاحية السعر، جُلب سعر جديد. راجعه ثم أكّد.'); return; } // الأسعار تتغير: لا ننفّذ سعراً قديماً
     var q = ES.q, run = async function () {
       if (q.used || state.txBusy) return; q.used = true;
-      state.txBusy = true; state.stack = ['home', 'swap']; show('swap', false);
+      var lock = txLock(); state.stack = ['home', 'swap']; show('swap', false);
       $('es-go').hidden = true; esErr(''); toast('جارٍ التبديل…');
       try {
         rxExpect(q); /* قبل التنفيذ لا بعده: فحص الرصيد قد يرى الوارد قبل تسجيله فيعرضه «استلاماً من محفظة خارجية» */ var r = await core.bridgeExecute(q).catch(function (e) { rxUnexpect(q); throw e; }); ES.q = null; state.balances = null; state.evmBal = null; state.historyCache = null;
         var rec = { kind: 'swap', net: q.fromNet, coin: q.toSym || q.sym, amount: String(q.toAmount), paidAmount: q.amount, paidCoin: q.sym, via: netOf(q.fromNet).name + ' · LI.FI', txid: r.txid, url: core.evmTxUrl ? core.evmTxUrl(q.fromNet, r.txid) : '', status: 'PENDING' };
         lhAdd(rec); // يظهر في السجل فوراً "قيد التنفيذ" ثم يُحدَّث، فلا تضيع العملية إن أُغلق التطبيق
-        state.txBusy = false; // أُرسلت المعاملة: لا نوقف بقية التطبيق (والإشعارات) أثناء المتابعة
+        txUnlock(lock); // أُرسلت المعاملة: لا نوقف بقية التطبيق (والإشعارات) أثناء المتابعة
         for (var i = 0; i < 45; i++) {
           var st = await core.bridgeStatus(r.txid, q.fromNet, q.toNet).catch(function () { return {}; });
           if (st.status === 'DONE') { var o2 = stOther(st, q); toast(o2 ? 'وصل المبلغ بعملة ' + o2 + ' بدل ' + (q.toSym || q.sym) : 'تم التبديل ✓', !!o2); if (o2) rec.coin = o2; rec.amount = stAmount(st, q); rec.url = st.link || rec.url; rec.status = 'SUCCESS'; lhAdd(rec); break; }
@@ -90,7 +90,7 @@
         $('es-quote').hidden = true; $('es-amt').value = '';
         core.evmBalances().then(function (eb) { if (eb) { state.evmBal = eb; renderSwapEvm(); } }).catch(function () {});
       } catch (e) { ES.q = null; $('es-quote').hidden = true; $('es-go').hidden = true; esErr(WalletCore.errorText(e) + ' — اضغط «عرض السعر» لجلب سعر جديد.'); if (e && e.message === 'LOW_GAS') openGasHelp(q.fromNet); }
-      finally { state.txBusy = false; }
+      finally { txUnlock(lock); }
     };
     var askPin = function () { openPin('verify', run); };
     if (bioEnabled()) bioVerify('تأكيد التبديل').then(run, askPin); else askPin();
@@ -260,6 +260,7 @@
     brReset();
     var amt = readAmt('br-amt', brErr); if (amt === null) return;
     if (!(Number(amt) > 0)) return brErr('أدخل المبلغ');
+    if (BR.from === 'tron' && !CFG.lifiTron) return brErr(WalletCore.errorText(new Error('BRIDGE_TRON_OFF')));
     var bal = balOn(BR.coin, BR.from); if (bal != null && Number(amt) > bal) return brErr('الرصيد غير كافٍ على هذه الشبكة');
     var btn = this; btn.disabled = true; btn.textContent = 'جارٍ جلب السعر…';
     try {
@@ -311,7 +312,7 @@
   };
   async function doBridge(q) {
     if (!q || q.used || state.txBusy) return; q.used = true;
-    state.txBusy = true; state.stack = ['home', 'bridge']; show('bridge', false);
+    var lock = txLock(); state.stack = ['home', 'bridge']; show('bridge', false);
     $('br-go').hidden = true; brErr(''); var tr = $('br-track'); tr.hidden = false;
     $('br-track-t').textContent = 'جارٍ إرسال المعاملة…'; $('br-track-s').textContent = q.amount + ' ' + q.sym + ' من ' + netOf(q.fromNet).name + ' إلى ' + netOf(q.toNet).name; $('br-track-l').hidden = true;
     try { localStorage.setItem('sarra.lastbridge', JSON.stringify({ f: q.fromNet, t: q.toNet, c: q.sym, a: q.amount, at: Date.now() })); } catch (e0) {}
@@ -319,7 +320,7 @@
       rxExpect(q); /* قبل التنفيذ لا بعده: فحص الرصيد قد يرى الوارد قبل تسجيله فيعرضه «استلاماً من محفظة خارجية» */ var r = await core.bridgeExecute(q).catch(function (e) { rxUnexpect(q); throw e; }); BR.q = null; state.balances = null; state.evmBal = null; state.historyCache = null;
       var rec = { kind: 'bridge', net: q.fromNet, toNet: q.toNet, coin: q.toSym || q.sym, amount: String(q.toAmount), paidAmount: q.amount, paidCoin: q.sym, via: 'LI.FI', txid: r.txid, url: '', status: 'PENDING' };
       lhAdd(rec); // في السجل فوراً "قيد التنفيذ"
-      state.txBusy = false; // أُرسلت: المتابعة قد تطول، فلا نوقف الإرسال والإشعارات خلالها
+      txUnlock(lock); // أُرسلت: المتابعة قد تطول، فلا نوقف الإرسال والإشعارات خلالها
       $('br-track-t').textContent = 'أُرسلت ✓ — بانتظار الوصول على ' + netOf(q.toNet).name + '…';
       for (var i = 0; i < 120; i++) {
         var st = await core.bridgeStatus(r.txid, q.fromNet, q.toNet).catch(function () { return {}; });
@@ -338,7 +339,7 @@
       tr.hidden = true; BR.q = null; $('br-quote').hidden = true; $('br-go').hidden = true;
       brErr(WalletCore.errorText(e) + ' — اضغط «عرض السعر» لجلب سعر جديد.');
     }
-    finally { state.txBusy = false; }
+    finally { txUnlock(lock); }
   }
 
 

@@ -2,15 +2,15 @@
   // كل طلب يُوقَّع بمفتاح المحفظة على الجهاز؛ الخادم يتحقق من التوقيع ولا يرى المفتاح أبداً
   var P2P_URL = CFG.p2pUrl || '';
   var P2P_ERRORS = {
-    BAD_AMOUNT: 'المبلغ غير صحيح', BAD_MESSAGE: 'طلب غير صالح. حدّث التطبيق', BAD_NONCE: 'طلب غير صالح. حاول مرة أخرى', BAD_WINDOW: 'اختر مهلة الدفع',
+    BAD_AMOUNT: 'المبلغ غير صحيح', BAD_MESSAGE: 'طلب غير صالح. حدّث التطبيق', BAD_NONCE: 'طلب غير صالح. حاول مرة أخرى', BAD_WINDOW: 'اختر مهلة الدفع', MAX_TOO_HIGH: 'المبلغ أكبر من الحد الأقصى للصفقة الواحدة', RESTRICTED: 'حسابك مقيّد مؤقتاً، لا يمكنك فتح صفقات أو إعلانات الآن', REASON_REQUIRED: 'اكتب السبب', BAD_FEE: 'العمولة بين 0% و2%', BAD_MIN: 'الحد الأدنى بين 1 و1000 USDT',
     LOCKED: 'أُقفلت المحفظة. اضغط مرة أخرى وأدخل رمزك', DB_ERROR: 'خطأ مؤقت في الخادم. حاول بعد قليل', SERVER_ERROR: 'خطأ مؤقت في الخادم. حاول بعد قليل', SERVER: 'تعذّر الاتصال بالخادم. حاول بعد قليل',
     FEE_TOO_HIGH: 'المبلغ صغير جداً مقارنة بالرسوم', NETWORK: 'لا يوجد اتصال بالإنترنت أو الخادم لا يرد', UNAUTHORIZED: 'تعذّر التحقق من المحفظة. أعد فتح التطبيق',
     UNKNOWN_ACTION: 'هذه الميزة تحتاج تحديث التطبيق', OPEN_ORDERS: 'لديك صفقات مفتوحة. أكملها أولاً', CANCELLED: 'أُلغيت العملية', REPLAY: 'أُرسل الطلب مرتين. حاول مرة أخرى',
     BAD_RECEIPT_TYPE: 'الملف ليس صورة صالحة. ارفع لقطة شاشة من تطبيق بنكك', RECEIPT_TOO_SMALL: 'الصورة صغيرة أو غير واضحة. ارفع لقطة شاشة كاملة', RECEIPT_TOO_LARGE: 'الصورة كبيرة جداً', PAYLOAD_TOO_LARGE: 'الصورة كبيرة جداً. صغّرها أو ارفع لقطة شاشة', MAX_RECEIPTS: 'وصلت للحد الأقصى: 3 إيصالات للصفقة',
     NO_PROFILE: 'اختر اسمك في السوق أولاً', BANNED: 'هذا الحساب موقوف في السوق', MARKET_PAUSED: 'سوق P2P متوقف مؤقتاً للصيانة. صفقاتك القائمة تكمل عادياً، ويمكنك الإفراج والإلغاء والمحادثة.',
     OFFER_UNAVAILABLE: 'الإعلان لم يعد متاحاً', NETWORK_NOT_SUPPORTED: 'تداول P2P متاح على شبكة BNB Smart Chain فقط', OWN_OFFER: 'لا يمكنك الشراء من إعلانك',
-    AMOUNT_UNAVAILABLE: 'الكمية خارج حدود الإعلان أو غير متوفرة', TOO_MANY_OPEN: 'لديك 3 طلبات مفتوحة. أكملها أولاً',
-    ESCROW_UNAVAILABLE: 'خدمة الضمان غير متاحة الآن. حاول لاحقاً', INVALID_STATE: 'حالة الطلب تغيّرت. حدّث الصفحة', PAYOUT_UNKNOWN_CONFIRM: 'المحاولة السابقة مجهولة النتيجة: راجع سجل Payouts في OxaPay أولاً، ثم أكّد أنه لا توجد دفعة', PAYOUT_CONFIRM_REQUIRED: 'أكّد أولاً أنك رأيت الدفعة في OxaPay', STILL_PROCESSING: 'الدفع ما زال جارياً (أقل من 10 دقائق). انتظر ثم راجع OxaPay',
+    BUYER_CANCEL_LIMIT: 'ألغيت طلبات كثيرة بعد إيداع البائع، فتوقف فتح طلبات شراء جديدة مؤقتاً (إلغاءان في اليوم أو 4 في الأسبوع)', AMOUNT_UNAVAILABLE: 'الكمية خارج حدود الإعلان أو غير متوفرة', DEPOSIT_ARRIVED: 'وصل إيداع البائع، فلا يمكن إلغاء الطلب الآن. حدّث الطلب لترى خطوتك التالية', DEPOSIT_PENDING: 'إيداع البائع في الطريق وينتظر تأكيد الشبكة. انتظر دقائق ثم حدّث الطلب', DEPOSIT_CHECK_FAILED: 'تعذّر التأكد من حالة الإيداع الآن. حاول الإلغاء بعد قليل', ALREADY_WAITING: 'لديك طلب على هذا الإعلان بانتظار إيداع البائع. انتظره أو ألغه أولاً', TOO_MANY_OPEN: 'لديك 3 طلبات مفتوحة أو عليها نزاع. أكملها أولاً', OFFER_BUSY: 'هذا الإعلان عليه طلبات بانتظار إيداع البائع. حاول بعد دقائق أو اختر إعلاناً آخر',
+    ESCROW_UNAVAILABLE: 'خدمة الضمان غير متاحة الآن. حاول لاحقاً', INVALID_STATE: 'حالة الطلب تغيّرت. حدّث الصفحة', NO_DEPOSIT: 'لا يوجد إيداع مؤكد لهذا الطلب في OxaPay', PAYOUT_UNKNOWN_CONFIRM: 'المحاولة السابقة مجهولة النتيجة: راجع سجل Payouts في OxaPay أولاً، ثم أكّد أنه لا توجد دفعة', PAYOUT_CONFIRM_REQUIRED: 'أكّد أولاً أنك رأيت الدفعة في OxaPay', STILL_PROCESSING: 'الدفع ما زال جارياً (أقل من 10 دقائق). انتظر ثم راجع OxaPay',
     PAY_WINDOW_OPEN: 'لا يمكن الإلغاء قبل انتهاء مهلة الدفع', NOT_ALLOWED: 'غير مسموح', NOT_FOUND: 'الطلب غير موجود',
     EXPIRED_REQUEST: 'وقت هاتفك غير مضبوط. فعّل الوقت التلقائي من الإعدادات', BAD_SIGNATURE: 'تعذّر التحقق من المحفظة', ESCROW_SIG_INVALID: 'التوقيع لا يطابق هذه الصفقة. حدّث الطلب وحاول مرة أخرى', ESCROW_MISMATCH: 'الصفقة في العقد لا تطابق الطلب. تواصل مع الدعم', ESCROW_NOT_FUNDED: 'لم يصل الإيداع إلى العقد بعد', ESCROW_NOT_DISPUTED: 'لم يعلن المشتري الدفع في العقد، فلا حكم فيها. انتظر انتهاء مهلة الدفع لإرجاعها', BUYER_MARKED_PAID: 'أعلن المشتري أنه دفع. لا يُعاد المبلغ إلا بتحريرك أو بحكم المشرف', RESOLVE_TOO_EARLY: 'لا يُسمح بالحكم قبل مرور 24 ساعة على إعلان الدفع، حتى يرى الطرفان النزاع', NOT_ARBITER: 'هذه المحفظة ليست محفظة المشرف المسجّلة في العقد', CHAIN_BUSY: 'تعذّر التسجيل على الشبكة الآن. حاول بعد دقيقة',
     MIN_TOO_LOW: 'أقل صفقة 10 USDT', MAX_LT_MIN: 'أكبر صفقة يجب أن تكون أكبر من الأقل', AMOUNT_LT_MIN: 'الكمية المعروضة أقل من أقل صفقة',
@@ -18,19 +18,21 @@
     BAD_PRICE_SDG: 'اكتب السعر', BAD_MIN_USDT: 'اكتب أقل صفقة', BAD_MAX_USDT: 'اكتب أكبر صفقة', BAD_AMOUNT_USDT: 'اكتب الكمية',
     BAD_NICKNAME: 'الاسم من 2 إلى 24 حرفاً (حروف وأرقام فقط)', RESERVED_NICKNAME: 'هذا الاسم يشبه اسم الإدارة أو الدعم، اختر اسماً آخر', MESSAGE_TOO_LONG: 'الرسالة أطول من 1000 حرف', EMPTY_MESSAGE: 'اكتب رسالة', ORDER_CLOSED: 'الطلب مغلق',
     RATE_NOT_SET: 'لم يُحدَّد سعر الصرف بعد. حاول لاحقاً', PRICE_OUT_OF_RANGE: 'السعر خارج النطاق المسموح',
-    MAX_OFFERS: 'لديك 3 إعلانات نشطة. أوقف واحداً أولاً', BAD_RATE: 'سعر الصرف غير صحيح', BAD_BAND: 'اختر الهامش',
+    DUP_OFFER: 'لديك إعلان نشط من نفس النوع. عدّله أو أوقفه بدل إنشاء إعلان آخر', MAX_OFFERS: 'لديك 3 إعلانات نشطة. أوقف واحداً أولاً', BAD_RATE: 'سعر الصرف غير صحيح', BAD_BAND: 'اختر الهامش',
     BAD_ADDRESS: 'عنوان المحفظة غير صحيح',
+    BAD_PAY_METHOD: 'طريقة الدفع غير صالحة', BAD_PAY_ACCOUNT: 'رقم الحساب أو المحفظة غير صحيح (6 إلى 20 رقماً)', NO_PAY_METHOD: 'اختر طريقة دفع واحدة على الأقل',
+    PAY_METHOD_OFF: 'طريقة الدفع دي متوقفة حالياً. اختر طريقة تانية', PAY_METHOD_NOT_SAVED: 'أضف رقم حسابك في طريقة الدفع دي أولاً', PAY_METHOD_UNAVAILABLE: 'الإعلان ما بيقبل طريقة الدفع دي. اختر طريقة تانية', METHOD_IN_USE: 'الطريقة دي مستخدمة في إعلان بيع نشط. شيلها من الإعلان أو أوقفه أولاً',
     ID_NOT_FOUND: 'لا يوجد مستخدم صُرّة بهذا المعرّف. تأكد من الأرقام الثمانية', BAD_ID: 'المعرّف 8 أرقام',
     RATE_LIMITED_ID_LOOKUP: 'محاولات بحث كثيرة اليوم، حاول غداً',
     PHONE_NOT_FOUND: 'الإرسال برقم الهاتف لم يعد متاحاً. استخدم معرّف صُرّة', PHONE_TAKEN: 'هذا الرقم مرتبط بمحفظة أخرى',
     RATE_LIMITED_PHONE_LOOKUP: 'بحثت عن أرقام كثيرة اليوم. حاول غداً أو استخدم عنوان المحفظة', SELF_SEND: 'لا يمكنك الإرسال إلى نفسك',
-    VERIFY_REQUIRED: 'وثّق حسابك أولاً لتنشر إعلان بيع', VERIFY_PENDING: 'طلب توثيقك قيد المراجعة', ALREADY_VERIFIED: 'حسابك موثّق',
+    VERIFY_REQUIRED: 'وثّق حسابك أولاً. الشراء والبيع ونشر الإعلانات تحتاج حساباً موثّقاً', NEW_ACCOUNT_LIMIT: 'حسابك جديد: أقصى صفقة 20 USDT حتى تكمل 3 صفقات', OWNER_NEW_LIMIT: 'المشتري صاحب هذا الإعلان جديد: أقصى صفقة معه 20 USDT', NEW_ACCOUNT_MAX: 'حسابك جديد: أقصى حد لإعلان الشراء 20 USDT حتى تكمل 3 صفقات', CANNOT_RATE: 'التقييم متاح بعد اكتمال الصفقة ولمدة 14 يوماً', ALREADY_RATED: 'قيّمت هذه الصفقة من قبل', RATING_UNAVAILABLE: 'التقييم غير متاح الآن. حاول لاحقاً', VERIFY_PENDING: 'طلب توثيقك قيد المراجعة', ALREADY_VERIFIED: 'حسابك موثّق',
     BAD_FULL_NAME: 'اكتب اسمك كاملاً كما في الهوية', BAD_PHONE: 'رقم الهاتف غير صحيح (مثل 0912345678)', BAD_ID_IMAGE: 'صورة الهوية غير واضحة أو كبيرة جداً. التقط صورة أخرى',
     UPLOAD_FAILED: 'تعذّر رفع الصورة. حاول مرة أخرى', RATE_LIMITED_VERIFY: 'محاولات توثيق كثيرة اليوم',
     INSUFFICIENT_SELLER_USDT: 'رصيدك من USDT أقل من الكمية المعروضة (مع إعلاناتك النشطة)', SELLER_NEEDS_TRX: 'تحتاج 15 TRX على الأقل في محفظتك لرسوم الإيداع', SELLER_NEEDS_BNB: 'تحتاج 0.0003 BNB على الأقل (أقل من 0.2$) في محفظتك على BNB Chain لرسوم الإيداع', EVM_REQUIRED: 'حدّث التطبيق وافتح السوق مرة أخرى لتفعيل BNB Chain لحسابك', BAD_PAYOUT_ADDRESS: 'عنوان الاستلام غير صالح',
     SELLER_INSUFFICIENT: 'البائع لم يعد يملك هذه الكمية. اختر إعلاناً آخر', BALANCE_CHECK_FAILED: 'تعذّر فحص الرصيد على الشبكة. حاول بعد قليل',
     RATE_LIMITED_REQ: 'طلبات كثيرة جداً. انتظر دقيقة', RATE_LIMITED_OFFER_CREATE: 'وصلت الحد اليومي للإعلانات (5)',
-    RATE_LIMITED_ORDER_CREATE: 'وصلت الحد اليومي للطلبات (10)', RATE_LIMITED_ORDER_CANCEL: 'إلغاءات كثيرة اليوم. حاول غداً',
+    RATE_LIMITED_ORDER_CREATE: 'وصلت الحد اليومي للطلبات (10)', RATE_LIMITED_ORDER_CREATE_IP: 'طلبات كثيرة اليوم من نفس الشبكة. حاول لاحقاً', RATE_LIMITED_ORDER_CANCEL: 'إلغاءات كثيرة اليوم. حاول غداً',
     RATE_LIMITED_MESSAGE: 'رسائل كثيرة. انتظر قليلاً', RATE_LIMITED_PROFILE: 'غيّرت اسمك كثيراً اليوم'
   };
   // قراءة عامة عبر قاعدة البيانات مباشرة (أرخص بكثير من Edge Function)؛ عند فشلها نرجع للخادم
@@ -116,6 +118,18 @@
   // الملف يُنشأ تلقائياً على الخادم باسم افتراضي؛ لا نسأل المستخدم عن اسمه
   // بيانات حسابك في السوق تُحفظ على الجهاز 6 ساعات: فتح التطبيق لا يكلّف الخادم شيئاً.
   // تُحدَّث فوراً بعد أي تغيير (الاسم، التوثيق، نشر إعلان) لأن تلك المواضع تطلبها من جديد.
+  // رسالة المشرف العامة في الرئيسية: تُجلب كل 10 دقائق على الأكثر، وتختفي لمن أخفاها
+  var bcAt = 0;
+  function bcShow(b) {
+    var hid = null; try { hid = localStorage.getItem('sarra.bc.x'); } catch (e) {}
+    var on = !!(b && b.text && b.id !== hid);
+    $('bc-card').hidden = !on; if (on) { $('bc-text').textContent = b.text; $('bc-x').onclick = function () { try { localStorage.setItem('sarra.bc.x', b.id); } catch (e) {} $('bc-card').hidden = true; }; }
+  }
+  async function bcCheck(force) {
+    if (!P2P_URL || (!force && Date.now() - bcAt < 600000)) return;
+    bcAt = Date.now();
+    try { var r = await p2p('broadcast.get', {}, true); state.broadcast = r.broadcast; bcShow(r.broadcast); } catch (e) {}
+  }
   var ME_TTL = 6 * 3600 * 1000;
   async function fetchMe(force) {
     var key = 'sarra.me.' + (await core.getAddress());
@@ -137,13 +151,14 @@
   }
   function renderMe() {
     var me = state.p2p.me; if (!me || !me.profile) return;
-    $('p2p-nick-btn').textContent = 'اسمك في السوق: ' + me.profile.nickname + ' ✎';
+    $('p2p-nick-btn').textContent = 'اسمك: ' + me.profile.nickname + ' ✎'; $('p2p-nick-btn').hidden = false;
     $('p2p-admin-btn').hidden = !me.is_admin;
     if (me.rate) { state.p2p.rate = me.rate; state.p2p.range = me.range; }
     if (me.fee_bps != null) state.p2p.feeBps = me.fee_bps;
     if (me.min_trade != null) state.p2p.minTrade = me.min_trade;
     if (me.net_fee != null) state.p2p.netFee = Number(me.net_fee);
     if (me.net_fee_bep != null) state.p2p.netFeeBep = Number(me.net_fee_bep);
+    if (Array.isArray(me.pay_on)) state.p2p.payOn = me.pay_on;
   }
   $('p2p-nick-btn').onclick = async function () {
     if (!(await ensureProfile())) return;
@@ -164,7 +179,7 @@
     $('p2p-rate').hidden = !(r && r.sdg_per_usdt);
     if (r && r.sdg_per_usdt) {
       $('p2p-rate-val').textContent = fmt(r.sdg_per_usdt) + ' ج.س';
-      $('p2p-rate-range').textContent = rg ? 'الإعلانات بين ' + fmt(rg.min) + ' و ' + fmt(rg.max) : '';
+      $('p2p-rate-range').textContent = rg ? 'النطاق ' + fmt(rg.min) + '–' + fmt(rg.max) : '';
     }
   }
 
@@ -196,8 +211,10 @@
   async function loadP2P() {
     if (!P2P_URL) { emptyMsg($('p2p-list'), 'السوق غير مفعّل في هذه النسخة'); return; }
     loadActiveOrders();
-    var box = $('p2p-list');
-    if (state.p2p.tab === 'mine') {
+    var box = $('p2p-list'), mineTab = state.p2p.tab === 'mine';
+    $('p2p-tools').hidden = mineTab; $('p2p-hint').hidden = mineTab; $('p2p-filter').hidden = mineTab;
+    if (mineTab) {
+      $('p2p-pm').hidden = true;
       if (!(await ensureProfile())) { emptyMsg(box, 'اختر اسمك في السوق لعرض إعلاناتك'); return; }
       emptyMsg(box, 'جارٍ التحميل…');
       try {
@@ -209,9 +226,12 @@
           if (!o.active) return { k: 'off', t: o.stop_reason ? 'أوقفته الإدارة' : 'متوقف', c: 'var(--mu)', bg: 'var(--s2)' };
           if (o.network !== 'BEP20') return { k: 'old', t: 'شبكة قديمة · لا يظهر في السوق', c: 'var(--warn)', bg: 'var(--warn-bg)' };
           if (!(Number(o.available_usdt) > 0)) return { k: 'out', t: 'نفدت الكمية', c: 'var(--warn)', bg: 'var(--warn-bg)' };
+          // نفس شرط السوق (offerHiddenReason): السعر خارج نطاق سعر الصرف الحالي = لا يراه أحد
+          var rg = state.p2p.range, pr = Number(o.price_sdg);
+          if (rg && (pr < rg.min || pr > rg.max)) return { k: 'hid', t: 'مخفي · السعر خارج النطاق (' + fmt(rg.min) + '–' + fmt(rg.max) + ')', c: 'var(--warn)', bg: 'var(--warn-bg)' };
           return { k: 'on', t: 'نشط · يظهر في السوق', c: 'var(--ac)', bg: 'var(--ok-bg)' };
         };
-        var rank = { on: 0, out: 1, old: 2, off: 3 };
+        var rank = { on: 0, hid: 1, out: 2, old: 3, off: 4 };
         mine = mine.map(function (o) { return { o: o, st: stOf(o) }; }).sort(function (x, y) {
           return (rank[x.st.k] - rank[y.st.k]) || (Date.parse(y.o.created_at || 0) - Date.parse(x.o.created_at || 0));
         });
@@ -263,6 +283,7 @@
       if (r.min_trade != null) state.p2p.minTrade = r.min_trade;
       if (r.net_fee != null) state.p2p.netFee = Number(r.net_fee);
       if (r.net_fee_bep != null) state.p2p.netFeeBep = Number(r.net_fee_bep);
+      if (Array.isArray(r.pay_on)) state.p2p.payOn = r.pay_on;
       renderRate(r.rate, r.range);
       if (!state.p2p.me) ensureProfile();
       box.textContent = '';
@@ -285,70 +306,201 @@
   function renderOffers() {
     var box = $('p2p-list'), want = Number($('p2p-amt').value) || 0;
     var list = (state.p2p.offers || []).filter(function (o) { return !want || (want >= Number(o.min_usdt) && want <= Math.min(Number(o.max_usdt), Number(o.available_usdt))); });
+    // طرق الدفع: نخفي الإعلان اللي كل طرقه مقفولة، ونفلتر بالطريقة المختارة
+    renderPmFilter();
+    list = SarraLogic.filterByMethod(list, state.p2p.pm, payOn());
+    list = SarraLogic.sortOffers(list, state.p2p.sort, state.p2p.listSide);
     box.textContent = '';
-    if (!list.length) { emptyMsg(box, want ? 'لا إعلان يناسب ' + fmt(want) + ' USDT' : state.p2p.listSide === 'buy' ? 'لا توجد طلبات شراء متاحة حالياً' : 'لا توجد عروض بيع متاحة حالياً'); var he = box.querySelector('.hempty span'); if (he) { he.replaceWith(mascot('idle', 80)); } return; }
-    list.forEach(function (o) {
-        var sp = o.seller_profile || {}, isBuyAd = o.side === 'buy';
-        var c = el('div'); c.className = 'ad' + (isBuyAd ? ' ad-b' : '');
-        var top = el('div'); top.className = 'ad-top';
-        var av = top.appendChild(el('span', null, (sp.nickname || '؟').charAt(0))); av.className = 'ad-av';
-        // آخر ظهور (قرار المالك: الوقت الفعلي): متصل = خلال دقيقتين، فالتطبيق المفتوح يسجّل ظهوره كل 30 ثانية لمن له إعلان
-        var PR = seenLabel(sp.last_seen, sp.presence);
-        if (PR) { var dot = el('i'); dot.className = 'pdot ' + PR[1]; dot.title = PR[0]; av.appendChild(dot); }
-        var wi = el('div', 'display:flex;flex-direction:column;gap:2px;min-width:0;flex-grow:1');
-        var nm = el('div', 'display:flex;align-items:center;gap:6px;min-width:0');
-        nm.appendChild(el('b', 'font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', sp.nickname || 'بائع'));
-        if (sp.verified) { var vb = el('span', null, 'موثّق ✓'); vb.className = 'vbadge'; nm.appendChild(vb); }
-        wi.appendChild(nm);
-        var meta = el('div'); meta.className = 'ad-meta';
-        if (PR) { var ps = el('span', null, PR[0]); ps.className = 'pres ' + PR[1]; meta.appendChild(ps); }
-        meta.appendChild(el('span', null, (sp.trades_completed || 0) + ' صفقة'));
-        if (sp.completion != null) meta.appendChild(el('span', null, 'إتمام ' + sp.completion + '%'));
-        if (sp.disputes_lost) meta.appendChild(el('span', 'color:var(--err)', 'خسر ' + sp.disputes_lost + ' نزاع'));
-        wi.appendChild(meta);
-        top.appendChild(wi);
-        top.appendChild(el('span', null, '⏱ ' + o.pay_window_min + ' د')).className = 'ad-win';
-        c.appendChild(top);
-        var mid = el('div'); mid.className = 'ad-mid';
-        var price = el('div', 'display:flex;flex-direction:column;gap:2px;min-width:0');
-        price.appendChild(el('span', 'font-size:11px;color:var(--mu)', 'السعر لكل USDT'));
-        var pv = el('div', 'display:flex;align-items:baseline;gap:4px');
-        pv.appendChild(el('b', 'font-size:19px;direction:ltr;letter-spacing:-.3px', fmt(o.price_sdg))); // UX-031: السعر أهدأ فلا يطغى على المتاح والحدود
-        pv.appendChild(el('span', 'font-size:12px;color:var(--mu);font-weight:600', 'ج.س'));
-        price.appendChild(pv); mid.appendChild(price);
-        var nt = el('span', null, netLabel(o.network)); nt.className = 'ad-net' + (o.network === 'BEP20' ? ' bsc' : ''); mid.appendChild(nt);
-        c.appendChild(mid);
-        var inf = el('div'); inf.className = 'ad-info';
-        [[isBuyAd ? 'يريد أن يشتري منك حتى' : 'المتاح', fmt(o.available_usdt) + ' USDT'], ['الحدود', fmt(o.min_usdt) + ' – ' + fmt(Math.min(o.max_usdt, o.available_usdt)) + ' USDT']].forEach(function (x) {
-          var d = el('div'); d.appendChild(el('span', null, x[0])); d.appendChild(el('b', null, x[1])); inf.appendChild(d);
-        });
-        c.appendChild(inf);
-        var bot = el('div'); bot.className = 'ad-bot';
-        var tg = el('span', null, isBuyAd ? 'يدفع عبر بنكك' : 'بنكك'); tg.className = 'tag-bk'; bot.appendChild(tg);
-        var go = el('button', null, isBuyAd ? 'بيع له' : 'شراء');
-        go.className = 'ad-go' + (isBuyAd ? ' btn-sell' : '');
-        go.type = 'button';
-        go.onclick = function () { state.p2p.offer = o; openBuy(want); };
-        bot.appendChild(go);
-        c.appendChild(bot);
-        box.appendChild(c);
+    if (!list.length) { emptyMsg(box, state.p2p.pm !== 'all' && payOn().length > 1 ? 'لا إعلان بـ' + pmOf(state.p2p.pm).name + (want ? ' يناسب ' + fmt(want) + ' USDT' : ' الآن') + '. جرّب «كل الطرق»' : want ? 'لا إعلان يناسب ' + fmt(want) + ' USDT' : state.p2p.listSide === 'buy' ? 'لا توجد طلبات شراء متاحة حالياً' : 'لا توجد عروض بيع متاحة حالياً'); var he = box.querySelector('.hempty span'); if (he) { he.replaceWith(mascot('idle', 80)); } return; }
+    list.forEach(function (o, i) { box.appendChild(adCard(o, want, true, i)); });
+  }
+  // كرت الإعلان (بعد 1.0.14): مضغوط ليظهر 4 إعلانات تقريباً في الشاشة. السطر الأول التاجر وسمعته،
+  // ثم السعر ووسوم طرق الدفع جنبه، ثم المتاح والحدود والمهلة في سطرين صغيرين، وزر الشراء في الجنب.
+  // في السوق يفتح الضغط على الاسم أو الصورة ملف التاجر؛ في ملف التاجر نفسه لا (linkWho = false)
+  function adCard(o, want, linkWho, idx) {
+    var sp = o.seller_profile || {}, isBuyAd = o.side === 'buy';
+    var c = el('div'); c.className = 'ad' + (isBuyAd ? ' ad-b' : '');
+    if (idx != null) c.style.setProperty('--i', Math.min(idx, 8));
+    var top = el(linkWho ? 'button' : 'div'); top.className = 'ad-top' + (linkWho ? ' ad-who' : '');
+    if (linkWho) { top.type = 'button'; top.setAttribute('aria-label', 'ملف ' + (sp.nickname || 'التاجر')); top.onclick = function () { openTrader(o.seller, sp); }; }
+    var av = top.appendChild(el('span', null, (sp.nickname || '؟').charAt(0))); av.className = 'ad-av';
+    // آخر ظهور (قرار المالك: الوقت الفعلي): متصل = خلال دقيقتين، فالتطبيق المفتوح يسجّل ظهوره كل 30 ثانية لمن له إعلان
+    var PR = seenLabel(sp.last_seen, sp.presence);
+    if (PR) { var dot = el('i'); dot.className = 'pdot ' + PR[1]; dot.title = PR[0]; av.appendChild(dot); }
+    var wi = el('div'); wi.className = 'ad-wi';
+    var nm = el('div'); nm.className = 'ad-nm';
+    nm.appendChild(el('b', null, sp.nickname || 'بائع'));
+    if (sp.verified) { var vb = el('span', null, 'موثّق ✓'); vb.className = 'vbadge'; nm.appendChild(vb); }
+    if (isNewTrader(sp.trades_completed)) nm.appendChild(newBadge(sp.trades_completed));
+    wi.appendChild(nm);
+    // الكرت مختصر: الصفقات والإتمام وآخر ظهور. بقية السمعة في ملف التاجر (وزمن التحرير يظهر هنا عند الترتيب بأسرع تحرير)
+    var rep = [(sp.trades_completed || 0) + ' صفقة'];
+    if (sp.completion != null) rep.push('إتمام ' + sp.completion + '%');
+    if (state.p2p.sort === 'fast' && sp.release_min != null) rep.push(relLabel(sp.release_min));
+    var meta = el('div'); meta.className = 'ad-meta';
+    if (PR) { var ps = el('span', null, PR[0]); ps.className = 'pres ' + PR[1]; meta.appendChild(ps); }
+    meta.appendChild(el('span', null, rep.join(' · '))).className = 'ad-rep';
+    if (sp.disputes_lost) meta.appendChild(el('span', null, 'خسر ' + sp.disputes_lost + ' نزاع')).className = 'ad-bad';
+    wi.appendChild(meta);
+    top.appendChild(wi);
+    if (linkWho) { var chev = el('span', null, '‹'); chev.className = 'ad-chev'; chev.setAttribute('aria-hidden', 'true'); top.appendChild(chev); }
+    c.appendChild(top);
+    var body = el('div'); body.className = 'ad-body';
+    var col = el('div'); col.className = 'ad-col';
+    // السعر ووسوم طرق الدفع جنبه (كانت سطراً منفصلاً ضعيفاً تحت الكرت)
+    var pr = el('div'); pr.className = 'ad-pr';
+    var pv = el('span'); pv.className = 'ad-pv';
+    pv.appendChild(el('b', null, fmt(o.price_sdg))).className = 'ad-price';
+    pv.appendChild(el('small', null, 'ج.س'));
+    pr.appendChild(pv);
+    var pmr = adPmRow(o); if (pmr) pr.appendChild(pmr);
+    col.appendChild(pr);
+    var mx = Math.min(o.max_usdt, o.available_usdt);
+    var l1 = el('div'); l1.className = 'ad-ln';
+    l1.appendChild(el('span', null, isBuyAd ? 'يشتري حتى' : 'المتاح'));
+    l1.appendChild(el('b', null, fmt(o.available_usdt) + ' USDT'));
+    var l2 = el('div'); l2.className = 'ad-ln';
+    l2.appendChild(el('span', null, 'الحدود'));
+    l2.appendChild(el('b', null, fmt(o.min_usdt) + ' – ' + fmt(mx)));
+    var w = el('span', null, o.pay_window_min + ' د'); w.className = 'ad-win'; w.title = 'مهلة الدفع'; w.setAttribute('aria-label', 'مهلة الدفع ' + o.pay_window_min + ' دقيقة');
+    l2.appendChild(w);
+    col.appendChild(l1); col.appendChild(l2);
+    body.appendChild(col);
+    var go = el('button', null, isBuyAd ? 'بيع له' : 'شراء');
+    go.className = 'ad-go' + (isBuyAd ? ' btn-sell' : '');
+    go.type = 'button';
+    go.onclick = function () { state.p2p.offer = o; openBuy(want); };
+    body.appendChild(go);
+    c.appendChild(body);
+    return c;
+  }
+  // ===== ملف التاجر =====
+  // يفتح فوراً بما في الكرت، ثم يكمّل السمعة والإعلانات من الخادم. لو الخادم ما ردّ (قديم أو بلا شبكة) يبقى ما في الكرت
+  function renderTrader(addr, sp, offers) {
+    var head = $('tr-head'), grid = $('tr-grid'), ads = $('tr-ads');
+    head.textContent = ''; grid.textContent = ''; ads.textContent = '';
+    var av = head.appendChild(el('span', null, (sp.nickname || '؟').charAt(0))); av.className = 'ad-av tr-av';
+    var PR = seenLabel(sp.last_seen, sp.presence);
+    if (PR) { var dot = el('i'); dot.className = 'pdot ' + PR[1]; av.appendChild(dot); }
+    var wi = el('div', 'display:flex;flex-direction:column;gap:4px;min-width:0;flex-grow:1');
+    var nm = el('div', 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0');
+    nm.appendChild(el('b', 'font-size:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%', sp.nickname || 'تاجر'));
+    if (sp.verified) { var vb = el('span', null, 'موثّق ✓'); vb.className = 'vbadge'; nm.appendChild(vb); }
+    if (isNewTrader(sp.trades_completed)) nm.appendChild(newBadge(sp.trades_completed));
+    wi.appendChild(nm);
+    if (PR) { var ps = el('span', 'font-size:12.5px', PR[0]); ps.className = 'pres ' + PR[1]; wi.appendChild(ps); }
+    if (sp.joined_at) wi.appendChild(el('span', 'font-size:12.5px;color:var(--mu)', joinLabel(sp.joined_at)));
+    head.appendChild(wi);
+    // تصميم (بعد 1.0.14): ثلاثة أرقام كبيرة ثم تفاصيل. القيمة الفارغة جملة مفهومة بدل «—»
+    // (أغلب الحسابات بلا صفقات بعد، فكانت الخانات كلها شرطات)
+    var done = Number(sp.trades_completed || 0), fresh = done === 0;
+    var hero = [
+      ['صفقة مكتملة', String(done), ''],
+      ['نسبة الإتمام', sp.completion != null ? sp.completion + '%' : 'جديد', sp.completion == null ? 'soft' : ''],
+      ['آخر 30 يوماً', (Number(sp.trades_30d) || 0) + ' صفقة', '']
+    ];
+    hero.forEach(function (x, i) {
+      var d = el('div'); d.className = 'tr-stat'; d.style.setProperty('--i', i);
+      var v = d.appendChild(el('b', null, x[1])); if (x[2]) v.className = x[2];
+      d.appendChild(el('span', null, x[0])); grid.appendChild(d);
     });
+    var rows = $('tr-rows'); rows.textContent = '';
+    [['زمن التحرير', sp.release_min != null ? relLabel(sp.release_min).replace('يحرّر خلال ', '') : 'لم يحرّر بعد', sp.release_min == null ? 'soft' : ''],
+     ['التقييم', sp.rating && sp.rating.total ? rateLabel(sp.rating) : 'لا تقييم بعد', sp.rating && sp.rating.total ? '' : 'soft'],
+     ['نزاعات خسرها', String(sp.disputes_lost || 0), sp.disputes_lost ? 'err' : 'ok']].forEach(function (x) {
+      var r = el('div'); r.className = 'tr-row'; r.appendChild(el('span', null, x[0]));
+      var v = r.appendChild(el('b', null, x[1])); if (x[2]) v.className = x[2]; rows.appendChild(r);
+    });
+    $('tr-new').hidden = !fresh;
+    $('tr-ads-t').textContent = offers.length ? 'إعلاناته (' + offers.length + ')' : 'إعلاناته';
+    if (!offers.length) { emptyMsg(ads, 'ما عنده إعلانات نشطة الآن'); return; }
+    offers.forEach(function (o, i) { ads.appendChild(adCard(o, 0, false, i)); });
+  }
+  async function openTrader(addr, sp) {
+    state.p2p.trader = addr;
+    var local = (state.p2p.offers || []).filter(function (o) { return o.seller === addr; });
+    renderTrader(addr, sp || {}, local);
+    show('p2p-trader');
+    try {
+      var r = await p2p('trader.get', { address: addr }, true);
+      if (state.p2p.trader !== addr) return; // فتح ملفاً آخر أثناء التحميل
+      // ما يأتي من الخادم أحدث، وما ينقصه يكمَّل مما في الكرت
+      var full = Object.assign({}, sp || {}, r.profile || {});
+      var offs = (r.offers || []).filter(function (o) { return o.network === 'BEP20'; });
+      renderTrader(addr, full, offs);
+    } catch (e) { /* يبقى ما في الكرت */ }
   }
   $('p2p-amt').oninput = renderOffers;
+  // التنبيه: سطر قصير كامل، والضغط يعرض الشرح كاملاً تحته
+  $('p2p-hint').onclick = function () { var on = this.classList.toggle('open'); this.setAttribute('aria-expanded', on ? 'true' : 'false'); };
+  var HINTS = {
+    market: ['لا تحوّل قبل أن يظهر «محجوز في الضمان»', 'حوّل الجنيهات فقط بعد أن يظهر في طلبك «محجوز في الضمان»: عندها تكون USDT مقفلة لك، ولا يستطيع البائع سحبها.'],
+    sell: ['حرّر USDT فقط بعد وصول المبلغ لحسابك', 'تودع USDT في الضمان، يحوّل لك المشتري بالجنيه، ثم تحرّرها بعد أن تتأكد من وصول المبلغ إلى حسابك.']
+  };
+  // ترتيب الإعلانات (أحسن سعر / أسرع تحرير / أكتر صفقات): زر صغير في صف فلتر الطرق يفتح قائمة
+  state.p2p.sort = 'price';
+  var SORT_SHORT = { price: 'أحسن سعر', fast: 'أسرع تحرير', trades: 'أكتر صفقات' };
+  function sortMenu(open) {
+    var m = $('p2p-sort'), b = $('p2p-sort-btn');
+    if (open == null) open = m.hidden;
+    m.hidden = !open; b.setAttribute('aria-expanded', open ? 'true' : 'false'); b.classList.toggle('open', open);
+    if (open) { var cur = m.querySelector('.on'); if (cur) cur.focus({ preventScroll: true }); }
+  }
+  $('p2p-sort-btn').onclick = function (e) { e.stopPropagation(); sortMenu(); };
+  document.addEventListener('click', function (e) { if (!$('p2p-sort').hidden && !$('p2p-sortw').contains(e.target)) sortMenu(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('p2p-sort').hidden) { sortMenu(false); $('p2p-sort-btn').focus(); } });
+  document.querySelectorAll('[data-p2psort]').forEach(function (b) {
+    b.onclick = function () {
+      state.p2p.sort = b.dataset.p2psort;
+      document.querySelectorAll('[data-p2psort]').forEach(function (x) { var on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', on ? 'true' : 'false'); });
+      $('p2p-sort-l').textContent = SORT_SHORT[state.p2p.sort];
+      $('p2p-sort-btn').setAttribute('aria-label', 'ترتيب الإعلانات: ' + b.textContent);
+      $('p2p-sort-btn').classList.toggle('alt', state.p2p.sort !== 'price'); // نقطة صغيرة: الترتيب غير الافتراضي
+      sortMenu(false);
+      renderOffers();
+    };
+  });
   document.querySelectorAll('[data-p2ptab]').forEach(function (b) {
     b.onclick = function () {
       state.p2p.tab = b.dataset.p2ptab;
-      $('p2p-hint').hidden = state.p2p.tab === 'mine';
-      $('p2p-hint').querySelector('span').textContent = state.p2p.tab === 'sell'
-        ? 'تودع USDT في الضمان، يحوّل لك المشتري بالجنيه، ثم تحرّرها بعد وصول المبلغ.'
-        : 'حوّل الجنيهات فقط بعد أن يظهر في طلبك «محجوز في الضمان»: عندها تكون USDT مقفلة لك، ولا يستطيع البائع سحبها.';
-      $('p2p-filter').hidden = state.p2p.tab === 'mine';
+      var mine = state.p2p.tab === 'mine', h = HINTS[state.p2p.tab === 'sell' ? 'sell' : 'market'];
+      $('p2p-hint').hidden = mine; $('p2p-tools').hidden = mine; sortMenu(false);
+      $('p2p-hint-s').textContent = h[0]; $('p2p-hint-l').textContent = h[1];
+      $('p2p-filter').hidden = mine;
       document.querySelectorAll('[data-p2ptab]').forEach(function (x) { var on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-selected', on ? 'true' : 'false'); });
       loadP2P();
     };
   });
 
   // ===== الشراء =====
+  // سقف المشتري الجديد (أقل من 3 صفقات مكتملة): نفس قاعدة الخادم، حتى لا يفتح طلباً يرفضه الخادم
+  function newBuyerMax() { var m = state.p2p.me || {}; return Number(m.new_buyer_max || 20); }
+  function isNewTrader(t) { var m = state.p2p.me || {}, n = Number(t); return !isFinite(n) || n < Number(m.new_buyer_trades || 3); }
+  function buyerTradesOf(o) {
+    // إعلان شراء: صاحب الإعلان هو المشتري. إعلان بيع: أنت المشتري
+    if (o.side === 'buy') return (o.seller_profile || {}).trades_completed || 0;
+    var pf = state.p2p.me && state.p2p.me.profile; return pf ? pf.trades_completed || 0 : 0;
+  }
+  // السمعة (تحسين 6): نصوص قصيرة من ملف الطرف الآخر، تُعرض فقط حين تتوفر بياناتها
+  function relLabel(m) { return m == null ? '' : m < 60 ? 'يحرّر خلال ~' + m + ' د' : 'يحرّر خلال ~' + Math.round(m / 60) + ' س'; }
+  function rateLabel(r) { return r && r.total ? '👍 ' + r.pct + '% (' + r.total + ')' : ''; }
+  function joinLabel(t) { var d = new Date(t || ''); return isNaN(d) ? '' : 'عضو منذ ' + d.toLocaleDateString('ar', { month: 'long', year: 'numeric' }); }
+  function repParts(sp, full) {
+    var a = [];
+    if (sp.rating && sp.rating.total) a.push(rateLabel(sp.rating));
+    if (sp.release_min != null) a.push(relLabel(sp.release_min));
+    if (full && sp.trades_30d) a.push(sp.trades_30d + ' صفقة آخر 30 يوماً');
+    if (full && sp.joined_at) a.push(joinLabel(sp.joined_at));
+    return a;
+  }
+  // شارة الحساب الجديد: تنبّه الطرف الآخر أن هذه أول صفقاته (أو من أوائلها)
+  function newBadge(t) {
+    return el('span', 'font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn-bd);white-space:nowrap', Number(t) > 0 ? 'حساب جديد' : 'أول صفقة');
+  }
+  function offerMax(o) {
+    var mx = Math.min(Number(o.max_usdt), Number(o.available_usdt));
+    return isNewTrader(buyerTradesOf(o)) ? Math.min(mx, newBuyerMax()) : mx;
+  }
   async function openBuy(prefill) {
     var o = state.p2p.offer, sp = o.seller_profile || {}, sell = o.side === 'buy';
     if (sell) {
@@ -358,7 +510,6 @@
       if (pf.verify_status !== 'approved') { try { state.p2p.me = await fetchMe(true); renderMe(); pf = state.p2p.me.profile; } catch (e) {} }
       if (pf.verify_status !== 'approved') { toast('وثّق حسابك أولاً لتبيع', true); openVerify(); return; }
       $('buy-sellnote').hidden = false;
-      $('buy-sellnote').firstChild.textContent = 'ستستلم على حسابك الموثّق: ' + pf.full_name + ' · ' + pf.bankak_account + '. ستودع الكمية في الضمان من محفظتك على BNB Smart Chain (تحتاج قليلاً من BNB للرسوم). إن أُلغيت الصفقة بعد إيداعك تُعاد الكمية بعد خصم رسوم الشبكة (' + (Number(state.p2p && state.p2p.netFeeBep) || 0.3) + ' USDT).';
       // رصيدك أنت كبائع (من الشبكة مباشرة، بدون الخادم)
       state.p2p.myBal = null; $('buy-mybal').hidden = false; $('buy-mybal').className = 'note ok'; $('buy-mybal').firstChild.textContent = 'جارٍ فحص رصيدك…';
       // التداول على BNB Smart Chain فقط: نقرأ رصيدك من هذه الشبكة (وليس من TRON)
@@ -369,9 +520,18 @@
         state.p2p.myBal = { usdt: Number(WalletCore.fromUnits(u == null ? 0n : u, evmDec('bsc', 'USDT'))), bnb: Number(WalletCore.fromUnits(nb == null ? 0n : nb, 18)) };
         calcBuy();
       }).catch(function () { $('buy-mybal').hidden = true; });
-    } else { $('buy-sellnote').hidden = true; $('buy-mybal').hidden = true; state.p2p.myBal = null; }
+    } else {
+      // الشراء من إعلان بيع يتطلب التوثيق: البائع يرى اسمك الموثّق ويطابقه باسم المحوِّل في بنكك قبل أن يحرّر
+      if (!(await ensureProfile())) return;
+      var bpf = state.p2p.me.profile;
+      if (bpf.verify_status !== 'approved') { try { state.p2p.me = await fetchMe(true); renderMe(); bpf = state.p2p.me.profile; } catch (e) {} }
+      if (bpf.verify_status !== 'approved') { toast('وثّق حسابك أولاً لتشتري', true); openVerify(); return; }
+      $('buy-sellnote').hidden = false;
+      $('buy-mybal').hidden = true; state.p2p.myBal = null;
+    }
     $('buy-title').textContent = sell ? 'بيع USDT' : 'شراء USDT';
-    $('buy-total-l').textContent = sell ? 'ستستلم عبر بنكك' : 'ستحوّل عبر بنكك';
+    // طريقة الدفع: الاختيار + كل النصوص اللي فيها اسم الطريقة
+    renderBuyPm(o, sell); buyPmTexts(o, sell);
     $('buy-recv-l').textContent = sell ? 'يستلم المشتري' : 'ستستلم في محفظتك';
     $('buy-go').textContent = sell ? 'فتح طلب البيع' : 'فتح الطلب';
     $('buy-go').classList.toggle('btn-sell', sell);
@@ -382,10 +542,12 @@
     var nm = el('div', 'display:flex;align-items:center;gap:6px;min-width:0');
     nm.appendChild(el('b', 'font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', sp.nickname || (sell ? 'مشترٍ' : 'بائع')));
     if (sp.verified) { var vb = el('span', null, 'موثّق ✓'); vb.className = 'vbadge'; nm.appendChild(vb); }
+    if (isNewTrader(sp.trades_completed)) nm.appendChild(newBadge(sp.trades_completed));
     wi.appendChild(nm);
     wi.appendChild(el('span', 'font-size:12px;color:var(--mu)', (sp.trades_completed || 0) + ' صفقة' + (sp.completion != null ? ' · إتمام ' + sp.completion + '%' : '') + (sp.disputes_lost ? ' · خسر ' + sp.disputes_lost + ' نزاع' : '')));
+    var rp = repParts(sp, true); if (rp.length) wi.appendChild(el('span', 'font-size:12px;color:var(--mu)', rp.join(' · ')));
     who.appendChild(wi);
-    var tg = el('span', null, 'بنكك'); tg.className = 'tag-bk'; who.appendChild(tg);
+    who.appendChild(pmStack(SarraLogic.usableMethods(o, payOn())));
     box.appendChild(who);
     var hero = el('div'); hero.className = 'buy-hero';
     var hl = el('div', 'display:flex;flex-direction:column;gap:2px');
@@ -396,20 +558,21 @@
     hl.appendChild(hp); hero.appendChild(hl);
     var hn = el('span', null, netLabel(o.network)); hn.className = 'ad-net' + (o.network === 'BEP20' ? ' bsc' : ''); hero.appendChild(hn);
     box.appendChild(hero);
-    var maxNow = Math.min(Number(o.max_usdt), Number(o.available_usdt));
-    var grid = el('div'); grid.className = 'stat-grid';
-    [[sell ? 'يريد شراء' : 'المتاح', fmt(o.available_usdt) + ' USDT'],
-     ['الحدود', fmt(o.min_usdt) + ' – ' + fmt(maxNow) + ' USDT'], ['مهلة الدفع', o.pay_window_min + ' دقيقة'], ['رسوم الشبكة', netFeeOf(o) + ' USDT']].forEach(function (x) {
-      var s = el('div'); s.className = 'stat'; s.appendChild(el('span', null, x[0])); s.appendChild(el('b', null, x[1])); grid.appendChild(s);
+    var maxNow = offerMax(o);
+    // الوحدة في العنوان والرقم وحده تحته، فتظهر الحدود كاملة على الشاشات الضيقة (كانت تنقطع عند 360)
+    var grid = el('div'); grid.className = 'stat-grid buy-stats';
+    [[sell ? 'يريد شراء' : 'المتاح', 'USDT', fmt(o.available_usdt)],
+     ['الحدود', 'USDT', fmt(o.min_usdt) + ' – ' + fmt(maxNow)], ['مهلة الدفع', '', o.pay_window_min + ' دقيقة'], ['رسوم الشبكة', 'USDT', String(netFeeOf(o))]].forEach(function (x) {
+      var s = el('div'); s.className = 'stat';
+      var l = s.appendChild(el('span', null, x[0])); if (x[1]) { var u = el('small', null, x[1]); l.appendChild(u); }
+      var v = s.appendChild(el('b', null, x[2])); if (x[1]) v.className = 'num';
+      s.setAttribute('aria-label', x[0] + ': ' + x[2] + (x[1] ? ' ' + x[1] : ''));
+      grid.appendChild(s);
     });
     box.appendChild(grid);
     $('buy-sub').textContent = (sell ? 'تبيع لـ ' : 'تشتري من ') + (sp.nickname || '—') + ' · ' + fmt(o.price_sdg) + ' ج.س / USDT';
     $('buy-amt-l').textContent = sell ? 'كم USDT ستبيع؟' : 'كم USDT تريد؟';
     $('buy-range').textContent = 'بين ' + fmt(o.min_usdt) + ' و ' + fmt(maxNow);
-    var steps = sell
-      ? ['تفتح الطلب وتودع الكمية في الضمان من محفظتك.', 'يحوّل لك المشتري المبلغ بالجنيه عبر بنكك خلال ' + o.pay_window_min + ' دقيقة.', 'تتأكد من وصول المبلغ إلى حسابك، ثم تحرّر USDT للمشتري.']
-      : ['تفتح الطلب، ويحجز البائع USDT في الضمان.', 'تحوّل المبلغ بالجنيه إلى حساب البائع في بنكك خلال ' + o.pay_window_min + ' دقيقة، ثم تضغط "حوّلت".', 'يتأكد البائع من وصول المبلغ، فيصلك USDT في محفظتك.'];
-    var fl = $('buy-flow'); fl.textContent = ''; steps.forEach(function (t) { fl.appendChild(el('li', null, t)); });
     setBuyUnit('usdt');
     $('buy-amt').value = prefill ? String(prefill) : ''; $('buy-sdg').value = ''; $('buy-err').hidden = true; calcBuy();
     show('p2p-buy');
@@ -419,7 +582,7 @@
   function calcBuy() {
     var o = state.p2p.offer; if (!o) return;
     var v = 0; try { v = Number(WalletCore.fromUnits(WalletCore.toUnitsFloor($('buy-amt').value, 6), 6)); } catch (e) {}
-    var ok = v >= Number(o.min_usdt) && v <= Math.min(Number(o.max_usdt), Number(o.available_usdt));
+    var ok = v >= Number(o.min_usdt) && v <= offerMax(o);
     var net = netFeeOf(o);
     var fee = Math.round((Math.floor(v * (state.p2p.feeBps || 50) / 10000 * 1e6) / 1e6 + net) * 1e6) / 1e6;
     $('buy-total').textContent = v ? fmt(v * o.price_sdg) + ' ج.س' : '—';
@@ -437,6 +600,7 @@
         (lowU ? ' — لتبيع ' + fmt(v) + ' USDT تحتاجها في محفظتك على BNB Chain أولاً' : lowT ? ' — تحتاج 0.0003 BNB على الأقل لرسوم الإيداع في الضمان' : '');
       if (lowU || lowT) ok = false;
     }
+    if (!buyPmReady()) ok = false; // البيع بطريقة ما عندك فيها رقم: أضفه أولاً
     $('buy-go').disabled = !ok;
   }
   $('buy-amt').oninput = calcBuy;
@@ -460,7 +624,7 @@
   };
   $('buy-max').onclick = function () {
     var o = state.p2p.offer; if (!o) return;
-    var mx = Math.min(Number(o.max_usdt), Number(o.available_usdt));
+    var mx = offerMax(o);
     if (o.side === 'buy' && state.p2p.myBal) mx = Math.min(mx, Math.floor(state.p2p.myBal.usdt * 1e6) / 1e6);
     $('buy-amt').value = String(mx);
     if (state.p2p.buyUnit === 'sdg') $('buy-sdg').value = String(Math.round(mx * o.price_sdg * 100) / 100);
@@ -471,7 +635,7 @@
     if (!(await ensureProfile())) { $('buy-err').textContent = 'تعذّر تجهيز حسابك في السوق. حاول مرة أخرى'; $('buy-err').hidden = false; return; }
     btn.disabled = true;
     try {
-      var r = await p2p('order.create', { offer_id: state.p2p.offer.id, amount: WalletCore.fromUnits(WalletCore.toUnitsFloor($('buy-amt').value, 6), 6) });
+      var r = await p2p('order.create', { offer_id: state.p2p.offer.id, amount: WalletCore.fromUnits(WalletCore.toUnitsFloor($('buy-amt').value, 6), 6), pay_method: state.p2p.buyPm || 'bankak' });
       state.p2p.cache = {}; openOrder(r.order.id, true);
     } catch (e) {
       var msg = p2pErr(e), sellToBuyer = state.p2p.offer && state.p2p.offer.side === 'buy';
@@ -499,10 +663,13 @@
     var r = state.p2p.rate, rg = state.p2p.range;
     $('new-err').hidden = true;
     if (!r || !r.sdg_per_usdt || !rg) { toast('لم يُحدَّد سعر الصرف بعد. حاول لاحقاً', true); return; }
-    $('new-payee').textContent = pf.full_name + ' · ' + pf.bankak_account;
-    state.p2p.bal = null; setNewSide(state.p2p.tab === 'market' ? 'buy' : 'sell'); // النموذج يتبع التبويب: «أريد البيع» ← إعلان بيع، «أريد الشراء» ← إعلان شراء
+    $('new-payee').textContent = pf.full_name + ' · ' + (pf.bankak_account || '');
+    state.p2p.newPm = null; state.p2p.bal = null; setNewSide(state.p2p.tab === 'market' ? 'buy' : 'sell'); // النموذج يتبع التبويب: «أريد البيع» ← إعلان بيع، «أريد الشراء» ← إعلان شراء
     $('new-price').value = String(r.sdg_per_usdt);
     $('new-range').textContent = 'السعر المرجعي ' + fmt(r.sdg_per_usdt) + ' ج.س · المسموح من ' + fmt(rg.min) + ' إلى ' + fmt(rg.max);
+    var mw = state.p2p.me && state.p2p.me.max_window || 60;
+    document.querySelectorAll('[data-win]').forEach(function (x) { x.hidden = Number(x.dataset.win) > mw; });
+    if (state.p2p.win > mw) { state.p2p.win = 15; document.querySelectorAll('[data-win]').forEach(function (x) { x.classList.toggle('on', x.dataset.win === '15'); }); }
     show('p2p-new');
   };
   $('new-price').oninput = function () {
@@ -510,17 +677,17 @@
     $('new-range').style.color = rg && v && (v < rg.min || v > rg.max) ? 'var(--err)' : '';
   };
   async function loadSellerBalance() {
-    var n = $('new-bal'); n.className = 'note ok'; n.firstChild.textContent = 'جارٍ فحص رصيدك…'; state.p2p.bal = null;
+    var n = $('new-bal'); n.className = 'ni-row ni-bal wait'; n.firstChild.textContent = 'جارٍ فحص رصيدك…'; state.p2p.bal = null;
     try {
       var bep = state.p2p.newNet === 'BEP20';
       var b = await p2p('balance.check', { network: state.p2p.newNet });
       state.p2p.bal = b;
       var low = bep ? Number(b.bnb) < Number(b.min_bnb || 0.0003) : Number(b.trx) < 15;
-      n.className = 'note ' + (low || Number(b.usdt) < (state.p2p.minTrade || 10) ? 'err' : 'ok');
+      n.className = 'ni-row ni-bal ' + (low || Number(b.usdt) < (state.p2p.minTrade || 10) ? 'err' : 'ok');
       n.firstChild.textContent = bep
         ? 'رصيدك على BNB Chain: ' + fmt(b.usdt) + ' USDT · ' + b.bnb + ' BNB · يمكنك عرض حتى ' + sellable(b.usdt) + ' USDT' + (low ? ' — تحتاج ' + (b.min_bnb || '0.0003') + ' BNB على الأقل للرسوم (أقل من 0.2$)' : '')
         : 'رصيدك على TRON: ' + fmt(b.usdt) + ' USDT · ' + fmt(b.trx) + ' TRX' + (low ? ' — تحتاج 15 TRX على الأقل للرسوم' : '');
-    } catch (e) { n.className = 'note err'; n.firstChild.textContent = p2pErr(e); }
+    } catch (e) { n.className = 'ni-row ni-bal err'; n.firstChild.textContent = p2pErr(e); }
   }
   state.p2p.newSide = 'sell'; state.p2p.newNet = 'BEP20';
   document.querySelectorAll('[data-pnet]').forEach(function (b) {
@@ -537,13 +704,15 @@
     state.p2p.newSide = s;
     document.querySelectorAll('#new-side [data-side]').forEach(function (b) { var on = b.dataset.side === s; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
     var buy = s === 'buy';
-    $('new-bal').hidden = buy; $('new-payee-card').hidden = buy; $('new-sellnote').hidden = buy; $('new-buynote').hidden = !buy; $('new-all').hidden = buy;
+    $('new-bal').hidden = buy; $('new-payee-card').hidden = buy && payOn().length < 2; $('new-sellnote').hidden = buy;
+    renderNewPm(); $('new-buynote').hidden = !buy; $('new-all').hidden = buy;
     $('new-go').textContent = buy ? 'نشر إعلان الشراء' : 'نشر إعلان البيع';
     if (!buy && !state.p2p.bal) loadSellerBalance();
   }
   // BUG-008: المحدِّد محصور في نموذج الإعلان؛ كان [data-side] العام يلتقط تبويبي الشراء/البيع في شاشة التداول ويستبدل معالجهما
   document.querySelectorAll('#new-side [data-side]').forEach(function (b) { b.onclick = function () { setNewSide(b.dataset.side); }; });
   $('new-change-acct').onclick = async function () {
+    if (kycV2()) return openPmSheet('bankak', function () { var pf = state.p2p.me.profile; $('new-payee').textContent = pf.full_name + ' · ' + (pf.bankak_account || ''); renderNewPm(); });
     if (!(await askConfirm('تغيير حساب بنكك يتطلب مراجعة جديدة لبياناتك، وتتوقف إعلاناتك الحالية حتى يُقبل الطلب. متابعة؟'))) return;
     openVerify(false, true);
   };
@@ -560,7 +729,7 @@
     try {
       await p2p('offer.create', {
         price_sdg: vals.price_sdg, amount_usdt: vals.amount_usdt, min_usdt: vals.min_usdt, max_usdt: vals.max_usdt,
-        pay_window_min: state.p2p.win, side: state.p2p.newSide, network: state.p2p.newNet
+        pay_window_min: state.p2p.win, side: state.p2p.newSide, network: state.p2p.newNet, pay_methods: state.p2p.newPm || ['bankak']
       });
       state.p2p.cache = {}; toast('تم نشر الإعلان');
       state.p2p.tab = 'mine';

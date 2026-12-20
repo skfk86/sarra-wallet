@@ -117,4 +117,33 @@ t('دفعة تجارية: مطابقة الفاتورة بالعنوان وال�
   assert.equal(e2.units, undefined); assert.equal(L.invoiceFor(e2, [inv]), null);
 });
 t('microUnits لعملات 6 خانات (TRON وPolygon)', () => { assert.equal(L.microUnits(5_000_123n, 6), '5000123'); });
+t('تذكيرات المهلات والنزاع التلقائي', () => {
+  const M = 60000, T0 = Date.parse('2026-12-16T10:00:00Z');
+  const base = { id: 'o1', seller: 'S', buyer: 'B', amount_usdt: '10', total_sdg: '25000' };
+  const keys = (o: any, now: number, done: string[] = []) => L.p2pTimerSteps(o, now, new Set(done)).map((s) => s.key);
+  // الإيداع: 10 دقائق إلى دقيقة قبل النهاية، للبائع
+  const dep = { ...base, status: 'awaiting_deposit', deposit_expires_at: new Date(T0 + 30 * M).toISOString() };
+  assert.deepEqual(keys(dep, T0), []);
+  assert.deepEqual(keys(dep, T0 + 22 * M), ['remind_deposit']);
+  assert.equal(L.p2pTimerSteps(dep as any, T0 + 22 * M, new Set())[0].push!.to, 'S');
+  assert.deepEqual(keys(dep, T0 + 22 * M, ['remind_deposit']), []); // مرة واحدة فقط
+  assert.deepEqual(keys(dep, T0 + 29.5 * M), []);
+  // الدفع: آخر 5 دقائق للمشتري، ثم تنبيه البائع بانتهاء المهلة
+  const fd = { ...base, status: 'funded', pay_deadline: new Date(T0 + 15 * M).toISOString() };
+  assert.deepEqual(keys(fd, T0 + 11 * M), ['remind_pay']);
+  assert.deepEqual(keys(fd, T0 + 16 * M), ['remind_late']);
+  assert.deepEqual(keys(fd, T0 + 90 * M), []); // بعد ساعة من الانتهاء لا تذكير متأخر
+  // التحرير: تذكيران للبائع ثم نزاع تلقائي بعد ساعة
+  const pd = { ...base, status: 'paid', paid_at: new Date(T0).toISOString() };
+  assert.deepEqual(keys(pd, T0 + 5 * M), []);
+  assert.deepEqual(keys(pd, T0 + 20 * M), ['remind_release']);
+  assert.deepEqual(keys(pd, T0 + 50 * M), ['remind_release_last']);
+  const end = L.p2pTimerSteps(pd as any, T0 + 61 * M, new Set());
+  assert.deepEqual(end.map((s) => s.key), ['auto_dispute']); assert.equal(end[0].dispute, true);
+  assert.deepEqual(keys(pd, T0 + 61 * M, ['auto_dispute']), []);
+  assert.deepEqual(keys({ ...base, status: 'paid', paid_at: null }, T0), []);
+  assert.equal(L.releaseDeadline(new Date(T0).toISOString()), new Date(T0 + L.RELEASE_WINDOW_MIN * M).toISOString());
+  assert.equal(L.releaseDeadline(null), null);
+  for (const k of ['remind_deposit', 'remind_pay', 'remind_late', 'remind_release', 'remind_release_last', 'auto_dispute']) assert.ok(L.P2P_TIMER_KEYS.includes(k));
+});
 console.log(`\n${pass} اختبارات ماسح الإشعارات نجحت`);

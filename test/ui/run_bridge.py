@@ -8,6 +8,7 @@ S=sys.argv[1]
 Q=[]; ST=[]; EVIL={'on':None}
 DIA='0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE'; ME_T='TQ7mZ4bR8xLkP2vN9cW3jH5sD6fGa19xKf'; APPR='TApprZ4bR8xLkP2vN9cW3jH5sD6fGa19xKf'
 import hashlib
+import lifi_abi as LA
 def cid(x): return 728126428 if x=='TRN' else int(x)
 def thex(a): return '41'+a[1:21].encode().hex()
 def pb(f,v):
@@ -23,21 +24,23 @@ def tron_raw(owner,contract,data,call_value=0,fee=150000000):
   anyv=pb(1,b'type.googleapis.com/protocol.TriggerSmartContract')+pb(2,trig)
   raw=pb(1,b'\x12\x34')+pb(4,b'\x01'*8)+pb(8,1700000000000)+pb(11,pb(1,31)+pb(2,anyv))+pb(14,1700000000000)+pb(18,fee)
   return raw.hex(), hashlib.sha256(raw).hexdigest()
-def act(q,to=None): return {'fromAmount':q['fromAmount'],'toAddress':to or q['toAddress'],'fromAddress':q['fromAddress'],'fromChainId':cid(q['fromChain']),'toChainId':cid(q['toChain']),'fromToken':{'address':q['fromToken']},'toToken':{'address':q['toToken']}}
-def evm_data(q): return '0xdeadbeef'+'00'*12+(q['toAddress'][2:].lower() if q['toAddress'].startswith('0x') else '11'*20)+'00'*32
+def act(q,to=None): return {'fromAmount':q['fromAmount'],'toAddress':to or q['toAddress'],'fromAddress':q['fromAddress'],'fromChainId':cid(q['fromChain']),'toChainId':cid(q['toChain']),'fromToken':{'address':q['fromToken']},'toToken':{'address':q['toToken']},'slippage':0.005}
+def evm_data(q):
+  if q['fromChain']==q['toChain']: return LA.swap(q['toAddress'], int(q['fromAmount'])//10**12*985//1000, q['fromToken'], q['toToken'], int(q['fromAmount']))
+  return LA.bridge(q['fromToken'], q['toAddress'] if q['toAddress'].startswith('0x') else LA.NON_EVM, int(q['fromAmount']), cid(q['toChain']))
 async def lifi(route):
   u=urlparse(route.request.url); q={k:v[0] for k,v in parse_qs(u.query).items()}
   if u.path.endswith('/quote'):
     Q.append(q)
     if q['fromChain']=='TRN':
-      rh,txid=tron_raw('TOTHERx4bR8xLkP2vN9cW3jH5sD6fGa19xKf' if EVIL['on']=='owner' else ME_T, APPR, bytes.fromhex('deadbeef'+'00'*12+('99'*20 if EVIL['on']=='recv' else q['toAddress'][2:].lower())), 60000000 if EVIL['on']=='value' else 0)
+      rh,txid=tron_raw('TOTHERx4bR8xLkP2vN9cW3jH5sD6fGa19xKf' if EVIL['on']=='owner' else ME_T, APPR, bytes.fromhex(LA.bridge('0x'+thex(q['fromToken'])[2:], '0x'+'99'*20 if EVIL['on']=='recv' else q['toAddress'], int(q['fromAmount']), cid(q['toChain']))[2:]), 60000000 if EVIL['on']=='value' else 0)
       if EVIL['on']=='txid': txid='ab'*32
       PCT=70 if EVIL['on']=='fee' else 99
       return await route.fulfill(json={'tool':'symbiosis','toolDetails':{'name':'Symbiosis'},'estimate':{'toAmount':str(int(q['fromAmount'])*10**12*PCT//100),'toAmountMin':str(int(q['fromAmount'])*10**12*(PCT-1)//100),
-        'approvalAddress':APPR,'feeCosts':[{'amountUSD':'0.40'}],'gasCosts':[{'amountUSD':'1.10'}],'executionDuration':60},
+        'fromAmountUSD':str(int(q['fromAmount'])/10**6),'approvalAddress':APPR,'feeCosts':[{'amountUSD':'0.40'}],'gasCosts':[{'amountUSD':'1.10'}],'executionDuration':60},
         'action':act(q),
         'transactionRequest':{'customData':{'tronTransaction':{'txID':txid,'raw_data':{'contract':[{'type':'TriggerSmartContract','parameter':{'value':{'owner_address':ME_T,'contract_address':APPR,'call_value':0}}}]},'raw_data_hex':rh}}}})
-    return await route.fulfill(json={'tool':'allbridge','estimate':{'toAmount':str(int(q['fromAmount'])//10**12*99//100),'toAmountMin':str(int(q['fromAmount'])//10**12*97//100),'approvalAddress':DIA,
+    return await route.fulfill(json={'tool':'allbridge','estimate':{'toAmount':str(int(q['fromAmount'])//10**12*99//100),'toAmountMin':str(int(q['fromAmount'])//10**12*(985 if q['fromChain']==q['toChain'] else 970)//1000),'fromAmountUSD':str(int(q['fromAmount'])/10**18),'approvalAddress':DIA,
         'feeCosts':[],'gasCosts':[{'amountUSD':'0.05','amount':'80000000000000'}],'executionDuration':300},
         'action':dict(act(q,'TEvilZ4bR8xLkP2vN9cW3jH5sD6fGa19xKf' if EVIL['on']=='dest' else None),**({'toChainId':1} if EVIL['on']=='chain' else {})),
         'transactionRequest':{'to':('0x9999999999999999999999999999999999999999' if EVIL['on']=='to' else DIA),'data':('0xdeadbeef'+'00'*64 if EVIL['on']=='recv' else evm_data(q)),'value':'0x0','gasLimit':'0x30d40','chainId':cid(q['fromChain'])}})
@@ -53,13 +56,13 @@ async def main():
     await pg.route('**/v1/accounts/**', lambda r: r.fulfill(json={'data':[]}))
     await pg.route('https://api.coingecko.com/**', lambda r: r.fulfill(json={}))
     await pg.route('https://li.quest/**', lifi)
-    for host in ['bsc-dataseed.bnbchain.org','bsc-rpc.publicnode.com','ethereum-rpc.publicnode.com','polygon-bor-rpc.publicnode.com']:
+    for host in ['bsc-dataseed.bnbchain.org','bsc-rpc.publicnode.com','ethereum-rpc.publicnode.com','polygon-bor-rpc.publicnode.com','eth.drpc.org','polygon.drpc.org']:
       await pg.route(f'https://{host}/**', E.rpc); await pg.route(f'https://{host}', E.rpc)
     await pg.goto('file://'+S+'/index.html')
     async def pin(d):
       for c in d: await pg.click(f'#keypad button:text-is("{c}")')
       await pg.wait_for_timeout(2500)
-    await pg.click('[data-go=create]'); await pg.click('#reveal'); await pg.check('#agree'); await pg.click('#backup-next')
+    await pg.click('[data-go=create]'); await pg.click('#reveal'); _qw=await pg.eval_on_selector_all('#words .mono','e=>e.map(x=>x.textContent)'); await pg.check('#agree'); await pg.click('#backup-next'); await pg.evaluate("ws=>document.querySelectorAll('#quiz [data-q]').forEach(r=>[...r.querySelectorAll('.chip')].find(b=>b.textContent===ws[+r.dataset.q]).click())", _qw); await pg.click('#quiz-ok')
     await pin('123456'); await pin('123456'); await pg.wait_for_timeout(2500); await pg.click('#intro-ok'); await pg.wait_for_timeout(2000)
     assert await pg.locator('#act-bridge').is_visible(); print('✓ زر "نقل" في الصفحة الرئيسية')
     await pg.click('#act-bridge'); await pg.wait_for_timeout(800)

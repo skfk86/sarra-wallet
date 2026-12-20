@@ -22,7 +22,7 @@ async def main():
     await pg.route('**/v1/accounts/**', lambda r: r.fulfill(status=503, json={}) if '/trc20' in r.request.url else r.fulfill(json={'data':[]})) # محفظة جديدة وسجل TRON متعذّر: يجب ألا تظهر رسالة خطأ
     await pg.route('https://api.coingecko.com/**', lambda r: r.fulfill(status=429, json={}))
     await pg.route('https://li.quest/**', lambda r: r.fulfill(status=404, json={}))
-    for host in ['bsc-dataseed.bnbchain.org','bsc-rpc.publicnode.com','ethereum-rpc.publicnode.com','polygon-bor-rpc.publicnode.com']:
+    for host in ['bsc-dataseed.bnbchain.org','bsc-rpc.publicnode.com','ethereum-rpc.publicnode.com','polygon-bor-rpc.publicnode.com','eth.drpc.org','polygon.drpc.org']:
       await pg.route(f'https://{host}/**', E.rpc); await pg.route(f'https://{host}', E.rpc)
     await pg.route('https://mock.supabase.co/**', edge)
     await pg.route('https://mock.supabase.co/rest/**', lambda r: r.fulfill(json=None))
@@ -31,7 +31,7 @@ async def main():
     async def pin(d):
       for c in d: await pg.click(f'#keypad button:text-is("{c}")')
       await pg.wait_for_timeout(1500)
-    await pg.click('[data-go=create]'); await pg.click('#reveal'); await pg.check('#agree'); await pg.click('#backup-next')
+    await pg.click('[data-go=create]'); await pg.click('#reveal'); _qw=await pg.eval_on_selector_all('#words .mono','e=>e.map(x=>x.textContent)'); await pg.check('#agree'); await pg.click('#backup-next'); await pg.evaluate("ws=>document.querySelectorAll('#quiz [data-q]').forEach(r=>[...r.querySelectorAll('.chip')].find(b=>b.textContent===ws[+r.dataset.q]).click())", _qw); await pg.click('#quiz-ok')
     await pin('123456'); await pin('123456'); await pg.wait_for_timeout(1500); await pg.click('#intro-ok'); await pg.wait_for_timeout(1500)
     problems=[]; VIS=[]; DES=[]
     async def scan(label):

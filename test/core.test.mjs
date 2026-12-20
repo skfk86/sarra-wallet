@@ -169,6 +169,44 @@ await t('الحظر المؤقت بعد 5 محاولات خاطئة', async () =
   await core2.wipe();
 });
 
+await t('تقديم ساعة الهاتف لا يمنح محاولات بلا حد: بعد 15 خطأ لا يُقبل حتى الرمز الصحيح', async () => {
+  const core = W.createCore(); const m = core.generateMnemonic();
+  await core.saveWallet(m, '246810'); core.lock();
+  const real = Date.now; let shift = 0; Date.now = () => real() + shift;
+  try {
+    for (let i = 0; i < 15; i++) { shift += 2 * 3600000; await assert.rejects(core.unlock('999999'), /WRONG_PIN|LOCKED_OUT|PIN_EXHAUSTED/); }
+    shift += 24 * 3600000;
+    await assert.rejects(core.unlock('246810'), /PIN_EXHAUSTED/);
+    await assert.rejects(core.verifyPin('246810'), /PIN_EXHAUSTED/);
+  } finally { Date.now = real; }
+  // الاستعادة بالكلمات تعيد فتح المحفظة وتصفّر العدّاد
+  await core.saveWallet(m, '135790'); core.lock();
+  await core.unlock('135790');
+  await core.wipe();
+});
+
+await t('محاولات PIN متوازية تُحسب كلها ولا تتجاوز الحظر', async () => {
+  const core = W.createCore();
+  await core.saveWallet(core.generateMnemonic(), '246810'); core.lock();
+  const r = await Promise.allSettled(Array.from({ length: 20 }, (_, i) => core.unlock(String(100000 + i))));
+  assert.ok(r.every((x) => x.status === 'rejected'));
+  assert.ok(r.filter((x) => /LOCKED_OUT/.test(x.reason.message)).length >= 15, 'بعد 5 أخطاء يبدأ الحظر');
+  await assert.rejects(core.unlock('246810'), /LOCKED_OUT/);
+  await core.wipe();
+});
+
+await t('إرجاع الساعة للخلف بعد الحظر لا يفكّه', async () => {
+  const core = W.createCore();
+  await core.saveWallet(core.generateMnemonic(), '246810'); core.lock();
+  const real = Date.now; let shift = 0; Date.now = () => real() + shift;
+  try {
+    for (let i = 0; i < 5; i++) await assert.rejects(core.unlock('999999'), /WRONG_PIN|LOCKED_OUT/);
+    shift = -10 * 3600000;
+    await assert.rejects(core.unlock('246810'), /LOCKED_OUT/);
+  } finally { Date.now = real; }
+  await core.wipe();
+});
+
 await t('محاولات التحقق الخاطئة تُحسب ضمن الحظر', async () => {
   const core = W.createCore();
   await core.saveWallet(core.generateMnemonic(), '135790');
@@ -208,8 +246,15 @@ await t('Keystore: ترقية المحفظة القديمة، تغيير PIN، �
   const mk = () => W.createCore({ network: 'nile', deviceKey: async () => dk });
   const m = 'river smile cotton eagle harvest lamp orbit velvet sand thunder maple quiet';
   // محفظة قديمة بتشفير PIN فقط
-  let core = mk(); await core.wipe(); await core.saveWallet(m, '246810');
+  let core = W.createCore({ network: 'nile' }); await core.wipe(); await core.saveWallet(m, '246810'); // إصدار قديم بلا سرّ جهاز
   assert.equal(await core.protectionLevel(), 'pin');
+  // جهاز يدعم سرّ الجهاز لكنه لا يعطيه: لا نحفظ بحماية PIN وحدها
+  await assert.rejects(mk().saveWallet(m, '246810'), /DEVICE_KEY_TEMP/);
+  // السرّ مفقود: عند الحفظ يُطلب سرّ جديد (fresh) فيُحفظ بحماية الجهاز
+  let asked = null;
+  const fr = W.createCore({ network: 'nile', deviceKey: async (o) => { asked = o; if (o && o.fresh) return DK; throw new Error('DEVICE_KEY_LOST'); } });
+  await fr.saveWallet(m, '246810'); assert.deepEqual(asked, { fresh: true }); assert.equal(await fr.protectionLevel(), 'device');
+  core = W.createCore({ network: 'nile' }); await core.wipe(); await core.saveWallet(m, '246810');
   // بعد التحديث يتوفر سرّ الجهاز: أول فتح ناجح يرقّي التشفير
   dk = DK; core = mk(); await core.unlock('246810');
   assert.equal(await core.protectionLevel(), 'device');
@@ -221,9 +266,21 @@ await t('Keystore: ترقية المحفظة القديمة، تغيير PIN، �
   assert.equal(await core.revealMnemonic('135790'), m);
   // فقدان سرّ الجهاز (إعادة ضبط Keystore): رسالة واضحة، ولا تُحسب محاولة خاطئة
   dk = null; core = mk();
+  // محاولات متوازية تُفحص واحدة بعد الأخرى وتُحسب كلها
   for (let i = 0; i < 6; i++) await assert.rejects(core.unlock('135790'), /DEVICE_KEY_LOST/);
   assert.equal(await core.lockoutRemaining(), 0);
   // الاستعادة بالكلمات تعمل دائماً، وتُنشئ تشفيراً جديداً بسرّ الجهاز الجديد
+  // خطأ Keystore عابر: «حاول مرة أخرى» وليس «مفقود»، ولا يُحسب محاولة
+  const mkErr = (code) => W.createCore({ network: 'nile', deviceKey: async () => { throw new Error(code); } });
+  await assert.rejects(mkErr('DEVICE_KEY_ERROR').unlock('135790'), /DEVICE_KEY_TEMP/);
+  await assert.rejects(mkErr('DEVICE_KEY_LOST').unlock('135790'), /DEVICE_KEY_LOST/);
+  assert.equal(await core.lockoutRemaining(), 0);
+  // «نسيت الرمز»: الكلمات الصحيحة تطابق المحفظة المحفوظة، والخاطئة لا
+  assert.equal(await core.mnemonicMatches(m), true);
+  // TronWeb الوهمي يعطي نفس العنوان لأي كلمات: نحاكي كلمات محفظة أخرى بعنوان مختلف
+  const fm = globalThis.TronWeb.TronWeb.fromMnemonic;
+  globalThis.TronWeb.TronWeb.fromMnemonic = () => ({ address: 'T' + 'B'.repeat(33), privateKey: '0x' + 'cd'.repeat(32) });
+  try { assert.equal(await core.mnemonicMatches(m), false, 'كلمات محفظة أخرى لا تطابق'); } finally { globalThis.TronWeb.TronWeb.fromMnemonic = fm; }
   dk = Buffer.alloc(32, 5).toString('base64'); core = mk(); await core.wipe(); await core.saveWallet(m, '111333');
   core = mk(); await core.unlock('111333'); assert.equal(await core.protectionLevel(), 'device');
   await core.wipe();
@@ -259,16 +316,47 @@ await t('evmHistoryItems: اتجاه، فلترة سبام، تنسيق المب
 
 // ===== حماية النقل عبر LI.FI =====
 const DIA = '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE', ME = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266', USDT_BSC = '0x55d398326f99059fF775485246999027B3197955', USDT_POL = '0xc2132D05D31c914a87C6611C10748AEb04B58e8F';
-const goodQ = () => ({ fromNet: 'bsc', toNet: 'polygon', units: 5n * 10n ** 18n, token: { addr: USDT_BSC }, toTok: { addr: USDT_POL }, toAddr: ME, approval: DIA,
-  action: { fromAmount: '5000000000000000000', fromChainId: 56, toChainId: 137, fromAddress: ME, toAddress: ME, fromToken: { address: USDT_BSC.toLowerCase() }, toToken: { address: USDT_POL } },
-  tx: { to: DIA, chainId: 56, value: '0x0', data: '0xdeadbeef' + '00'.repeat(12) + ME.slice(2).toLowerCase() + '00'.repeat(32) } });
+const BD = 'tuple(bytes32,string,string,address,address,address,uint256,uint256,bool,bool)';
+// بيانات استدعاء جسر حقيقية البنية: BridgeData ثم بيانات خاصة بالجسر
+const brData = (o = {}) => '0xdeadbeef' + globalThis.ethers.AbiCoder.defaultAbiCoder().encode([BD, 'bytes'], [['0x' + '00'.repeat(32), 'stargate', 'sarra-wallet', '0x' + '00'.repeat(20),
+  o.asset || USDT_BSC, o.receiver || ME, o.amount != null ? o.amount : 5n * 10n ** 18n, o.chain || 137, !!o.srcSwap, !!o.destCall], '0x' + (o.extra || '')]).slice(2);
+const goodQ = () => ({ fromNet: 'bsc', toNet: 'polygon', units: 5n * 10n ** 18n, token: { addr: USDT_BSC }, toTok: { addr: USDT_POL, dec: 6 }, toAddr: ME, approval: DIA, toAmount: '4.98', toAmountMin: '4.95',
+  action: { fromAmount: '5000000000000000000', fromChainId: 56, toChainId: 137, fromAddress: ME, toAddress: ME, fromToken: { address: USDT_BSC.toLowerCase() }, toToken: { address: USDT_POL }, slippage: 0.005 },
+  tx: { to: DIA, chainId: 56, value: '0x0', data: brData() } });
 const ctx = { chainId: 56, toChainId: 137, toIsEvm: true, fromAddr: ME };
 const bad = (mut, why) => { const q = goodQ(); mut(q); assert.throws(() => W.checkBridgeQuote(q, ctx), (e) => e.message === 'ROUTE_MISMATCH' && (!why || e.raw === why), why); };
 await t('عرض نقل سليم يُقبل', () => { W.checkBridgeQuote(goodQ(), ctx); });
+await t('المستلم يجب أن يكون معامل ABI كاملاً لا نصاً مخفياً في أي مكان', () => {
+  bad((q) => { q.tx.data = '0xdeadbeef' + '00'.repeat(5) + ME.slice(2).toLowerCase() + '00'.repeat(39); }, 'receiver');
+  bad((q) => { q.tx.data = '0xdeadbeef' + 'ff'.repeat(12) + ME.slice(2).toLowerCase(); }, 'receiver');
+});
+await t('بيانات الاستدعاء تُفك: مستلم آخر أو استدعاء على الوجهة أو مبلغ/شبكة مختلفة تُرفض حتى لو ظهر عنواننا', () => {
+  const ATT = '0x' + 'ba'.repeat(20), tail = '00'.repeat(12) + ME.slice(2).toLowerCase();
+  bad((q) => { q.tx.data = brData({ receiver: ATT, extra: tail }); }, 'receiver');
+  bad((q) => { q.tx.data = brData({ destCall: true }); }, 'destCall');
+  bad((q) => { q.tx.data = brData({ amount: 1n, extra: tail }); }, 'amount');
+  bad((q) => { q.tx.data = brData({ chain: 1, extra: tail }); }, 'toChain');
+  bad((q) => { q.tx.data = brData({ asset: USDT_POL, extra: tail }); }, 'fromToken');
+  // تبديل داخل الشبكة: المستلم والحد الأدنى من البيانات نفسها
+  const ifc = new globalThis.ethers.Interface(['function swapTokensSingleV3ERC20ToERC20(bytes32,string,string,address,uint256,(address,address,address,address,uint256,bytes,bool))']);
+  const sq = (recv, min) => { const q = goodQ(); q.toNet = 'bsc'; q.toTok = { addr: USDT_POL, dec: 6 }; q.action.toChainId = 56;
+    q.tx.data = ifc.encodeFunctionData('swapTokensSingleV3ERC20ToERC20', ['0x' + '00'.repeat(32), 'sarra-wallet', '', recv, min, [DIA, DIA, USDT_BSC, USDT_POL, q.units, '0x' + tail, true]]); return q; };
+  const sc = Object.assign({}, ctx, { toChainId: 56 });
+  W.checkBridgeQuote(sq(ME, 4950000n), sc);
+  assert.throws(() => W.checkBridgeQuote(sq('0x' + 'ba'.repeat(20), 4950000n), sc), (e) => e.raw === 'receiver');
+  assert.throws(() => W.checkBridgeQuote(sq(ME, 1n), sc), (e) => e.raw === 'minOut');
+  // عرض بلا انزلاق أو بلا مبلغ متوقع يُرفض (كان يتخطى الفحصين)
+  bad((q) => { delete q.action.slippage; }, 'slippage');
+  bad((q) => { q.toAmount = '0'; q.toAmountMin = '0'; }, 'minOut');
+});
 await t('عرض بانزلاق مفرط أو حد أدنى منخفض يُرفض', () => {
   bad((q) => { q.action.slippage = 0.2; }, 'slippage');
   bad((q) => { q.toAmount = '100'; q.toAmountMin = '50'; }, 'minOut');
   const q = goodQ(); q.action.slippage = 0.005; q.toAmount = '100'; q.toAmountMin = '99.5'; W.checkBridgeQuote(q, ctx);
+  // الحد ضُيّق: انزلاق 3% أو حد أدنى 96% كانا يُقبلان (حد 5%) وصارا يُرفضان
+  bad((q) => { q.action.slippage = 0.03; }, 'slippage');
+  bad((q) => { q.toAmount = '100'; q.toAmountMin = '96'; }, 'minOut');
+  const q2 = goodQ(); q2.action.slippage = 0.02; q2.toAmount = '100'; q2.toAmountMin = '97.5'; W.checkBridgeQuote(q2, ctx);
 });
 await t('عرض ناقص الحقول يُرفض (لا تساهل عند غياب حقل)', () => {
   bad((q) => { q.action = {}; }, 'amount');
@@ -292,8 +380,9 @@ await t('عرض متلاعَب به يُرفض: مبلغ، عملة، وجهة،
   bad((q) => { q.tx.value = '0x' + (10n ** 17n).toString(16); }, 'value');
   bad((q) => { q.tx.value = 'zz'; }, 'value');
   bad((q) => { q.tx.data = '0xdeadbeef' + '00'.repeat(12) + '9'.repeat(40); }, 'receiver');
+  bad((q) => { q.tx.data = brData({ receiver: '0x' + '9'.repeat(40) }); }, 'receiver');
   // الوجهة TRON: لا نشترط ظهور العنوان في البيانات (يُرمَّز بصيغة أخرى)
-  const q = goodQ(); q.tx.data = '0xdeadbeef' + '00'.repeat(64); q.toAddr = q.action.toAddress = 'T' + 'A'.repeat(33); q.action.toChainId = 728126428;
+  const q = goodQ(); q.tx.data = brData({ receiver: '0x11f111f111f111f111f111f111f111f111f111f1', chain: 728126428 }); q.toAddr = q.action.toAddress = 'T' + 'A'.repeat(33); q.action.toChainId = 728126428;
   W.checkBridgeQuote(q, { chainId: 56, toChainId: 728126428, toIsEvm: false, fromAddr: ME });
 });
 // معاملة ترون: نبني protobuf حقيقياً ونتحقق من البايتات التي ستُوقَّع
@@ -301,14 +390,17 @@ const { createHash } = await import('node:crypto');
 const vi = (n) => { n = BigInt(n); const o = []; for (;;) { const b = Number(n & 127n); n >>= 7n; if (n) o.push(b | 128); else { o.push(b); return Buffer.from(o); } } };
 const pb = (f, v) => Buffer.isBuffer(v) ? Buffer.concat([vi(f << 3 | 2), vi(v.length), v]) : Buffer.concat([vi(f << 3), vi(v)]);
 const OWNER = '41' + 'aa'.repeat(20), LIFI_T = '41' + 'bb'.repeat(20);
+const TOK_T = '41' + 'dd'.repeat(20);
+// بيانات جسر ترون حقيقية الشكل (BridgeData): العملة بصيغة 20 بايت بلا البادئة 41
+const trData = (o = {}) => brData({ asset: '0x' + TOK_T.slice(2), amount: 5000000n, ...o }).slice(2);
 const tronRaw = (o = {}) => {
   const trig = Buffer.concat([pb(1, Buffer.from(o.owner || OWNER, 'hex')), pb(2, Buffer.from(o.contract || LIFI_T, 'hex')), o.callValue ? pb(3, o.callValue) : Buffer.alloc(0),
-    pb(4, Buffer.from(o.data || 'deadbeef' + '00'.repeat(12) + ME.slice(2).toLowerCase(), 'hex')), o.tokenValue ? pb(5, o.tokenValue) : Buffer.alloc(0)]);
+    pb(4, Buffer.from(o.data || trData(), 'hex')), o.tokenValue ? pb(5, o.tokenValue) : Buffer.alloc(0)]);
   const ct = pb(11, Buffer.concat([pb(1, o.type || 31), pb(2, Buffer.concat([pb(1, Buffer.from('type.googleapis.com/protocol.TriggerSmartContract')), pb(2, trig)]))]));
   const raw = Buffer.concat([pb(1, Buffer.from('1234', 'hex')), pb(4, Buffer.alloc(8, 1)), pb(8, 1700000000000), ct, o.second ? ct : Buffer.alloc(0), pb(14, 1700000000000), pb(18, o.fee || 150000000)]);
   return { raw_data_hex: raw.toString('hex'), txID: o.txID || createHash('sha256').update(raw).digest('hex'), raw_data: {} };
 };
-const exp = { ownerHex: OWNER, units: 5000000n, native: false, approvalHex: LIFI_T, pinHex: '', evmDest: ME };
+const exp = { ownerHex: OWNER, units: 5000000n, native: false, approvalHex: LIFI_T, pinHex: '', evmDest: ME, toChainId: 137, tokenHex: TOK_T };
 const badT = async (o, why, e2) => assert.rejects(W.checkTronBridgeTx(tronRaw(o), Object.assign({}, exp, e2)), (e) => e.message === 'ROUTE_MISMATCH' && e.raw === why, why);
 await t('معاملة جسر ترون سليمة تُقبل وتُقرأ من البايتات الموقَّعة', async () => {
   const r = await W.checkTronBridgeTx(tronRaw(), exp);
@@ -325,7 +417,14 @@ await t('معاملة ترون متلاعَب بها تُرفض قبل أي تو
   await badT({ fee: 600000000 }, 'feeLimit');
   await badT({ type: 1 }, 'type');
   await badT({ second: true }, 'contracts');
-  await badT({ data: 'deadbeef' + '00'.repeat(12) + '99'.repeat(20) }, 'receiver');
+  // B2: عنواننا كنص داخل البيانات لا يكفي، الحقول نفسها تُفك
+  await badT({ data: 'deadbeef' + '00'.repeat(12) + ME.slice(2).toLowerCase() }, 'decode');
+  await badT({ data: trData({ receiver: '0x' + '9'.repeat(40), extra: '00'.repeat(12) + ME.slice(2).toLowerCase() }) }, 'receiver');
+  await badT({ data: trData({ destCall: true }) }, 'destCall');
+  await badT({ data: trData({ chain: 1 }) }, 'toChain');
+  await badT({ data: trData({ amount: 6000000n }) }, 'amount');
+  await badT({ data: trData({ asset: '0x' + '9'.repeat(40) }) }, 'fromToken');
+  await badT({}, 'toChain', { toChainId: null });
   await assert.rejects(W.checkTronBridgeTx({ txID: 'x', raw_data: {} }, exp), /ROUTE_MISMATCH/);
   await assert.rejects(W.checkTronBridgeTx({ txID: 'x', raw_data_hex: 'zz' }, exp), /ROUTE_MISMATCH/);
 });

@@ -128,6 +128,17 @@
     return '';
   }
 
+  // ما يُحرق من TRX (بالـ sun) لمعاملات تحتاج طاقة energy ونطاقاً bw (بايت)، بعد خصم ما في الحساب مجاناً.
+  // res = getAccountResources، ePrice/bPrice = سعر الطاقة والنطاق من معاملات الشبكة. منطق صافٍ يُختبر وحده
+  function tronBurnSun(energy, bw, res, ePrice, bPrice) {
+    res = res || {};
+    var freeE = Math.max(0, (res.EnergyLimit || 0) - (res.EnergyUsed || 0));
+    var freeB = Math.max(0, (res.freeNetLimit || 0) - (res.freeNetUsed || 0)) + Math.max(0, (res.NetLimit || 0) - (res.NetUsed || 0));
+    return Math.max(0, energy - freeE) * ePrice + (freeB >= bw ? 0 : bw * bPrice);
+  }
+  // طاقة تبديل SunSwap V2 عند تعذّر المحاكاة، وطاقة موافقة USDT لأول مرة (تقديرات محافظة)
+  var SWAP_ENERGY_FALLBACK = 90000, APPROVE_ENERGY = 30000;
+
   var ROUTER_ABI = [
     { type: 'function', name: 'WETH', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address' }] },
     { type: 'function', name: 'getAmountsOut', stateMutability: 'view', inputs: [{ name: 'amountIn', type: 'uint256' }, { name: 'path', type: 'address[]' }], outputs: [{ name: 'amounts', type: 'uint256[]' }] },
@@ -296,7 +307,15 @@
   // ===== كائن المحفظة =====
   // رسوم EIP-1559 آمنة: إكرامية لا تقل عن حد الشبكة (Polygon)، وسقف يكفي ضعف الرسوم الأساسية.
   // تعيد حقول الرسوم للمعاملة، وprice = أقصى سعر غاز للتحقق من كفاية الرصيد
+  // سقف لسعر الغاز لكل شبكة: خادم شبكة خبيث أو معطوب لا يستطيع جعل المعاملة تستهلك رصيد الرسوم كله.
+  // السقوف أعلى بكثير من أعلى ذروة معتادة، فلا تعيق الاستخدام العادي
+  var GAS_CAP_GWEI = { 1: 500n, 56: 50n, 137: 5000n };
   async function evmFees(p, c) {
+    var r = await evmFees0(p, c), cap = GAS_CAP_GWEI[c.id];
+    if (cap && r.price > cap * 1000000000n) throw new Error('GAS_TOO_HIGH');
+    return r;
+  }
+  async function evmFees0(p, c) {
     var gwei = 1000000000n;
     if (c.minTipGwei) {
       // Polygon: لا نستخدم getFeeData لأن ethers يستدعي فيه «محطة غاز Polygon» الخارجية (gasstation.polygon.technology)،
@@ -334,6 +353,8 @@
   function routeBad(why) { var e = new Error('ROUTE_MISMATCH'); e.raw = why; return e; }
   function bigOf(x) { try { return BigInt(x); } catch (e) { return null; } }
   // ctx: { chainId, toChainId, toIsEvm, fromAddr }
+  // نطلب انزلاق 0.5%. الحدود هنا أوسع قليلاً لتقبل تقريب المزوّد، وأضيق بكثير من 5% القديمة
+  var SLIP_MAX = 0.02, MIN_OUT_SAME = 0.98, MIN_OUT_BRIDGE = 0.97;
   function checkBridgeQuote(q, ctx) {
     var act = q.action || {}, ft = act.fromToken || {}, tt = act.toToken || {};
     if (bigOf(act.fromAmount) !== q.units) throw routeBad('amount');
@@ -343,10 +364,11 @@
     if (act.fromAddress && !sameAddr(act.fromAddress, ctx.fromAddr)) throw routeBad('fromAddress');
     if (Number(act.fromChainId) !== ctx.chainId) throw routeBad('fromChain');
     if (Number(act.toChainId) !== ctx.toChainId) throw routeBad('toChain');
-    // حماية الانزلاق: نطلب 0.5%، فعرض يسمح بانزلاق أكبر من 5% (أو حد أدنى للاستلام أقل من 95% من المتوقع) يُرفض،
+    // حماية الانزلاق: نطلب 0.5%، فعرض يسمح بانزلاق أكبر من 2% (أو حد أدنى للاستلام أقل من 98% من المتوقع داخل الشبكة، 97% للجسور) يُرفض،
     // لأنه يترك الصفقة مكشوفة لمن يتلاعب بالسعر لحظة التنفيذ (sandwich) فيخسر المستخدم الفرق
-    if (act.slippage != null && !(Number(act.slippage) <= 0.05)) throw routeBad('slippage');
-    if (q.toAmount != null && q.toAmountMin != null && Number(q.toAmount) > 0 && !(Number(q.toAmountMin) >= Number(q.toAmount) * (q.fromNet === q.toNet ? 0.95 : 0.90))) throw routeBad('minOut'); // الجسور رسومها متغيرة، فهامشها أوسع
+    // الحقول إلزامية: عرض بلا انزلاق أو بلا مبلغ متوقع كان يتخطى الفحصين معاً
+    if (act.slippage == null || !(Number(act.slippage) <= SLIP_MAX)) throw routeBad('slippage');
+    if (!(Number(q.toAmount) > 0) || !(Number(q.toAmountMin) > 0) || !(Number(q.toAmountMin) >= Number(q.toAmount) * (q.fromNet === q.toNet ? MIN_OUT_SAME : MIN_OUT_BRIDGE))) throw routeBad('minOut'); // الجسور رسومها متغيرة، فهامشها أوسع قليلاً
     if (q.fromNet === 'tron') return; // معاملة ترون تُفحص في checkTronBridgeTx
     var tx = q.tx || {}, data = String(tx.data || '').toLowerCase();
     if (!sameAddr(tx.to, LIFI_DIAMOND)) throw routeBad('to');
@@ -360,7 +382,62 @@
     if (!native && val > 10n ** 16n) throw routeBad('value');
     if (native && val > q.units + q.units / 50n) throw routeBad('value');
     // عنوان المستلم (عنواننا) يجب أن يظهر داخل بيانات الاستدعاء حين تكون الوجهة شبكة EVM
-    if (ctx.toIsEvm && data.indexOf(String(q.toAddr).toLowerCase().replace(/^0x/, '')) < 0) throw routeBad('receiver');
+    // نطلبه كمعامل ABI كامل (32 بايت على حدّ كلمة) لا مجرد نص في أي مكان: يصعّب إخفاء مستلم آخر مع ذكر عنواننا عرضاً
+    if (ctx.toIsEvm && !abiHasAddr(data, q.toAddr)) throw routeBad('receiver');
+    // فك بيانات الاستدعاء نفسها: المستلم والحد الأدنى والشبكة كما ستنفّذها العقود، لا كما يصفها ردّ الخادم
+    checkLifiCalldata(data, q, ctx);
+  }
+  // دوال التبديل داخل الشبكة في LiFiDiamond (GenericSwapFacet/V3): (txId, integrator, referrer, receiver, minAmountOut, swapData)
+  var LIFI_SWAP_SIGS = [
+    'swapTokensGeneric(bytes32,string,string,address,uint256,(address,address,address,address,uint256,bytes,bool)[])',
+    'swapTokensSingleV3ERC20ToERC20(bytes32,string,string,address,uint256,(address,address,address,address,uint256,bytes,bool))',
+    'swapTokensSingleV3ERC20ToNative(bytes32,string,string,address,uint256,(address,address,address,address,uint256,bytes,bool))',
+    'swapTokensSingleV3NativeToERC20(bytes32,string,string,address,uint256,(address,address,address,address,uint256,bytes,bool))',
+    'swapTokensMultipleV3ERC20ToERC20(bytes32,string,string,address,uint256,(address,address,address,address,uint256,bytes,bool)[])',
+    'swapTokensMultipleV3ERC20ToNative(bytes32,string,string,address,uint256,(address,address,address,address,uint256,bytes,bool)[])',
+    'swapTokensMultipleV3NativeToERC20(bytes32,string,string,address,uint256,(address,address,address,address,uint256,bytes,bool)[])'];
+  // كل دوال الجسور في LI.FI تبدأ بـ BridgeData
+  var LIFI_BRIDGE_DATA = 'tuple(bytes32,string,string,address,address,address,uint256,uint256,bool,bool)';
+  var LIFI_NON_EVM = '0x11f111f111f111f111f111f111f111f111f111f1';
+  var lifiSel = null;
+  function minOutUnits(q) { try { return toUnitsFloor(String(q.toAmountMin), q.toTok.dec); } catch (e) { throw routeBad('minOut'); } }
+  function checkLifiCalldata(data, q, ctx) {
+    var ethers = E(); if (!ethers) throw routeBad('decode');
+    if (!lifiSel) { lifiSel = {}; LIFI_SWAP_SIGS.forEach(function (sg) { lifiSel[ethers.id(sg).slice(0, 10)] = sg; }); }
+    var sel = data.slice(0, 10), body = '0x' + data.slice(10), coder = ethers.AbiCoder.defaultAbiCoder();
+    var swapSig = lifiSel[sel];
+    if (swapSig) {
+      if (q.fromNet !== q.toNet) throw routeBad('kind');
+      var types = swapSig.slice(swapSig.indexOf('(') + 1, -1).replace(/\((address,address,address,address,uint256,bytes,bool)\)/g, 'tuple($1)');
+      var d; try { d = coder.decode(splitTop(types), body); } catch (e) { throw routeBad('decode'); }
+      if (!sameAddr(d[3], q.toAddr)) throw routeBad('receiver');
+      if (BigInt(d[4]) < minOutUnits(q)) throw routeBad('minOut');
+      var sw = Array.isArray(d[5][0]) ? d[5] : [d[5]];
+      if (!sw.length) throw routeBad('swaps');
+      var first = sw[0], last = sw[sw.length - 1];
+      if (!sameAddr(first[2], q.token.addr)) throw routeBad('fromToken');
+      if (BigInt(first[4]) !== q.units) throw routeBad('amount');
+      if (!sameAddr(last[3], q.toTok.addr)) throw routeBad('toToken');
+      return;
+    }
+    if (q.fromNet === q.toNet) throw routeBad('kind');
+    var b; try { b = coder.decode([LIFI_BRIDGE_DATA], body)[0]; } catch (e) { throw routeBad('decode'); }
+    // b: txId, bridge, integrator, referrer, sendingAssetId, receiver, minAmount, destinationChainId, hasSourceSwaps, hasDestinationCall
+    if (b[9]) throw routeBad('destCall'); // استدعاء على الوجهة قد يحوّل المال لغيرنا
+    if (Number(b[7]) !== ctx.toChainId) throw routeBad('toChain');
+    if (ctx.toIsEvm ? !sameAddr(b[5], q.toAddr) : !sameAddr(b[5], LIFI_NON_EVM)) throw routeBad('receiver');
+    if (!b[8]) {
+      if (!sameAddr(b[4], q.token.addr)) throw routeBad('fromToken');
+      if (BigInt(b[6]) !== q.units) throw routeBad('amount');
+    }
+  }
+  // يقسم قائمة أنواع ABI على الفواصل العليا فقط
+  function splitTop(s) { var out = [], dep = 0, cur = ''; for (var i = 0; i < s.length; i++) { var c = s[i]; if (c === '(') dep++; if (c === ')') dep--; if (c === ',' && !dep) { out.push(cur); cur = ''; } else cur += c; } if (cur) out.push(cur); return out; }
+  function abiHasAddr(data, addr) {
+    var w = '000000000000000000000000' + String(addr || '').toLowerCase().replace(/^0x/, ''), body = String(data || '').toLowerCase().replace(/^0x/, '').slice(8);
+    if (w.length !== 64) return false;
+    for (var i = 0; i + 64 <= body.length; i += 64) if (body.substr(i, 64) === w) return true;
+    return false;
   }
   // قارئ protobuf صغير (varint وحقول الطول فقط، وهو كل ما في معاملات ترون)
   function hexBytes(h) { h = String(h || '').replace(/^0x/, ''); if (!h || h.length % 2 || /[^0-9a-f]/i.test(h)) throw routeBad('hex'); var o = new Uint8Array(h.length / 2); for (var i = 0; i < o.length; i++) o[i] = parseInt(h.substr(i * 2, 2), 16); return o; }
@@ -392,7 +469,7 @@
       tokenValue: num(g(5)), tokenId: num(g(6)), feeLimit: num(fee) };
   }
   async function sha256Hex(bytes) { return bytesHex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))); }
-  // exp: { ownerHex, units, native, approvalHex, pinHex, evmDest }
+  // exp: { ownerHex, units, native, approvalHex, pinHex, evmDest, toChainId, tokenHex }
   async function checkTronBridgeTx(raw, exp) {
     if (!raw || !raw.raw_data_hex || !raw.txID) throw routeBad('raw');
     // المحفظة توقّع txID؛ فنتأكد أنه بصمة البايتات التي فحصناها
@@ -407,7 +484,19 @@
     if (!exp.native && t.callValue > 50000000n) throw routeBad('value');
     if (exp.native && t.callValue > exp.units + exp.units / 50n + 50000000n) throw routeBad('value');
     if (t.data.length < 8) throw routeBad('data');
-    if (exp.evmDest && t.data.indexOf(String(exp.evmDest).toLowerCase().replace(/^0x/, '')) < 0) throw routeBad('receiver');
+    // B2: فك بيانات الاستدعاء (BridgeData) كما ستنفّذها العقود بدل البحث عن عنواننا كنص في أي مكان:
+    // المستلم والشبكة والمبلغ والعملة من الحقول نفسها، ولا استدعاء على الوجهة (قد يحوّل المال لغيرنا)
+    if (exp.evmDest) {
+      var ethers = E(); if (!ethers) throw routeBad('decode');
+      var b; try { b = ethers.AbiCoder.defaultAbiCoder().decode([LIFI_BRIDGE_DATA], '0x' + t.data.slice(8))[0]; } catch (e) { throw routeBad('decode'); }
+      if (b[9]) throw routeBad('destCall');
+      if (exp.toChainId == null || Number(b[7]) !== Number(exp.toChainId)) throw routeBad('toChain');
+      if (!sameAddr(b[5], exp.evmDest)) throw routeBad('receiver');
+      if (!b[8]) {
+        if (exp.tokenHex && String(b[4]).toLowerCase().replace(/^0x/, '') !== String(exp.tokenHex).toLowerCase().replace(/^41/, '')) throw routeBad('fromToken');
+        if (BigInt(b[6]) !== exp.units) throw routeBad('amount');
+      }
+    }
     return t;
   }
 
@@ -422,9 +511,14 @@
     var swapChecked = null;
     var session = null; // { address, privateKey } — في الذاكرة فقط بعد فتح القفل
     // سرّ الجهاز من Android Keystore (null في المتصفح والاختبارات: نعود لتشفير PIN وحده)
-    async function deviceKey() {
+    async function deviceKey(fresh) {
       if (typeof opts.deviceKey !== 'function') return null;
-      try { var k = await opts.deviceKey(); return typeof k === 'string' && k.length >= 40 ? k : null; } catch (e) { return null; }
+      // عند الحفظ: الجهاز يدعم سرّ الجهاز فلا نحفظ أبداً بحماية PIN وحدها (يُنشأ سرّ جديد إن فُقد القديم)
+      if (fresh) { var f; try { f = await opts.deviceKey({ fresh: true }); } catch (e) { f = null; } if (typeof f === 'string' && f.length >= 40) return f; throw new Error('DEVICE_KEY_TEMP'); }
+      // null فقط حين يؤكد الجهاز أن المفتاح مفقود فعلاً. أي خطأ آخر (Keystore مشغول أو عابر) = «حاول مرة أخرى»،
+      // حتى لا يُطلب من المستخدم حذف محفظته بسبب خطأ مؤقت
+      try { var k = await opts.deviceKey(); return typeof k === 'string' && k.length >= 40 ? k : null; }
+      catch (e) { var m = String((e && (e.message || e.code)) || ''); if (/DEVICE_KEY_LOST/.test(m)) return null; throw new Error('DEVICE_KEY_TEMP'); }
     }
     function keepPublic(box, old) { box.address = old.address; if (old.evmAddress) box.evmAddress = old.evmAddress; return box; }
 
@@ -435,8 +529,16 @@
       try { var g = JSON.parse((await storage().get(GUARD_KEY)) || 'null'); if (g) return g; } catch (e) {}
       return { fails: 0, until: 0 };
     }
-    async function openVault(pin) {
+    // محاولة واحدة في كل مرة: محاولات متوازية كانت تُحسب كلها خطأً واحداً فتتجاوز حد المحاولات
+    var vaultQ = Promise.resolve();
+    function openVault(pin) { var r = vaultQ.then(function () { return openVault0(pin); }); vaultQ = r.catch(function () {}); return r; }
+    async function openVault0(pin) {
       var g = await readGuard();
+      // حدّ نهائي: بعد 15 محاولة خاطئة لا يُقبل أي رمز، والطريق الوحيد كلمات الاسترجاع («نسيت الرمز»).
+      // يمنع تجاوز الحظر بتقديم ساعة الهاتف: تقديمها يختصر الانتظار لكنه لا يزيد عدد المحاولات
+      if (g.fails >= 15) throw new Error('PIN_EXHAUSTED');
+      // إرجاع الساعة للخلف بعد خطأ: نعيد بدء الحظر من الآن بدل قبوله
+      if (g.at && Date.now() < g.at && g.fails >= 5) { g.until = Date.now() + 3600000; g.at = Date.now(); await storage().set(GUARD_KEY, JSON.stringify(g)); }
       if (Date.now() < g.until) throw new Error('LOCKED_OUT');
       var raw = await storage().get(VAULT_KEY);
       if (!raw) throw new Error('NO_WALLET');
@@ -444,16 +546,19 @@
       var dk = await deviceKey();
       // سرّ الجهاز مفقود: ليس خطأ PIN، فلا يُحسب محاولة. الحل: الاستعادة بكلمات الاسترجاع
       if (box.dk && !dk) throw new Error('DEVICE_KEY_LOST');
+      // نسجّل المحاولة قبل فك التشفير: إغلاق التطبيق أثناء الفحص لا يمحوها، وتُصفَّر عند النجاح
+      await storage().set(GUARD_KEY, JSON.stringify({ fails: g.fails + 1, until: g.until, at: Date.now() }));
       try {
         var mnemonic = await decryptSecret(box, pin, dk);
-        if (g.fails) await storage().set(GUARD_KEY, JSON.stringify({ fails: 0, until: 0 }));
+        await storage().set(GUARD_KEY, JSON.stringify({ fails: 0, until: 0 }));
         // ترقية تلقائية: محفظة قديمة (PIN فقط) تُعاد بتشفير الجهاز بعد أول فتح ناجح
         if (dk && !box.dk) {
           try { var nb = keepPublic(await encryptSecret(mnemonic, pin, dk), box); await storage().set(VAULT_KEY, JSON.stringify(nb)); box = nb; } catch (e) {}
         }
         return { box: box, mnemonic: mnemonic };
       } catch (e) {
-        g.fails++;
+        g.fails++; g.at = Date.now();
+        if (g.fails >= 15) { await storage().set(GUARD_KEY, JSON.stringify(g)); throw new Error('PIN_EXHAUSTED'); }
         if (g.fails >= 5) g.until = Date.now() + Math.min(60000 * Math.pow(2, g.fails - 5), 3600000);
         await storage().set(GUARD_KEY, JSON.stringify(g));
         throw new Error(g.until ? 'LOCKED_OUT' : 'WRONG_PIN');
@@ -483,12 +588,36 @@
       return 'PENDING';
     }
 
+    // توقيع ثم بث: رقم المعاملة معروف قبل البث. إن ضاع رد البث (انقطاع الشبكة) لا نعرض خطأً يدفع المستخدم لإعادة الإرسال
+    // فيدفع مرتين: نبحث عن المعاملة في الشبكة، وإن لم تظهر بعد نعيدها «قيد التأكيد» ويتابعها السجل
+    async function tronBroadcast(tw, tx, isContract) {
+      var signed = await tw.trx.sign(tx), txid = signed.txID, url = net.explorer + txid, br = null;
+      try { br = await tw.trx.sendRawTransaction(signed); } catch (e) { br = null; }
+      if (br && (br.result || br.code === 'DUP_TRANSACTION_ERROR')) return { txid: txid, url: url, status: await waitForTx(txid, isContract) };
+      if (br && br.code && br.code !== 'SERVER_BUSY') throw new Error('TX_FAILED'); // رفض صريح من الشبكة: لم يُرسَل شيء
+      var st = await waitForTx(txid, isContract, 30000);
+      return { txid: txid, url: url, status: st, unsure: st === 'PENDING' };
+    }
+
     // مزوّد EVM لكل خادم عام، ونجرّب الخادم التالي عند الفشل
     var evmProviders = {};
     function evmProvider(c, url) {
       var ethers = E(), key = c.id + url;
       if (!evmProviders[key]) evmProviders[key] = new ethers.JsonRpcProvider(url, c.id, { staticNetwork: true, batchMaxCount: 1 });
       return evmProviders[key];
+    }
+    // B4: إيصال من خادم واحد لا يكفي لإعلان النجاح أو الفشل. خادم كاذب قد يُظهر «نجح» لتحويل لم يحدث،
+    // أو «فشل» لتحويل نجح فيعيده المستخدم ويدفع مرتين. نطلب خادمين متفقين، وإلا تبقى «قيد التأكيد»
+    async function evmReceiptAgreed(c, hash) {
+      var ok = 0, bad = 0;
+      for (var i = 0; i < c.rpcs.length; i++) {
+        var rc; try { rc = await evmProvider(c, c.rpcs[i]).getTransactionReceipt(hash); } catch (e) { continue; }
+        if (!rc) continue;
+        if (rc.status === 0) bad++; else ok++;
+        if (ok >= 2) return 'SUCCESS';
+        if (bad >= 2) return 'FAILED';
+      }
+      return null;
     }
     var EVM_REJECT = /insufficient funds|underpriced|below minimum|tip cap|fee too low|max fee per gas less than|nonce too low|nonce too high|execution reverted|CALL_EXCEPTION|exceeds allowance|exceeds balance/i;
     function rawOf(e) { return e ? String(e.shortMessage || e.message || '') + ' ' + String(e.info && e.info.error && e.info.error.message || '') : ''; }
@@ -556,9 +685,12 @@
     }
     function tronHex(tw, x) { x = String(x || ''); return (x.charAt(0) === 'T' ? tw.address.toHex(x) : x.replace(/^0x/, '41')).toLowerCase(); }
     async function verifyTronBridgeTx(tw, raw, q) {
+      // بلا عنوان عقد LI.FI الرسمي على ترون لا يمكن التأكد من العقد الذي نوافق عليه ونستدعيه: نرفض بدل الوثوق بردّ الخادم
+      if (!opts.lifiTron) throw new Error('BRIDGE_TRON_OFF');
       await checkTronBridgeTx(raw, { ownerHex: tronHex(tw, session.address), units: q.units, native: q.token.addr === TRX_LIFI,
         approvalHex: q.approval ? tronHex(tw, q.approval) : '', pinHex: opts.lifiTron ? tronHex(tw, opts.lifiTron) : '',
-        evmDest: q.toNet !== 'tron' ? session.evm.address : '' });
+        evmDest: q.toNet !== 'tron' ? session.evm.address : '', toChainId: q.toNet !== 'tron' ? EVM_CHAINS[q.toNet].id : null,
+        tokenHex: q.token.addr === TRX_LIFI ? '' : tronHex(tw, q.token.addr) });
     }
     // بث معاملة موقّعة. «already known» = بُثّت من قبل (نجاح). «nonce too low» لا تعني نجاحاً:
     // قد يكون الخادم أعطى رقم تسلسل قديماً، فنتأكد أن معاملتنا نفسها (بنفس الـ hash) موجودة، وإلا نرفض
@@ -589,9 +721,9 @@
       await evmBroadcast(c, signed, hash);
       for (var i = 0; i < (waitHard ? 30 : 13); i++) {
         await new Promise(function (r) { setTimeout(r, 3000); });
-        try { var rc = await evmCall(c, function (p) { return p.getTransactionReceipt(hash); });
-          if (rc) { if (rc.status === 0) throw new Error('TX_FAILED'); return hash; } }
-        catch (e) { if (e.message === 'TX_FAILED') throw e; }
+        var st = await evmReceiptAgreed(c, hash);
+        if (st === 'FAILED') throw new Error('TX_FAILED');
+        if (st === 'SUCCESS') return hash;
       }
       if (waitHard) throw new Error('APPROVE_PENDING');
       return hash;
@@ -660,10 +792,14 @@
       },
 
       // حفظ المحفظة مشفّرة برمز PIN
+      // «نسيت الرمز»: الكلمات تطابق المحفظة المحفوظة على هذا الجهاز؟ (لا نحذف شيئاً قبل التأكد)
+      mnemonicMatches: async function (m) {
+        try { var raw = await storage().get(VAULT_KEY); if (!raw) return false; return accountFromMnemonic(m).address === JSON.parse(raw).address; } catch (e) { return false; }
+      },
       saveWallet: async function (mnemonic, pin) {
         if (!/^\d{6}$/.test(pin)) throw new Error('PIN_FORMAT');
         var acc = accountFromMnemonic(mnemonic);
-        var box = await encryptSecret(normalizeMnemonic(mnemonic), pin, await deviceKey());
+        var box = await encryptSecret(normalizeMnemonic(mnemonic), pin, await deviceKey(true));
         box.address = acc.address; // العنوان عام، لا بأس بحفظه لعرض الرصيد قبل فتح القفل
         if (acc.evm) box.evmAddress = acc.evm.address;
         await storage().set(VAULT_KEY, JSON.stringify(box));
@@ -775,11 +911,15 @@
         var bal = await this.getBalances(session.address);
         if (units > bal.usdtUnits) throw new Error('INSUFFICIENT_USDT');
         if (bal.trxUnits < 5000000n) throw new Error('LOW_TRX_FOR_FEES');
+        // الرسوم الفعلية: من التقدير (+10% هامش). إن تعذّر التقدير نطلب 15 TRX على الأقل، حتى لا تفشل المعاملة OUT_OF_ENERGY ويحترق TRX
+        var self = this, est = await Promise.race([self.estimateTronFee(to, 'USDT').catch(function () { return null; }), new Promise(function (r) { setTimeout(function () { r(null); }, 10000); })]);
+        var need = est ? BigInt(Math.ceil(est.trx * 1.1 * 1e6)) : 15000000n;
+        if (bal.trxUnits < need) throw new Error('LOW_TRX_FOR_FEES');
         var tw = client(session.privateKey);
-        var contract = tw.contract(TRC20_ABI, net.usdt);
-        var txid = await contract.transfer(to, units.toString()).send({ feeLimit: FEE_LIMIT_SUN });
-        var status = await waitForTx(txid, true);
-        return { txid: txid, url: net.explorer + txid, status: status };
+        var built = await tw.transactionBuilder.triggerSmartContract(net.usdt, 'transfer(address,uint256)', { feeLimit: FEE_LIMIT_SUN },
+          [{ type: 'address', value: to }, { type: 'uint256', value: units.toString() }], session.address);
+        if (!built || !built.result || !built.result.result || !built.transaction) throw new Error('TX_FAILED');
+        return tronBroadcast(tw, built.transaction, true);
       },
 
       sendTRX: async function (to, amountStr) {
@@ -790,11 +930,9 @@
         var bal = await this.getBalances(session.address);
         if (units > bal.trxUnits) throw new Error('INSUFFICIENT_TRX');
         var tw = client(session.privateKey);
-        var res = await tw.trx.sendTransaction(to, Number(units));
-        var txid = res && (res.txid || (res.transaction && res.transaction.txID));
-        if (!res || !res.result || !txid) throw new Error('TX_FAILED');
-        var status = await waitForTx(txid, false);
-        return { txid: txid, url: net.explorer + txid, status: status };
+        var tx = await tw.transactionBuilder.sendTrx(to, Number(units), session.address);
+        if (!tx || !tx.txID) throw new Error('TX_FAILED');
+        return tronBroadcast(tw, tx, false);
       },
 
       // ===== خزنة السجل المشفّرة =====
@@ -856,6 +994,38 @@
         return fee >= MIN_FEE_SUN ? fee : 0n;
       },
 
+      // تقدير رسوم الشبكة لتبديل على SunSwap (بـ TRX) قبل التأكيد: طاقة التبديل نفسه (من محاكاة على العقد إن أمكن)،
+      // وموافقة USDT إن لم تكن موجودة، ونطاق معاملة العمولة. يُخصم ما في حسابك من طاقة ونطاق مجانيين.
+      // تقدير فقط: الشبكة قد تختلف قليلاً. approve = تشمل موافقة لأول مرة، simulated = الطاقة من محاكاة فعلية
+      estimateSwapFee: async function (direction, amountStr) {
+        var me = session ? session.address : await this.getAddress();
+        var units = toUnitsFloor(amountStr, 6), path = direction === 'TRX_USDT' ? [net.swap.wtrx, net.usdt] : [net.usdt, net.swap.wtrx];
+        var res = await readRetry(function (k) { return client(null, k).trx.getAccountResources(me); }).catch(function () { return {}; }) || {};
+        var params = await readRetry(function (k) { return client(null, k).trx.getChainParameters(); }).catch(function () { return []; }) || [];
+        var pv = function (key, d) { for (var i = 0; i < params.length; i++) if (params[i] && params[i].key === key && params[i].value) return Number(params[i].value); return d; };
+        var ePrice = pv('getEnergyFee', 100), bPrice = pv('getTransactionFee', 1000);
+        var approve = false, simulated = false, swapE = SWAP_ENERGY_FALLBACK, energy = 0, bw = 420;
+        if (direction === 'USDT_TRX') {
+          var al = await readRetry(function (k) { var tw = client(null, k); tw.setAddress(me); return tw.contract(TRC20_ABI, net.usdt).allowance(me, net.swap.router).call(); }).catch(function () { return null; });
+          approve = al == null || BigInt(al.toString()) < units;
+        }
+        if (!approve) { // المحاكاة تفشل بلا موافقة، فنكتفي حينها بالتقدير المحافظ
+          try {
+            var deadline = Math.floor(Date.now() / 1000) + 600, sim;
+            if (direction === 'TRX_USDT') sim = await readRetry(function (k) { return client(null, k).transactionBuilder.triggerConstantContract(net.swap.router, 'swapExactETHForTokens(uint256,address[],address,uint256)', { callValue: Number(units) },
+              [{ type: 'uint256', value: '1' }, { type: 'address[]', value: path }, { type: 'address', value: me }, { type: 'uint256', value: deadline }], me); });
+            else sim = await readRetry(function (k) { return client(null, k).transactionBuilder.triggerConstantContract(net.swap.router, 'swapExactTokensForETH(uint256,uint256,address[],address,uint256)', {},
+              [{ type: 'uint256', value: units.toString() }, { type: 'uint256', value: '1' }, { type: 'address[]', value: path }, { type: 'address', value: me }, { type: 'uint256', value: deadline }], me); });
+            var used = sim && sim.result && sim.result.result ? Number(sim.energy_used || 0) : 0;
+            if (used > 0) { swapE = Math.ceil(used * 1.15); simulated = true; }
+          } catch (e) { /* نبقى على التقدير المحافظ */ }
+        }
+        energy = swapE + (approve ? APPROVE_ENERGY : 0); if (approve) bw += 345;
+        if (this.feeEnabled()) bw += 270; // معاملة العمولة بعد التبديل: نطاق فقط
+        var sun = tronBurnSun(energy, bw, res, ePrice, bPrice);
+        return { trx: Math.ceil(sun / 1e4) / 100, energy: energy, approve: approve, simulated: simulated };
+      },
+
       quoteSwap: async function (direction, amountStr) {
         if (!(await this.swapSupported())) throw new Error('SWAP_UNAVAILABLE');
         var units = toUnitsFloor(amountStr, 6);
@@ -881,18 +1051,21 @@
         if (q.outUnits < minOut) throw new Error('PRICE_MOVED');
         var deadline = Math.floor(Date.now() / 1000) + 600;
         var bal = await this.getBalances(session.address);
+        // ما نتركه للرسوم: 15 TRX على الأقل، أو تقدير الرسوم (+10%) إن كان أكبر، حتى لا تفشل المعاملة OUT_OF_ENERGY ويحترق TRX بلا تبديل
+        var self = this, est = await Promise.race([self.estimateSwapFee(direction, amountStr).catch(function () { return null; }), new Promise(function (r) { setTimeout(function () { r(null); }, 10000); })]);
+        var keep = 15000000n; if (est && est.trx > 0) { var ek = BigInt(Math.ceil(est.trx * 1.1 * 1e6)); if (ek > keep) keep = ek; }
         var tw = client(session.privateKey);
         var router = tw.contract(ROUTER_ABI, net.swap.router);
         var txid;
         if (direction === 'TRX_USDT') {
           // نترك 15 TRX على الأقل للرسوم
           var feeIn = this.swapFeeUnits(direction, q.inUnits, minOut);
-          if (q.inUnits + feeIn + 15000000n > bal.trxUnits) throw new Error('INSUFFICIENT_TRX_SWAP');
+          if (q.inUnits + feeIn + keep > bal.trxUnits) throw new Error('INSUFFICIENT_TRX_SWAP');
           txid = await router.swapExactETHForTokens(minOut.toString(), q.path, session.address, deadline)
             .send({ callValue: Number(q.inUnits), feeLimit: FEE_LIMIT_SUN });
         } else {
           if (q.inUnits > bal.usdtUnits) throw new Error('INSUFFICIENT_USDT');
-          if (bal.trxUnits < 15000000n) throw new Error('LOW_TRX_FOR_FEES');
+          if (bal.trxUnits < keep) throw new Error('LOW_TRX_FOR_FEES');
           var usdt = tw.contract(TRC20_ABI, net.usdt);
           var allowance = BigInt((await usdt.allowance(session.address, net.swap.router).call()).toString());
           if (allowance < q.inUnits) {
@@ -992,15 +1165,21 @@
           return new ethers.Wallet(session.evm.privateKey).signTransaction(t);
         });
         var hash = ethers.Transaction.from(signed).hash;
-        await evmBroadcast(c, signed, hash);
+        try { await evmBroadcast(c, signed, hash); } catch (e) {
+          // رفض صريح (رصيد، nonce، سعر الغاز…): لم يُرسل شيء. غير ذلك (انقطاع/مهلة) قد تكون المعاملة وصلت:
+          // لا نعرض خطأً يدفع لإعادة التوقيع بـ nonce جديد والدفع مرتين، بل «قيد التأكيد» ويتابعها السجل
+          var m = String(e && (e.message || e.shortMessage)) + ' ' + String(e && e.code);
+          if (/NONCE_STALE|INSUFFICIENT_FUNDS|insufficient|UNDERPRICED|underpriced|CALL_EXCEPTION|revert|INVALID_ARGUMENT|exceeds/i.test(m)) throw e;
+          var seen = null; for (var k = 0; k < 6 && !seen; k++) { await new Promise(function (r) { setTimeout(r, 3000); }); seen = await evmCall(c, function (p) { return p.getTransaction(hash); }).catch(function () { return null; }); }
+          if (!seen) try { await evmBroadcast(c, signed, hash); } catch (e2) {} // نفس المعاملة الموقّعة (نفس nonce): لا تُدفع مرتين أبداً
+        }
         // انتظار التأكيد حتى ~40 ثانية
         var status = 'PENDING';
         for (var i = 0; i < 13; i++) {
           await new Promise(function (r) { setTimeout(r, 3000); });
-          try {
-            var rc = await evmCall(c, function (p) { return p.getTransactionReceipt(hash); });
-            if (rc) { if (rc.status === 0) throw new Error('TX_FAILED'); status = 'SUCCESS'; break; }
-          } catch (e) { if (e.message === 'TX_FAILED') throw e; }
+          var st2 = await evmReceiptAgreed(c, hash);
+          if (st2 === 'FAILED') throw new Error('TX_FAILED');
+          if (st2 === 'SUCCESS') { status = 'SUCCESS'; break; }
         }
         return { txid: hash, url: c.explorer + '/tx/' + hash, status: status };
       },
@@ -1084,7 +1263,8 @@
         var units = toUnitsFloor(amountStr, a.dec);
         if (units <= 0n) throw new Error('INVALID_AMOUNT');
         var maxU = Number(opts.bridgeMax || 2000);
-        if (/^(USDT|USDC)$/.test(sym) && Number(amountStr) > maxU) throw new Error('BRIDGE_MAX');
+        // نقارن بالوحدات المحسوبة لا بـ Number(النص): «2,500» كانت تعطي NaN فتتجاوز السقف
+        if (/^(USDT|USDC)$/.test(sym) && units > toUnitsFloor(String(maxU), a.dec)) throw new Error('BRIDGE_MAX');
         var fromAddr = fromNet === 'tron' ? session.address : session.evm && session.evm.address;
         var toAddr = toNet === 'tron' ? session.address : session.evm && session.evm.address;
         if (!fromAddr || !toAddr) throw new Error('LOCKED');
@@ -1100,6 +1280,9 @@
           if (!p.fee || e.message === 'BRIDGE_BUSY') throw e;
           delete p.fee; r = await lifi('/quote?' + new URLSearchParams(p).toString());
         }
+        // سقف بالدولار لكل العملات (لا USDT/USDC فقط): قيمة BNB أو ETH أو TRX تُقرأ من عرض الخدمة،
+        // وعرض بلا قيمة بالدولار لعملة متقلبة نرفضه بدل أن نتجاوز السقف دون علم
+        if (!/^(USDT|USDC)$/.test(sym)) { var fu = Number((r.estimate || {}).fromAmountUSD); if (!(fu > 0)) throw new Error('NO_ROUTE'); if (fu > maxU) throw new Error('BRIDGE_MAX'); }
         var est = r.estimate || {}, sum = function (xs) { return (xs || []).reduce(function (s, x) { return s + Number(x.amountUSD || 0); }, 0); };
         return { fromNet: fromNet, toNet: toNet, sym: sym, toSym: toSym, amount: amountStr, units: units, tool: (r.toolDetails && r.toolDetails.name) || r.tool || '',
           toAmount: fromUnits(BigInt(est.toAmount || 0), b.dec), toAmountMin: fromUnits(BigInt(est.toAmountMin || 0), b.dec),
@@ -1135,11 +1318,11 @@
               }
             }
           }
-          var signedT = await tw.trx.sign(raw, session.privateKey);
-          var res = await tw.trx.sendRawTransaction(signedT);
-          if (!res || res.result !== true) throw new Error('TX_FAILED');
-          txHash = res.txid || (res.transaction && res.transaction.txID) || raw.txID;
-          if ((await waitForTx(txHash, true)) === 'FAILED') throw new Error('TX_FAILED');
+          // نفس حماية الإرسال العادي: ضياع ردّ البث لا يعني الفشل، فنتحقق من الشبكة قبل إعلان الفشل
+          // (وإلا قد يعيد المستخدم النقل بعرض جديد فيُنقل المبلغ مرتين)
+          var bt = await tronBroadcast(tw, raw, true);
+          txHash = bt.txid;
+          if (bt.status === 'FAILED') throw new Error('TX_FAILED');
         } else {
           var c = EVM_CHAINS[q.fromNet], ethers = E();
           // قبل أي موافقة أو توقيع: الرصيد يكفي فعلاً (لا نضيّع رسوم موافقة على صفقة ستفشل)
@@ -1193,8 +1376,7 @@
             return info.result === 'FAILED' ? 'FAILED' : 'SUCCESS';
           }
           var c = EVM_CHAINS[netKey]; if (!c) return 'PENDING';
-          var rc = await evmCall(c, function (p) { return p.getTransactionReceipt(txid); });
-          return !rc ? 'PENDING' : rc.status === 0 ? 'FAILED' : 'SUCCESS';
+          return (await evmReceiptAgreed(c, txid)) || 'PENDING';
         } catch (e) { return 'PENDING'; }
       },
       bridgeStatus: async function (txid, fromNet, toNet) {
@@ -1204,7 +1386,8 @@
           // DONE/PARTIAL: وصل المبلغ لكن بعملة أخرى غير المطلوبة (مثل نسخة مجسّرة من USDC). نعيد رمزها وخاناتها
           // حتى لا يُقرأ المبلغ بخانات العملة المطلوبة فيظهر رقم خاطئ، ويعرف المستخدم ما وصله فعلاً
           var rt = r.receiving && r.receiving.token || {};
-          return { status: s, link: r.lifiExplorerLink || '', received: r.receiving && r.receiving.amount ? r.receiving.amount : '',
+          return { status: s, link: /^https:\/\/(scan|explorer)\.li\.fi\//.test(String(r.lifiExplorerLink || '')) ? r.lifiExplorerLink : '', // رابط من ردّ الخادم: نقبل مستكشف LI.FI فقط
+            received: r.receiving && r.receiving.amount ? r.receiving.amount : '',
             partial: r.status === 'DONE' && r.substatus === 'PARTIAL', recvSym: rt.symbol || '', recvDec: rt.decimals != null ? Number(rt.decimals) : null, recvAddr: rt.address || '' };
         } catch (e) { return { status: 'PENDING', link: '' }; }
       },
@@ -1304,9 +1487,13 @@
     INVALID_AMOUNT: 'المبلغ غير صحيح. للكسور استخدم النقطة، مثل 1.5',
     AMOUNT_TOO_SMALL: 'المبلغ صغير جداً لهذه العملة. اكتب مبلغاً أكبر',
     TOO_MANY_DECIMALS: 'عدد الخانات العشرية أكبر من المسموح لهذه العملة. اكتب رقماً أقل خانات',
+    DEVICE_KEY_TEMP: 'تعذّر الوصول لمفتاح الحماية في هاتفك مؤقتاً. أغلق التطبيق وافتحه، ثم حاول مرة أخرى. محفظتك سليمة ولا تحذفها',
     DEVICE_KEY_LOST: 'تعذّر الوصول لمفتاح الحماية المحفوظ في هاتفك (يحدث بعد إعادة ضبط الهاتف أو نقل البيانات). احذف المحفظة من الأمان واستعدها بكلماتك الـ 12، فأموالك آمنة على الشبكة',
     WRONG_PIN: 'رمز القفل غير صحيح',
     LOCKED_OUT: 'محاولات كثيرة خاطئة. انتظر قليلاً ثم حاول مجدداً',
+    BRIDGE_TRON_OFF: 'النقل من شبكة ترون متوقف مؤقتاً للصيانة. يمكنك النقل من الشبكات الأخرى',
+    GAS_TOO_HIGH: 'رسوم الشبكة مرتفعة بشكل غير طبيعي الآن، فأوقفنا العملية لحماية رصيدك. حاول بعد قليل',
+    PIN_EXHAUSTED: 'تجاوزت عدد المحاولات المسموح. لحماية أموالك افتح المحفظة بكلمات الاسترجاع من «نسيت الرمز؟»',
     PIN_FORMAT: 'رمز القفل يجب أن يكون 6 أرقام',
     NO_WALLET: 'لا توجد محفظة على هذا الجهاز',
     LOCKED: 'أُقفلت المحفظة للحماية. أدخل رمزك لفتحها ثم أعد المحاولة',
@@ -1327,7 +1514,7 @@
     PRICE_MOVED: 'تغيّر السعر أكثر من الحد المسموح. راجع المبلغ الجديد وحاول مجدداً',
     APPROVE_PENDING: 'لم تُؤكَّد الموافقة بعد على الشبكة. انتظر دقيقة ثم أعد التبديل',
     BAD_ESCROW: 'بيانات عقد الضمان غير صحيحة. حدّث الطلب، وإن تكرر تواصل مع الدعم',
-    INSUFFICIENT_TRX_SWAP: 'رصيد TRX غير كافٍ. يجب أن يبقى 15 TRX على الأقل للرسوم',
+    INSUFFICIENT_TRX_SWAP: 'رصيد TRX غير كافٍ لهذا المبلغ مع رسوم الشبكة. يجب أن يبقى 15 TRX على الأقل للرسوم، وأكثر إن كانت الرسوم المقدّرة أعلى',
     TRONWEB_NOT_LOADED: 'تعذّر تحميل مكتبة الشبكة'
   };
   function errorText(e) {
@@ -1352,7 +1539,7 @@
   }
 
   var api = {
-    normalizeAddress: normalizeAddress,
+    normalizeAddress: normalizeAddress, tronBurnSun: tronBurnSun,
     evmFees: evmFees, checkBridgeQuote: checkBridgeQuote, checkTronBridgeTx: checkTronBridgeTx, parseTronTrigger: parseTronTrigger,
     EVM_CHAINS: EVM_CHAINS,
     evmFromMnemonic: evmFromMnemonic,

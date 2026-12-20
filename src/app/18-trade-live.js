@@ -49,7 +49,7 @@
       var sym = lvSym(d.s); if (!sym) return;
       var c = Number(d.c), o = Number(d.o);
       if (!(c > 0)) return;
-      TR.tick[sym] = { p: c, chg: o > 0 ? (c - o) / o * 100 : (TR.tick[sym] || {}).chg, hi: Number(d.h), lo: Number(d.l), vol: Number(d.q) };
+      TR.tick[sym] = { p: c, chg: o > 0 ? (c - o) / o * 100 : (TR.tick[sym] || {}).chg, hi: Number(d.h), lo: Number(d.l), vol: Number(d.q), at: Date.now() };
       TR.tickAt = Date.now(); TR.tickTried = true; LV.dirty = true;
     } else if (d.e === 'kline' && d.k) {
       var k = d.k, ks = lvSym(d.s);

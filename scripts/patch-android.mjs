@@ -1,7 +1,7 @@
 // يُشغَّل بعد `npx cap add android`
 // يمنع لقطات الشاشة وتسجيلها في التطبيق كله (FLAG_SECURE)،
 // ويخفي محتوى التطبيق في قائمة التطبيقات الأخيرة.
-import { readFileSync, writeFileSync, existsSync, cpSync, copyFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, cpSync, copyFileSync, mkdirSync } from 'node:fs';
 
 const cfg = JSON.parse(readFileSync('capacitor.config.json', 'utf8'));
 const pkg = cfg.appId;
@@ -68,6 +68,10 @@ if (!xml.includes('android.permission.SCHEDULE_EXACT_ALARM')) xml = xml.replace(
 xml = xml.replace(/android:allowBackup="true"/, 'android:allowBackup="false"');
 if (!xml.includes('android:allowBackup')) xml = xml.replace(/<application\b/, '<application android:allowBackup="false"');
 if (!xml.includes('android:fullBackupContent')) xml = xml.replace(/<application\b/, '<application android:fullBackupContent="false"');
+// أندرويد 12+: يتجاهل allowBackup لنقل الجهاز إلى جهاز، فنمنع النسخ السحابي والنقل صراحة
+if (!xml.includes('android:dataExtractionRules')) xml = xml.replace(/<application\b/, '<application android:dataExtractionRules="@xml/data_extraction_rules"');
+mkdirSync('android/app/src/main/res/xml', { recursive: true });
+writeFileSync('android/app/src/main/res/xml/data_extraction_rules.xml', '<?xml version="1.0" encoding="utf-8"?>\n<data-extraction-rules>\n  <cloud-backup>\n    <exclude domain="root" path="." />\n    <exclude domain="file" path="." />\n    <exclude domain="database" path="." />\n    <exclude domain="sharedpref" path="." />\n    <exclude domain="external" path="." />\n  </cloud-backup>\n  <device-transfer>\n    <exclude domain="root" path="." />\n    <exclude domain="file" path="." />\n    <exclude domain="database" path="." />\n    <exclude domain="sharedpref" path="." />\n    <exclude domain="external" path="." />\n  </device-transfer>\n</data-extraction-rules>\n');
 writeFileSync(manifest, xml);
 console.log('AndroidManifest patched (ML Kit barcode_ui, CAMERA, USE_BIOMETRIC, allowBackup=false)');
 

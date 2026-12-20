@@ -8,7 +8,7 @@ ME='TQ7mZ4bR8xLkP2vN9cW3jH5sD6fGa19xKf'; SELLER='TSe'+'A'*31; BUYER2='TBu'+'A'*3
 DEP='TDepZ4bR8xLkP2vN9cW3jH5sD6fGa19xKf'
 import datetime as _dt
 _ago=lambda m:(_dt.datetime.now(_dt.timezone.utc)-_dt.timedelta(minutes=m)).strftime('%Y-%m-%dT%H:%M:%SZ')
-st={'profile':None,'rate':{'sdg_per_usdt':2700,'band_pct':3},'banned':[],'offers':[{'id':'of1','network':'BEP20','seller':SELLER,'price_sdg':2700,'min_usdt':10,'max_usdt':200,'available_usdt':150,'pay_window_min':15,'created_at':'2026-10-24T08:00:00Z','seller_profile':{'nickname':'ود_الخرطوم','trades_completed':12,'disputes_lost':0,'verified':True,'completion':92.3,'last_seen':_ago(0.5)}},{'id':'of2','network':'BEP20','seller':SELLER,'price_sdg':2710,'min_usdt':300,'max_usdt':900,'available_usdt':900,'pay_window_min':30,'created_at':'2026-10-24T08:00:00Z','seller_profile':{'nickname':'تاجر_كبير','trades_completed':3,'disputes_lost':0,'verified':True,'completion':None,'last_seen':_ago(26)}},{'id':'oldtron','network':'TRC20','seller':SELLER,'price_sdg':2705,'min_usdt':10,'max_usdt':100,'available_usdt':100,'pay_window_min':15,'created_at':'2026-10-20T08:00:00Z','seller_profile':{'nickname':'بائع_ترون_قديم','trades_completed':1,'disputes_lost':0,'verified':True,'completion':None}}],
+st={'profile':None,'rate':{'sdg_per_usdt':2700,'band_pct':3},'banned':[],'offers':[{'id':'of1','network':'BEP20','seller':SELLER,'price_sdg':2700,'min_usdt':10,'max_usdt':200,'available_usdt':150,'pay_window_min':15,'created_at':'2026-10-24T08:00:00Z','seller_profile':{'nickname':'ود_الخرطوم','trades_completed':12,'disputes_lost':0,'verified':True,'completion':92.3,'last_seen':_ago(0.5)}},{'id':'of2','network':'BEP20','seller':SELLER,'price_sdg':2710,'min_usdt':300,'max_usdt':900,'available_usdt':900,'pay_window_min':30,'created_at':'2026-10-24T08:00:00Z','seller_profile':{'nickname':'تاجر_كبير','trades_completed':3,'disputes_lost':0,'verified':True,'completion':None,'release_min':4,'last_seen':_ago(26)}},{'id':'oldtron','network':'TRC20','seller':SELLER,'price_sdg':2705,'min_usdt':10,'max_usdt':100,'available_usdt':100,'pay_window_min':15,'created_at':'2026-10-20T08:00:00Z','seller_profile':{'nickname':'بائع_ترون_قديم','trades_completed':1,'disputes_lost':0,'verified':True,'completion':None}}],
     'buyads':[{'id':'bd1','network':'BEP20','side':'buy','seller':BUYER2,'price_sdg':2690,'min_usdt':10,'max_usdt':100,'available_usdt':100,'pay_window_min':15,'created_at':'2026-10-24T08:00:00Z','seller_profile':{'nickname':'مشتري_جاد','trades_completed':5,'verified':True,'completion':100}}],'mine':[],'orders':{},'msgs':{},'signed':0,'kyc':None,'bal':{'usdt':'80','trx':'20.00'},'deposit_seen':False}
 st['orders']['sell1']={'id':'sell1','offer_id':'myof','seller':ME,'buyer':BUYER2,'amount_usdt':30,'price_sdg':2700,'total_sdg':81000,'fee_usdt':0.15,'status':'awaiting_deposit','deposit_address':DEP,'deposit_amount':30.5,'created_at':'2026-10-24T08:05:00Z','buyer_profile':{'nickname':'مشترٍ'},'seller_profile':{'nickname':'أنا'}}
 TR={('buyer','mark_paid'):(['funded'],'paid'),('buyer','dispute'):(['paid'],'disputed'),('seller','release'):(['funded','paid'],'released'),('buyer','cancel'):(['awaiting_deposit'],'cancelled'),('seller','cancel'):(['awaiting_deposit'],'cancelled')}
@@ -21,12 +21,16 @@ def view(o):
   return {'order':v,'role':role,'messages':st['msgs'].get(o['id'],[])}
 async def handler(route):
   b=json.loads(route.request.post_data)
-  if 'action' in b: a,p=b['action'],{'side':b.get('side')}
+  if 'action' in b: a,p=b['action'],{'side':b.get('side'),'address':b.get('address')}
   else:
     m=json.loads(b['message']); assert m['address']==ME and b['signature'].startswith('0x'); st['signed']+=1; a,p=m['action'],m['params']
   def ok(d): return route.fulfill(status=200,json=d)
   def err(c): return route.fulfill(status=400,json={'error':c})
   r=st['rate']; rg={'min':round(r['sdg_per_usdt']*(1-r['band_pct']/100),2),'max':round(r['sdg_per_usdt']*(1+r['band_pct']/100),2)}
+  if a=='trader.get':
+    assert p['address']==SELLER, p
+    sp=dict(st['offers'][0]['seller_profile'],rating={'up':19,'total':20,'pct':95},release_min=3,trades_30d=9,joined_at='2026-03-01T00:00:00Z')
+    return await ok({'address':SELLER,'profile':sp,'offers':[dict(st['offers'][0],seller_profile=sp)]})
   if a=='offers.list': return await ok({'offers':st['buyads'] if p.get('side')=='buy' else st['offers'],'fee_bps':50,'net_fee':'1','min_trade':10,'rate':r,'range':rg})
   if not st['profile']: st['profile']={'address':ME,'nickname':'مستخدم-'+ME[-4:],'verify_status':'none'}
   if a=='vault.put': st['vault']=p['blob']; return await ok({'ok':True})
@@ -52,6 +56,24 @@ async def handler(route):
   if a=='balance.check': st['bal_net']=p.get('network'); return await ok({**st['bal'],'network':p.get('network'),'bnb':'0.01','min_bnb':'0.0003'})
   if a=='admin.offers': return await ok({'range':{'min':11640,'max':12360},'offers':[o for o in [{'id':'of1','side':'sell','nickname':'سامي','price_sdg':12000,'available_usdt':'50','min_usdt':'5','max_usdt':'50','network':'BEP20','hidden':None},{'id':'of2','side':'sell','nickname':'قديم','price_sdg':10000,'available_usdt':'20','min_usdt':'5','max_usdt':'20','network':'BEP20','hidden':'PRICE_OUT_OF_RANGE','last_seen':None}] if o['id'] not in st.setdefault('stopped',[])]})
   if a=='admin.offer.stop': st.setdefault('stopped',[]).append(p['id']); st['stop_reason']=p.get('reason'); return await ok({'ok':True})
+  if a=='admin.user.find': st['uq']=p['q']; return await ok({'users':[{'address':BUYER2,'nickname':'علي','verify_status':'approved','trades_completed':7,'banned':False}]})
+  if a=='admin.user.get': return await ok({'user':{'address':BUYER2,'nickname':'علي','full_name':'علي أحمد','phone':'0912345678','bankak_account':'1234567','verify_status':st.get('u2vs','approved'),'restricted_until':st.get('u2r'),'restrict_reason':st.get('u2rr'),'trades_completed':7,'disputes_lost':0,'cancels':1,'banned':False},'offers':[{'id':'o9','side':'sell','price_sdg':12000,'active':True}],'orders':[],'open_disputes':0})
+  if a=='admin.verify.revoke': st['revoke']=p; st['u2vs']='rejected'; return await ok({'ok':True})
+  if a=='admin.orders':
+    st.setdefault('olog',[]).append(p.get('status'))
+    rows=[] if p.get('status')=='disputed' else [{'id':'L1','status':'released','amount_usdt':10,'total_sdg':120000,'buyer':BUYER2,'seller':'T'+'s'*33,'network':'BEP20','created_at':'2026-11-27T10:00:00Z','buyer_nick':'علي','seller_nick':'علوش'},{'id':'L2','status':'cancelled','amount_usdt':5,'total_sdg':60000,'buyer':BUYER2,'seller':'T'+'s'*33,'network':'BEP20','created_at':'2026-12-02T10:00:00Z','buyer_nick':'علي','seller_nick':'علوش'}]
+    return await ok({'orders':rows})
+  if a=='admin.cfg.get': return await ok(st.setdefault('cfg',{'fee_bps':50,'min_usdt':10,'max_window':60}))
+  if a=='admin.cfg.set': st['cfg']={'fee_bps':p['fee_bps'],'min_usdt':p['min_usdt'],'max_window':p['max_window']}; return await ok(st['cfg'])
+  if a=='admin.audit': return await ok({'rows':[{'event':'admin_cfg_set','actor':ME,'actor_nick':'المشرف','detail':{'after':st.get('cfg',{'fee_bps':50,'min_usdt':10,'max_window':60})},'created_at':'2026-12-11T10:00:00Z','order_id':None},{'event':'admin_verify_revoke','actor':ME,'detail':{'address':BUYER2,'reason':'بيانات غير مطابقة'},'created_at':'2026-12-11T09:00:00Z','order_id':None}]})
+  if a=='broadcast.get': st['bc_hits']=st.get('bc_hits',0)+1; return await ok({'broadcast':st.get('bc')})
+  if a=='admin.broadcast':
+    if not p.get('text'): st['bc']=None; return await ok({'broadcast':None})
+    assert p['hours'] in (6,24,72,168); st['bc']={'id':'b'+str(len(p['text'])),'text':p['text'],'until':'2099-01-01T00:00:00Z'}; return await ok({'broadcast':st['bc']})
+  if a=='admin.restrict':
+    st['restrict']=dict(p)
+    if p['days']>0 and len(p.get('reason','').strip())<3: return await err('REASON_REQUIRED')
+    st['u2r']='2099-01-01T00:00:00Z' if p['days']>0 else None; st['u2rr']=p.get('reason') if p['days']>0 else None; return await ok({'ok':True})
   if a=='admin.queue': return await ok({'orders':[]})
   if a=='offer.create':
     st['last_offer']=dict(p)
@@ -111,7 +133,7 @@ async def main():
       w=await pg.evaluate("Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth")
       bad=await pg.evaluate('''Array.from(document.querySelectorAll('.screen.active *')).filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&(r.right>window.innerWidth+1||r.left<-1)}).slice(0,3).map(e=>e.tagName+'#'+e.id+'.'+e.className)''')
       assert w<=0 and not bad, (name,w,bad); step('لا شيء يخرج عن الشاشة (360px): '+name)
-    await pg.click('[data-go=create]'); await pg.click('#reveal'); await pg.check('#agree'); await pg.click('#backup-next')
+    await pg.click('[data-go=create]'); await pg.click('#reveal'); _qw=await pg.eval_on_selector_all('#words .mono','e=>e.map(x=>x.textContent)'); await pg.check('#agree'); await pg.click('#backup-next'); await pg.evaluate("ws=>document.querySelectorAll('#quiz [data-q]').forEach(r=>[...r.querySelectorAll('.chip')].find(b=>b.textContent===ws[+r.dataset.q]).click())", _qw); await pg.click('#quiz-ok')
     await pin('123456'); await pin('123456'); await pg.wait_for_timeout(1200); await pg.click('#intro-ok')
     for _ in range(20):
       if st.get('push'): break
@@ -121,16 +143,60 @@ async def main():
     assert len(st['push'])==n0; step('نفس الرمز لا يُعاد تسجيله في كل فتح')
     # السوق
     await pg.click('.tab[data-tab=p2p]'); await pg.wait_for_timeout(800)
-    t=await pg.inner_text('#p2p-list'); assert 'ود_الخرطوم' in t and '2,700' in t and 'موثّق' in t and 'إتمام 92.3%' in t and 'بنكك' in t, t; step('بطاقات بأسلوب Binance: موثّق، نسبة الإتمام، بنكك')
+    t=await pg.inner_text('#p2p-list'); assert 'ود_الخرطوم' in t and '2,700' in t and 'موثّق' in t and 'إتمام 92.3%' in t and 'بنكك' not in t and 'BNB Chain' not in t, t; step('بطاقات: موثّق، نسبة الإتمام، بلا وسوم الشبكة وبنكك المكررة')
     assert 'متصل الآن' in t and 'آخر ظهور قبل 26 د' in t and await pg.locator('#p2p-list .pdot.on').count()==1, t; step('آخر ظهور: «متصل الآن» بنقطة خضراء و«آخر ظهور قبل 26 د»')
     assert 'بائع_ترون_قديم' not in t; step('إعلانات TRON القديمة لا تظهر في السوق')
     await pg.fill('#p2p-amt','500'); t=await pg.inner_text('#p2p-list'); assert 'تاجر_كبير' in t and 'ود_الخرطوم' not in t; step('فلترة الإعلانات حسب الكمية')
     await pg.fill('#p2p-amt','')
     await pg.wait_for_timeout(600)
+    # تصميم 4: الترتيب. أحسن سعر (الأرخص أولاً) هو الافتراضي، ثم أسرع تحرير، ثم أكتر صفقات
+    names=lambda: pg.eval_on_selector_all('#p2p-list .ad-top b','e=>e.map(x=>x.textContent)')
+    n=await names(); assert n.index('ود_الخرطوم')<n.index('تاجر_كبير'), n; step('ترتيب افتراضي بأحسن سعر')
+    # الترتيب زر صغير يفتح قائمة (بعد 1.0.14): يفتح، لا يخرج عن الشاشة، ويقفل بالاختيار
+    async def sort(k):
+      await pg.click('#p2p-sort-btn'); await pg.wait_for_selector('#p2p-sort:not([hidden])'); await pg.click(f'[data-p2psort={k}]')
+      assert await pg.is_hidden('#p2p-sort') and await pg.get_attribute('#p2p-sort-btn','aria-expanded')=='false'
+    await pg.click('#p2p-sort-btn'); assert await pg.get_attribute('#p2p-sort-btn','aria-expanded')=='true'; await pg.wait_for_timeout(300); await no_overflow('قائمة الترتيب مفتوحة')
+    await pg.keyboard.press('Escape'); assert await pg.is_hidden('#p2p-sort'); step('قائمة الترتيب تفتح وتقفل بـ Esc')
+    await sort('fast'); assert await pg.text_content('#p2p-sort-l')=='أسرع تحرير'; n=await names(); assert n.index('تاجر_كبير')<n.index('ود_الخرطوم'), n; step('ترتيب بأسرع تحرير')
+    await sort('trades'); n=await names(); assert n.index('ود_الخرطوم')<n.index('تاجر_كبير'), n; step('ترتيب بأكتر صفقات')
+    assert 'يحرّر خلال ~4 د' not in await pg.inner_text('#p2p-list'); await sort('fast')
+    assert 'يحرّر خلال ~4 د' in await pg.inner_text('#p2p-list'); step('زمن التحرير يظهر في الكرت عند الترتيب بأسرع تحرير')
+    await sort('price')
+    # ملف التاجر: الضغط على الاسم يفتح سمعته كاملة وإعلاناته
+    t=await pg.inner_text('#p2p-list'); assert '👍' not in t and 'عضو منذ' not in t, t; step('الكرت مختصر: التقييم وتاريخ الانضمام في الملف')
+    await pg.click('#p2p-list .ad-who >> nth=0'); await pg.wait_for_timeout(800)
+    assert await vis('s-p2p-trader'); t=await pg.inner_text('#s-p2p-trader')
+    assert 'ود_الخرطوم' in t and 'موثّق' in t and '92.3%' in t and '👍 95% (20)' in t and '~3 د' in t and '9 صفقة' in t and 'عضو منذ' in t and 'إعلاناته (1)' in t and 'متصل الآن' in t, t
+    step('ملف التاجر: التقييم، زمن التحرير، صفقات 30 يوماً، تاريخ الانضمام وإعلاناته')
+    assert await pg.locator('#tr-ads .ad-who').count()==0 and await pg.locator('#tr-ads .ad-go').count()==1; step('إعلانات التاجر في ملفه بزر الشراء')
+    await no_overflow('ملف التاجر')
+    if len(sys.argv)>2: await pg.screenshot(path=sys.argv[2]+'/p2p-trader.png', full_page=True)
+    await pg.click('#s-p2p-trader [data-back]'); await pg.wait_for_timeout(400)
+    assert await vis('s-p2p'); step('الرجوع من الملف للسوق')
+    # تصميم 1: زر «+ إعلان» في الرأس، وما بيغطي زر الشراء
+    hit=await pg.evaluate("(()=>{const b=document.querySelector('#p2p-list .ad-go');b.scrollIntoView({block:'center'});const r=b.getBoundingClientRect();const e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return b.contains(e)})()")
+    assert hit and await pg.evaluate("getComputedStyle(document.getElementById('p2p-new-btn')).position")!='fixed'; step('زر «+ إعلان» فوق، وزر الشراء ظاهر بلا غطاء')
+    # تصميم 2 و6: التنبيه سطر واحد يفتح بالضغط، و«طلباتي» مكتوبة
+    assert 'طلباتي' in await pg.inner_text('#p2p-orders-btn'); step('زر «طلباتي» مكتوب')
+    await pg.click('#p2p-hint'); assert await pg.get_attribute('#p2p-hint','aria-expanded')=='true'; await pg.click('#p2p-hint'); step('التنبيه يفتح ويقفل بالضغط')
     assert '2,700' in await pg.inner_text('#p2p-rate-val') and '2,619' in await pg.inner_text('#p2p-rate-range'); step('بطاقة سعر الصرف المرجعي والنطاق')
     assert 'مستخدم-' in await pg.inner_text('#p2p-nick-btn'); step('اسم تلقائي بدون سؤال المستخدم')
     await no_overflow('السوق')
     if len(sys.argv)>2: await pg.screenshot(path=sys.argv[2]+'/p2p.png')
+    # الشراء من إعلان بيع يتطلب التوثيق: البائع يطابق اسم المشتري الموثّق باسم المحوِّل في بنكك
+    await pg.click('#p2p-list button:text-is("شراء")'); await pg.wait_for_timeout(800)
+    assert await vis('s-p2p-verify') and not await vis('s-p2p-buy'); step('لا شراء قبل التوثيق: يفتح شاشة التوثيق')
+    await pg.click('#s-p2p-verify [data-back]'); await pg.wait_for_timeout(300)
+    # حساب جديد (صفقتان): أقصى صفقة 20 USDT
+    st['profile'].update({'verify_status':'approved','full_name':'محمد أحمد علي','trades_completed':2})
+    await pg.click('#p2p-list button:text-is("شراء")'); await pg.wait_for_timeout(800)
+    assert await vis('s-p2p-buy') and 'محمد أحمد علي' in await pg.inner_text('#buy-sellnote') and '20 USDT' in await pg.inner_text('#buy-sellnote'); step('المشتري يعرف أن البائع سيرى اسمه الموثّق، وسقف الحساب الجديد')
+    assert 'و 20' in await pg.inner_text('#buy-range'); await pg.fill('#buy-amt','50'); assert await pg.is_disabled('#buy-go'); step('سقف 20 USDT للحساب الجديد')
+    await pg.click('#s-p2p-buy [data-back]'); await pg.wait_for_timeout(300)
+    st['profile']['trades_completed']=5
+    # التطبيق يحفظ ملفك مؤقتاً: حفظ الاسم يعيد جلبه فيرى الصفقات الخمس
+    await pg.click('#p2p-nick-btn'); await pg.wait_for_timeout(300); await pg.click('#nick-go'); await pg.wait_for_timeout(1000)
     await pg.click('#p2p-list button:text-is("شراء")'); assert await vis('s-p2p-buy'); step('فتح شاشة الشراء')
     if len(sys.argv)>2: await pg.wait_for_timeout(300); await pg.screenshot(path=sys.argv[2]+'/p2p-buy.png', full_page=True)
     await pg.fill('#buy-amt','5'); assert await pg.is_disabled('#buy-go'); step('رفض كمية أقل من حد الإعلان')
@@ -171,16 +237,16 @@ async def main():
     assert await pg.locator('#oc-quick .qrep').count()>=2; step('ردود سريعة حسب الدور والمرحلة')
     if len(sys.argv)>2: await pg.wait_for_timeout(300); await pg.screenshot(path=sys.argv[2]+'/p2p-chat.png')
     await pg.click('#oc-order'); await pg.wait_for_timeout(400); assert await vis('s-order') and await pg.is_hidden('#ord-cc-n'); step('العودة لتفاصيل الطلب، ولا شارة غير مقروء بعد القراءة')
-    await pg.click('#ord-actions button:text-is("حوّلت المبلغ عبر بنكك")'); await pg.wait_for_timeout(300)
+    await pg.click('#ord-actions button:has-text("حوّلت المبلغ عبر بنكك")'); await pg.wait_for_timeout(300)
     assert await vis('ask-sheet'); await pg.click('#ask-no'); await pg.wait_for_timeout(400)
     assert st['orders']['buy1']['status']=='funded'; step('التراجع في نافذة التأكيد لا يرسل شيئاً')
     await pg.set_input_files('#rcpt-file',files=[{'name':'r.png','mimeType':'image/png','buffer':png(700,1200)}]); await pg.wait_for_timeout(1500)
     assert st['orders']['buy1'].get('receipts')==1; step('رفع إيصال بنكك')
     if len(sys.argv)>2: await pg.wait_for_timeout(400); await pg.screenshot(path=sys.argv[2]+'/p2p-receipt.png', full_page=True)
-    await pg.click('#ord-actions button:text-is("حوّلت المبلغ عبر بنكك")'); await pg.click('#ask-yes'); await pg.wait_for_timeout(1000)
+    await pg.click('#ord-actions button:has-text("حوّلت المبلغ عبر بنكك")'); await pg.click('#ask-yes'); await pg.wait_for_timeout(1000)
     assert st['orders']['buy1']['status']=='paid' and 'بانتظار تحرير البائع' in await pg.inner_text('#ord-status'); step('تأكيد الدفع')
     if len(sys.argv)>2: await pg.wait_for_timeout(400); await pg.screenshot(path=sys.argv[2]+'/p2p-waiting.png', full_page=True)
-    await pg.click('#ord-actions button:text-is("فتح نزاع")'); await pg.click('#ask-yes'); await pg.wait_for_timeout(300)
+    await pg.click('#ord-actions button:has-text("فتح نزاع")'); await pg.click('#ask-yes'); await pg.wait_for_timeout(300)
     assert st['orders']['buy1']['status']=='paid'; step('النزاع يتطلب كتابة السبب')
     await pg.fill('#ask-in','البائع لا يرد'); await pg.click('#ask-yes'); await pg.wait_for_timeout(1000)
     assert st['orders']['buy1']['status']=='disputed' and st['orders']['buy1']['dispute_reason']=='البائع لا يرد'; step('فتح نزاع مع السبب')
@@ -201,7 +267,7 @@ async def main():
     await btn.click(); await pin('123456'); await pg.wait_for_timeout(6000)
     bz=await pg.evaluate('window.__busy'); assert bz and bz[0][0] and bz[0][1] and 'جارٍ الإيداع' in bz[0][2] and bz[0][3]=='not-allowed', bz; step('زر الإيداع أثناء الإرسال: معطّل ومؤشر دوّار و«جارٍ الإيداع…»')
     log=await pg.evaluate('window.__log'); assert ['USDT',DEP,'30500000'] in log, log; step('إيداع 30.5 USDT من المحفظة إلى عنوان الضمان بعد الرمز')
-    st['deposit_seen']=True; await pg.click('#ord-actions button:text-is("تحقق من الإيداع")'); await pg.wait_for_timeout(1000)
+    st['deposit_seen']=True; await pg.click('#ord-actions button:has-text("تحقق من الإيداع")'); await pg.wait_for_timeout(1000)
     assert 'بانتظار دفع المشتري' in await pg.inner_text('#ord-status'); step('تأكيد الحجز')
     assert not await vis('ord-bank'); step('البائع لا يرى بطاقة "حوّل إلى" الخاصة بالمشتري')
     await pg.click('#ord-actions button:has-text("حرّر USDT")'); await pg.click('#ask-yes'); await pin('123456'); await pg.wait_for_timeout(1500)
@@ -227,6 +293,7 @@ async def main():
     await pg.click('#s-order [data-back]'); await pg.click('#orders-list button:has-text("شراء 50")') if await vis('s-p2p-orders') else None; await pg.wait_for_timeout(1000)
     if len(sys.argv)>2: await pg.wait_for_timeout(400); await pg.screenshot(path=sys.argv[2]+'/p2p-success.png', full_page=True)
     # إعلان جديد
+    st['profile'].update({'verify_status':'none','full_name':None,'trades_completed':5})  # نعود لحساب غير موثّق لاختبار تدفق التوثيق كاملاً
     await pg.click('#s-order [data-back]'); await pg.click('#s-p2p-orders [data-back]'); await pg.click('#p2p-new-btn'); await pg.wait_for_timeout(800)
     assert await vis('s-p2p-verify') and not await vis('s-p2p-new'); step('لا إعلان قبل التوثيق: يفتح شاشة التوثيق')
     await no_overflow('التوثيق')
@@ -240,6 +307,8 @@ async def main():
     await pg.click('#s-p2p-verify [data-back]'); await pg.click('#p2p-admin-btn'); await pg.wait_for_timeout(600)
     await pg.click('#adm-verify'); await pg.wait_for_timeout(800)
     t=await pg.inner_text('#adm-verify-list'); assert 'محمد أحمد علي' in t and 'منها محفظة محظورة' in t, t; step('طلب توثيق ببيانات مكررة في محفظة محظورة: تحذير واضح للمشرف')
+    assert all(k in t for k in ['الاسم الكامل','رقم الهاتف','حساب بنكك','المحفظة']) and await pg.locator('#adm-verify-list [data-copy]').count()==3, t; step('طلب التوثيق: كل بيان في سطر باسمه، مع زر نسخ للهاتف وبنكك والمحفظة')
+    await pg.locator('#adm-verify-list').screenshot(path='/tmp/claude-0/-home-user-sarra-wallet/84c4ba16-f172-50f9-b1e1-02186b48a093/scratchpad/verify-card.png')
     await pg.click('#adm-verify-list button:text-is("قبول")'); await pg.wait_for_timeout(300); assert 'مكررة' in await pg.inner_text('#ask-text'); await pg.click('#ask-yes'); await pg.wait_for_timeout(800)
     assert st['profile']['verify_status']=='approved'; step('الأدمن يقبل طلب التوثيق')
     await pg.click('#s-p2p-admin [data-back]'); await pg.click('#p2p-new-btn'); await pg.wait_for_timeout(1000)
@@ -271,7 +340,7 @@ async def main():
     assert 'علوش_تجربة' in await pg.inner_text('#p2p-nick-btn'); step('تعديل الاسم من زر واضح في السوق')
     # تبويب البيع (إعلانات الشراء)
     await pg.click('[data-p2ptab=sell]'); await pg.wait_for_timeout(800)
-    t=await pg.inner_text('#p2p-list'); assert 'مشتري_جاد' in t and 'يريد أن يشتري منك حتى' in t and '100 USDT' in t, t; step('تبويب "بيع": إعلانات من يريد الشراء')
+    t=await pg.inner_text('#p2p-list'); assert 'مشتري_جاد' in t and 'يشتري حتى' in t and '100 USDT' in t, t; step('تبويب "بيع": إعلانات من يريد الشراء')
     assert 'غير متصل' in t, t; step('بلا آخر ظهور مسجّل: «غير متصل» لا فراغ')
     await no_overflow('تبويب البيع')
     await pg.click('#p2p-list button:text-is("بيع له")'); await pg.wait_for_timeout(600)
@@ -299,11 +368,13 @@ async def main():
     # إعلاناتي: المتوقفة لا تختلط بالنشطة (فلتر + شارة حالة + ترتيب)، وإعلان TRON القديم مميَّز بأنه لا يظهر في السوق
     st['mine'].insert(0,{'id':'x1','network':'BEP20','side':'sell','price_sdg':12000,'available_usdt':0,'min_usdt':10,'max_usdt':10,'active':False,'created_at':'2026-11-01T00:00:00Z','stop_reason':'لم تظهر منذ فترة طويلة'})
     st['mine'].insert(0,{'id':'x2','network':'TRC20','side':'buy','price_sdg':9000,'available_usdt':300,'min_usdt':20,'max_usdt':300,'active':False,'created_at':'2026-10-01T00:00:00Z'})
+    st['mine'].insert(0,{'id':'x4','network':'BEP20','side':'buy','price_sdg':9000,'available_usdt':6,'min_usdt':5,'max_usdt':6,'active':True,'created_at':'2026-10-03T00:00:00Z'})
     st['mine'].insert(0,{'id':'x3','network':'TRC20','side':'sell','price_sdg':9500,'available_usdt':50,'min_usdt':10,'max_usdt':50,'active':True,'created_at':'2026-10-02T00:00:00Z'})
     await pg.evaluate("document.querySelector('[data-p2ptab=mine]') ? document.querySelector('[data-p2ptab=mine]').click() : null"); await pg.wait_for_timeout(900)
     cards=await pg.eval_on_selector_all('#p2p-list [data-mine]','e=>e.map(x=>x.dataset.mine)')
     assert 'off' not in cards and cards[0]=='on' and 'old' in cards, cards; step('إعلاناتي: الافتراضي «النشطة»، النشط أولاً، والمتوقفة مخفية')
     t=await pg.inner_text('#p2p-list'); na=sum(1 for m in st['mine'] if m['active']); assert ('النشطة (%d)'%na) in t and ('المتوقفة (%d)'%(len(st['mine'])-na)) in t and 'شبكة قديمة' in t and 'نشط · يظهر في السوق' in t, t; step('إعلاناتي: عدّاد لكل فلتر، وشارة «شبكة قديمة» لإعلان TRON')
+    assert 'hid' in cards and 'مخفي · السعر خارج النطاق' in t, (cards,t); step('إعلاناتي: الإعلان النشط بسعر خارج النطاق يظهر لصاحبه «مخفي»، لا «يظهر في السوق»')
     await pg.click('[data-minef=off]'); await pg.wait_for_timeout(900)
     cards=await pg.eval_on_selector_all('#p2p-list [data-mine]','e=>e.map(x=>x.dataset.mine)'); t=await pg.inner_text('#p2p-list')
     assert cards==['off','off'] and 'متوقف' in t and 'إيقاف الإعلان' not in t, cards; step('إعلاناتي: فلتر «المتوقفة» يعرضها وحدها، بلا زر إيقاف')
@@ -349,8 +420,45 @@ async def main():
     assert st['banned'] and st['banned'][0][1]==True; step('حظر محفظة بعد التأكيد')
     await pg.fill('#adm-ban-addr','0x'+'ab'*20); await pg.click('#adm-ban'); await pg.click('#ask-yes'); await pg.wait_for_timeout(800)
     assert st['banned'][-1]==('0x'+'ab'*20,True); step('الحظر بعنوان 0x أيضاً')
+    await pg.fill('#adm-user-q','علي'); await pg.click('#adm-user-go'); await pg.wait_for_timeout(600)
+    assert st['uq']=='علي' and 'علي' in await pg.inner_text('#adm-user-res'); step('البحث عن مستخدم بالاسم')
+    await pg.click('#adm-user-res .adm-user'); await pg.wait_for_timeout(700)
+    txt=await pg.inner_text('#orders-list'); assert 'علي أحمد' in txt and '0912345678' in txt and 'موثّق' in txt and 'لا توجد صفقات' in txt, txt; step('ملف المستخدم: البيانات والإعلانات والصفقات')
+    assert await pg.locator('.adm-profile .akv').count()>=9 and await pg.locator('.adm-profile dt').count()==0; step('ملف المستخدم بصفوف منسّقة (لا عناصر خام)')
+    await pg.screenshot(path='/tmp/claude-0/-home-user-sarra-wallet/84c4ba16-f172-50f9-b1e1-02186b48a093/scratchpad/adm-profile.png', full_page=True)
+    await pg.click('#adm-revoke'); await pg.fill('#ask-in','بيانات غير مطابقة'); await pg.click('#ask-yes'); await pg.wait_for_timeout(800)
+    assert st['revoke']=={'address':BUYER2,'reason':'بيانات غير مطابقة'} and await pg.locator('#adm-revoke').count()==0; step('إلغاء التوثيق بسبب مكتوب')
+    await pg.click('#adm-restrict'); await pg.click('#adm-days [data-days="7"]'); await pg.fill('#ask-in','مماطلة في الدفع'); await pg.click('#ask-yes'); await pg.wait_for_timeout(800)
+    assert st['restrict']=={'address':BUYER2,'days':7,'reason':'مماطلة في الدفع'}, st['restrict']
+    txt=await pg.inner_text('#orders-list'); assert 'مقيّد حتى' in txt and 'رفع التقييد' in txt, txt; step('تقييد مؤقت 7 أيام بسبب، ويظهر في الملف')
+    await pg.click('#adm-restrict'); await pg.click('#ask-yes'); await pg.wait_for_timeout(800)
+    assert st['restrict']['days']==0 and 'مقيّد حتى' not in await pg.inner_text('#orders-list'); step('رفع التقييد')
+    await pg.click('#s-p2p-orders [data-back]'); await pg.wait_for_timeout(500)
+    await pg.click('#adm-orders'); await pg.wait_for_timeout(700)
+    t=await pg.inner_text('#orders-list'); assert 'علوش (بائع)' in t and 'علي (مشترٍ)' in t and 'اكتملت الصفقة' in t and 'دفعة عالقة' not in t, t
+    assert await pg.locator('.alog-st.ok').count()==1 and await pg.locator('.adq').count()==0; step('سجل الصفقات: أسماء الطرفين والحالة بلونها، لا تصميم النزاعات')
+    await pg.screenshot(path='/tmp/claude-0/-home-user-sarra-wallet/84c4ba16-f172-50f9-b1e1-02186b48a093/scratchpad/adm-log.png', full_page=True)
+    await pg.click('#adm-log-f [data-st="disputed"]'); await pg.wait_for_timeout(600)
+    assert st['olog'][-1]=='disputed', st['olog']; step('سجل الصفقات مع تصفية الحالة')
+    await pg.click('#s-p2p-orders [data-back]'); await pg.wait_for_timeout(500)
+    assert await pg.input_value('#adm-fee')=='0.5' and await pg.input_value('#adm-min')=='10'; step('إعدادات السوق تُحمّل القيم الحالية')
+    await pg.fill('#adm-fee','5'); await pg.click('#adm-cfg-go'); await pg.wait_for_timeout(300); assert st['cfg']['fee_bps']==50; step('رفض عمولة أكبر من 2%')
+    await pg.fill('#adm-fee','0.75'); await pg.fill('#adm-min','5'); await pg.click('#adm-win [data-mw="30"]'); await pg.click('#adm-cfg-go'); await pg.wait_for_timeout(300)
+    assert 'العمولة: 0.75%' in await pg.inner_text('#ask-text'); await pg.click('#ask-yes'); await pg.wait_for_timeout(800)
+    assert st['cfg']=={'fee_bps':75,'min_usdt':5,'max_window':30}, st['cfg']; step('حفظ العمولة والحد الأدنى والمهلة بعد التأكيد')
+    await pg.fill('#adm-bc-text','صيانة الليلة من 12 إلى 1'); await pg.click('#adm-bc-h [data-bch="6"]'); await pg.click('#adm-bc-go'); await pg.click('#ask-yes'); await pg.wait_for_timeout(800)
+    assert st['bc']['text']=='صيانة الليلة من 12 إلى 1' and 'المنشورة الآن' in await pg.inner_text('#adm-bc-now'); step('نشر رسالة لكل المستخدمين')
+    await pg.click('#adm-audit'); await pg.wait_for_timeout(700)
+    txt=await pg.inner_text('#orders-list'); assert 'تغيير إعدادات السوق' in txt and 'عمولة 0.75%' in txt and 'إلغاء توثيق — بيانات غير مطابقة' in txt, txt; step('سجل إجراءات المشرف')
+    await pg.click('#s-p2p-orders [data-back]'); await pg.wait_for_timeout(500)
+    await pg.click('#adm-bc-clear'); await pg.click('#ask-yes'); await pg.wait_for_timeout(600); assert st['bc'] is None; step('حذف الرسالة العامة')
+    st['bc']={'id':'zz','text':'مرحباً بكم في صُرّة','until':'2099-01-01T00:00:00Z'}
     await pg.click('#s-p2p-admin [data-back]'); await pg.wait_for_timeout(800)
     assert '2,800' in await pg.inner_text('#p2p-rate-val'); step('السعر الجديد يظهر في السوق')
+    await pg.click('.tab[data-tab="home"]'); await pg.wait_for_timeout(400); await pg.click('#refresh'); await pg.wait_for_timeout(2800)
+    assert await pg.is_visible('#bc-card') and 'مرحباً بكم في صُرّة' in await pg.inner_text('#bc-text'); step('الرسالة العامة تظهر شريطاً في الرئيسية')
+    await pg.click('#bc-x'); await pg.wait_for_timeout(200); await pg.click('#refresh'); await pg.wait_for_timeout(2800)
+    assert not await pg.is_visible('#bc-card'); step('إخفاء الرسالة يبقى بعد التحديث')
     assert st['signed']>8; step(f'كل الطلبات موقّعة بالمحفظة ({st["signed"]} طلب)')
     assert not dialogs, dialogs; step('لا نوافذ متصفح (alert/confirm)')
     # خزنة السجل: رُفعت نسخة مشفّرة، والخادم لا يرى المحتوى

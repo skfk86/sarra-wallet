@@ -68,6 +68,12 @@ export function payoutRetryBlocked(order: { status: string; payout_error?: strin
   return /^UNKNOWN_RESULT/.test(order.payout_error || '') && confirmedUnpaid !== true;
 }
 
+export const MAX_WAITING_PER_OFFER = 2;
+// الحالات التي تُحسب في حد الطلبات المفتوحة (3 لكل من يفتح الطلب). النزاع يُحسب بقرار علوش (15 ديسمبر):
+// من عنده نزاع لم يُحل لا يفتح طلبات جديدة فوق الحد. يجب أن تطابق ترحيل 036 في القاعدة.
+export const MAX_OPEN_ORDERS = 3;
+export const LIMIT_OPEN_STATUSES = ['awaiting_deposit', 'funded', 'paid', 'disputed'];
+
 export function transitionFor(order: Order, role: string, action: string, now: number): Transition {
   const st = order.status;
   const late = order.pay_deadline ? now > Date.parse(order.pay_deadline) : false;
@@ -96,7 +102,8 @@ export function transitionFor(order: Order, role: string, action: string, now: n
   }
   if (role === 'admin') {
     if (action === 'admin_release') return A(['disputed', 'release_failed'], 'releasing', { release: true });
-    if (action === 'admin_refund') return A(['disputed', 'refund_failed', 'funded'], 'refunding', { refund: true });
+    // cancelled: إيداع وصل بعد الإلغاء ولم يُعِده الـ webhook (إشعار ضاع أو مبلغ مختلف). الخادم يتأكد من OxaPay قبلها
+    if (action === 'admin_refund') return A(['disputed', 'refund_failed', 'funded', 'cancelled'], 'refunding', { refund: true });
     // الدفعة وصلت فعلاً في OxaPay لكن الحالة لم تُحدَّث (انقطاع بعد الدفع، أو «نتيجة مجهولة» تبيّن أنها نجحت):
     // يسجّلها المشرف منتهية بلا أي دفع جديد. لا يُسمح بها إلا لصفقة عالقة في الدفع أو فاشلة بنتيجة مجهولة
     if (action === 'admin_mark_released') return A(['releasing', 'release_failed'], 'released', { marked: true });
@@ -121,6 +128,16 @@ export function canSeeBankDetails(order: Order, address: string, admins: string[
 // حالة الدفع من OxaPay: نعتبرها مكتملة فقط عند "paid"
 export function isPaidStatus(s: unknown): boolean {
   return typeof s === 'string' && s.toLowerCase() === 'paid';
+}
+
+// هل يمنع رد OxaPay إلغاء طلب بانتظار الإيداع؟ (إلغاء يدوي بينما الإيداع وصل أو في الطريق = استرداد متأخر يدفع البائع رسومه)
+// null = يجوز الإلغاء. DEPOSIT_ARRIVED = مدفوع. DEPOSIT_PENDING = معاملة وصلت وتنتظر التأكيد
+export function cancelBlockedByDeposit(info: Record<string, any> | null | undefined): string | null {
+  if (!info) return null;
+  if (isPaidStatus(info.status)) return 'DEPOSIT_ARRIVED';
+  const st = String(info.status || '').toLowerCase();
+  if (st === 'paying' || st === 'confirming' || (Array.isArray(info.txs) && info.txs.length > 0)) return 'DEPOSIT_PENDING';
+  return null;
 }
 
 export function validateOffer(p: Record<string, unknown>, minTrade: number) {
@@ -191,9 +208,26 @@ export const LIMITS: Record<string, [number, number]> = {
   phone_lookup: [30, 86400],  // 30 بحثاً برقم هاتف في اليوم (يمنع تجربة آلاف الأرقام)
   receipt: [10, 86400],       // 10 إيصالات في اليوم
   addr_sarra: [200, 86400],   // 200 سؤالاً يومياً لكل محفظة: هل مرسل تحويلة وردت لي مستخدم صُرّة؟
-  id_lookup: [60, 86400]      // 60 بحثاً بالمعرّف في اليوم
+  id_lookup: [60, 86400],     // 60 بحثاً بالمعرّف في اليوم
+  // إنشاء عنوان TRON جديد مجاني، فحد المحفظة وحده يُتجاوز: حد لكل IP وحد عام لكل الخادم
+  id_lookup_ip: [100, 86400],
+  id_lookup_all: [5000, 86400],
+  // المحافظ مجانية، فحد المحفظة وحده لا يمنع حجز الإعلانات بطلبات وهمية من محافظ كثيرة: حد لكل IP.
+  // الحدود واسعة لأن مستخدمي شبكات الجوال في السودان يتشاركون IP واحداً (CGNAT)
+  order_create_ip: [30, 86400],
+  offers_list_ip: [300, 60],
+  trader_get_ip: [120, 60]
 };
 export const MAX_ACTIVE_OFFERS = 3;
+
+// ===== حد إلغاء المشتري بعد إيداع البائع (قرار المالك، 13 ديسمبر) =====
+// رسوم الإرجاع تبقى على البائع، لكن المشتري الذي يكرر الإلغاء بعد الإيداع يُوقف عن فتح طلبات جديدة مؤقتاً:
+// إلغاءان في 24 ساعة، أو 4 في 7 أيام. كل إلغاء منها يكلّف البائع رسوم الشبكة ويحجز ماله وقتاً.
+export const BUYER_FUNDED_CANCEL_LIMITS: [number, number][] = [[2, 86400], [4, 7 * 86400]];
+export function buyerCancelBlocked(cancelTimes: (string | number)[], now: number): boolean {
+  const ts = cancelTimes.map((t) => typeof t === 'number' ? t : Date.parse(t)).filter((t) => Number.isFinite(t));
+  return BUYER_FUNDED_CANCEL_LIMITS.some(([n, sec]) => ts.filter((t) => now - t < sec * 1000).length >= n);
+}
 
 // ===== التوثيق (KYC) =====
 export function validateKyc(p: Record<string, unknown>) {
@@ -202,7 +236,8 @@ export function validateKyc(p: Record<string, unknown>) {
   const bankak_account = String(p.bankak_account || '').replace(/\s/g, '');
   if (full_name.length < 6 || full_name.split(' ').length < 2 || full_name.length > 60) throw new Error('BAD_FULL_NAME');
   if (!/^0\d{9}$/.test(phone)) throw new Error('BAD_PHONE');
-  if (!/^\d{4,30}$/.test(bankak_account)) throw new Error('BAD_BANKAK_ACCOUNT');
+  // التوثيق (بعد 1.0.14) للهوية فقط: حساب بنكك اختياري هنا، ويُضاف مع بقية الطرق في «حساباتي» بالاسم الموثّق
+  if (bankak_account && !/^\d{4,30}$/.test(bankak_account)) throw new Error('BAD_BANKAK_ACCOUNT');
   const img = String(p.id_image || '');
   const m = img.match(/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/);
   if (!m) throw new Error('BAD_ID_IMAGE');
@@ -267,12 +302,43 @@ export function maskPhone(p: string | null | undefined): string {
 // الإيداع يُقبل فقط إن طابق الطلب: الحالة مدفوعة، والعملة USDT، والمبلغ لا يقل عن مبلغ الصفقة، ورقم الطلب نفسه
 export function paymentMatches(info: Record<string, any> | null | undefined, order: { id: string; amount_usdt: string | number }): boolean {
   if (!info || !isPaidStatus(info.status)) return false;
-  if (info.order_id && String(info.order_id) !== String(order.id)) return false;
+  // رقم الطلب إلزامي: كان ردّ بلا رقم طلب يُقبل
+  if (info.order_id == null || String(info.order_id) !== String(order.id)) return false;
   const cur = String(info.currency || 'USDT').toUpperCase();
   if (cur !== 'USDT') return false;
   const amt = Number(info.amount);
   if (!isFinite(amt) || amt + 0.000001 < Number(order.amount_usdt)) return false;
+  // ما وصل فعلاً (مجموع المعاملات) لا يقل عن مبلغ الطلب، حتى لو قَبِل OxaPay دفعاً ناقصاً
+  const got = receivedMicro(info);
+  if (got === null) return false;
+  const need = microFloor(order.amount_usdt);
+  if (got !== undefined && (need === null || got + 1n < need)) return false;
   return true;
+}
+
+// يوحّد رقماً إلى 6 خانات (قطع لا تقريب لأعلى). null إن لم يكن رقماً صالحاً
+function microFloor(v: unknown): bigint | null {
+  const n = Number(v); if (!isFinite(n) || n < 0) return null;
+  try { return toMicro((Math.floor(n * 1e6) / 1e6).toFixed(6)); } catch { return null; }
+}
+
+// مجموع ما وصل فعلاً في معاملات فاتورة OxaPay (txs[].amount) بوحدات المليون.
+// undefined: لا معاملات في الرد (نكتفي بمبلغ الفاتورة كما كان، وتغطية الدفع الناقص مضبوطة على 0 في OxaPay).
+// null: رد مريب (معاملة بعملة أخرى أو مبلغ غير صالح، أو تغطية دفع ناقص مفعّلة بلا معاملات) فيُرفض.
+export function receivedMicro(info: Record<string, any>): bigint | null | undefined {
+  const cov = Number(info.under_paid_coverage || 0);
+  const txs = Array.isArray(info.txs) ? info.txs : [];
+  if (!txs.length) return isFinite(cov) && cov > 0 ? null : undefined;
+  let sum = 0n;
+  for (const tx of txs) {
+    if (!tx || typeof tx !== 'object') return null;
+    const st = String(tx.status || '').toLowerCase();
+    if (st === 'failed' || st === 'rejected' || st === 'expired') continue;
+    if (String(tx.currency || info.currency || 'USDT').toUpperCase() !== 'USDT') return null;
+    const m = microFloor(tx.received_amount ?? tx.amount); if (m === null) return null;
+    sum += m;
+  }
+  return sum;
 }
 
 // ===== إيصالات بنكك =====
@@ -354,7 +420,10 @@ export function payoutGuard(
   // ربط إلزامي بالطلب نفسه من سجل OxaPay (رقم الطلب أُرسل لـ OxaPay عند إنشاء الإيداع ولا تغيّره القاعدة)
   if (info.order_id == null || String(info.order_id) !== String(order.id)) return 'GUARD_ORDER_MISMATCH';
   if (info.track_id != null && String(info.track_id) !== String(order.deposit_track_id)) return 'GUARD_TRACK_MISMATCH';
-  const dep = micro(info.amount); if (dep == null) return 'GUARD_BAD_AMOUNT';
+  let dep = micro(info.amount); if (dep == null) return 'GUARD_BAD_AMOUNT';
+  // المبلغ الذي وصل فعلاً في المعاملات (لا مبلغ الفاتورة وحده): تغطية الدفع الناقص لا تُكمَّل من مال المنصة
+  const got = receivedMicro(info); if (got === null) return 'GUARD_BAD_AMOUNT';
+  if (got !== undefined && got < dep) dep = got;
   if (dep + 1n < ord) return 'GUARD_UNDERFUNDED';                         // المودَع فعلاً أقل من مبلغ الطلب المخزّن
   if (pay > dep) return 'GUARD_OVER_DEPOSIT';                             // لا ندفع أكثر مما أودعه البائع فعلاً
   return null;
@@ -475,4 +544,132 @@ export function presence(lastSeen: string | null | undefined, now = Date.now()):
   if (!Number.isFinite(t)) return 'away';
   const m = (now - t) / 60000;
   return m < 5 ? 'online' : m < 60 ? 'recent' : m < 1440 ? 'today' : 'away';
+}
+
+// إعلان بيع رصيد صاحبه لا يكفي حتى لأقل صفقة فيه (مع رسوم الضمان): يُوقف تلقائياً ويختفي من السوق
+export function offerOutOfFunds(usdtMicro: bigint, minUsdt: string | number): boolean {
+  return usdtMicro < withEscrowFee(minUsdt);
+}
+export const OUT_OF_FUNDS_REASON = 'نفد رصيد USDT في محفظتك، فأُوقف الإعلان تلقائياً. اشحن محفظتك ثم أنشئ إعلاناً جديداً';
+
+// ===== سقف الحسابات الجديدة =====
+// المشتري الذي لم يكمل NEW_BUYER_TRADES صفقات لا يتجاوز NEW_BUYER_MAX_USDT في الصفقة الواحدة.
+// الخطر في P2P على البائع (تحويل بنكك من حساب مسروق أو إيصال مزوّر)، فالسقف على المشتري الجديد وحده
+export const NEW_BUYER_TRADES = 3;
+export const NEW_BUYER_MAX_USDT = '20';
+export function isNewTrader(tradesCompleted: unknown): boolean {
+  const n = Number(tradesCompleted); return !Number.isFinite(n) || n < NEW_BUYER_TRADES;
+}
+export function newBuyerLimitHit(buyerTrades: unknown, amount: unknown): boolean {
+  return isNewTrader(buyerTrades) && Number(amount) > Number(NEW_BUYER_MAX_USDT);
+}
+
+// ===== اسم المحوِّل =====
+// البائع (والمشرف) يرى الاسم الموثّق للمشتري ليطابقه باسم المرسل في تطبيق بنكك قبل التحرير.
+// يظهر فقط بعد أن يُحجز المبلغ في الضمان (حين يبدأ المشتري التحويل)، ولا يظهر للمشتري نفسه ولا لغيره
+export const BUYER_NAME_STATUSES = ['funded', 'paid', 'disputed', 'releasing', 'released', 'release_failed'];
+export function canSeeBuyerName(order: Order, viewer: string, admins: string[]): boolean {
+  if (admins.includes(viewer)) return true;
+  return viewer === order.seller && BUYER_NAME_STATUSES.includes(order.status);
+}
+
+// ===== السمعة (التحسين 6) =====
+// زمن التحرير المعتاد: وسيط الدقائق من «حوّلت» (أو من الحجز إن حرّر البائع قبلها) إلى ضغطة التحرير.
+// الوسيط لا يتأثر بصفقة شاذة واحدة. أقل من عينتين = لا نعرض رقماً.
+export function releaseMinutes(samples: Array<{ from: unknown; at: unknown }>): number | null {
+  const mins = samples.map((s) => (Date.parse(String(s.at)) - Date.parse(String(s.from))) / 60000)
+    .filter((m) => Number.isFinite(m) && m >= 0 && m < 7 * 24 * 60).sort((a, b) => a - b);
+  if (mins.length < 2) return null;
+  const mid = mins.length >> 1;
+  const med = mins.length % 2 ? mins[mid] : (mins[mid - 1] + mins[mid]) / 2;
+  return Math.max(1, Math.round(med));
+}
+// التقييم بعد الصفقة: 👍 أو 👎 من كل طرف للآخر، مرة واحدة لكل صفقة مكتملة
+export function ratingSummary(rows: Array<{ positive: unknown }>): { up: number; total: number; pct: number | null } {
+  const total = rows.length, up = rows.filter((r) => r.positive === true).length;
+  return { up, total, pct: total ? Math.round((up / total) * 100) : null };
+}
+export const RATE_WINDOW_DAYS = 14;
+export function canRate(order: Order & { updated_at?: string | null }, me: string, now = Date.now()): boolean {
+  if (order.status !== 'released' || (me !== order.buyer && me !== order.seller)) return false;
+  const t = Date.parse(String(order.updated_at || ''));
+  return !Number.isFinite(t) || now - t <= RATE_WINDOW_DAYS * 864e5;
+}
+export function rateeOf(order: Order, me: string): string { return me === order.buyer ? order.seller : order.buyer; }
+
+// ===== طرق الدفع في P2P (ديسمبر 2026): زي بايننس، بس أسرع =====
+// القائمة ثابتة هنا، والمشرف يشغّل أو يقفل كل طريقة (settings: pay_methods = { on: [...] }).
+// بنكك يأخذ رقمه من التوثيق نفسه، والطرق الأخرى يحفظها المستخدم مرة في ملفه (profiles.pay_methods).
+// صاحب الحساب في كل الطرق هو الاسم الموثّق نفسه، فتبقى حماية مطابقة الاسم في كل طريقة.
+export const PAY_METHODS: Record<string, string> = {
+  bankak: 'بنكك', bravo: 'برافو', fawry: 'فوري', ocash: 'أوكاش', mycashi: 'ماي كاشي', bank: 'تحويل بنكي'
+};
+export const PAY_METHOD_IDS = Object.keys(PAY_METHODS);
+export const DEFAULT_PAY_ON = ['bankak', 'bravo'];
+export const MAX_SAVED_METHODS = 5;
+// الطرق المفعّلة من إعداد المشرف. إعداد ناقص أو فارغ = الافتراضي (لا يُقفل السوق كله بخطأ)
+export function payOn(setting: unknown): string[] {
+  const on = (setting as { on?: unknown } | null)?.on;
+  const list = Array.isArray(on) ? PAY_METHOD_IDS.filter((m) => on.includes(m)) : [];
+  return list.length ? list : DEFAULT_PAY_ON.slice();
+}
+// قائمة المشرف الجديدة: طريقة واحدة على الأقل، ومن القائمة الثابتة فقط
+export function cleanPayOn(on: unknown): string[] {
+  if (!Array.isArray(on)) throw new Error('BAD_INPUT');
+  const list = PAY_METHOD_IDS.filter((m) => on.includes(m));
+  if (!list.length) throw new Error('NO_PAY_METHOD');
+  return list;
+}
+// طرق المستخدم المحفوظة (غير بنكك): رقم المحفظة أو الحساب أرقام فقط، طريقة واحدة لكل نوع
+export function cleanSavedMethods(list: unknown): Array<{ m: string; acct: string }> {
+  if (!Array.isArray(list) || list.length > MAX_SAVED_METHODS) throw new Error('BAD_PAY_METHOD');
+  const seen = new Set<string>(), out: Array<{ m: string; acct: string }> = [];
+  for (const x of list) {
+    const m = String((x as { m?: unknown })?.m || ''), acct = String((x as { acct?: unknown })?.acct || '').replace(/[\s-]/g, '');
+    if (m === 'bankak' || !PAY_METHODS[m] || seen.has(m)) throw new Error('BAD_PAY_METHOD');
+    if (!/^\d{6,20}$/.test(acct)) throw new Error('BAD_PAY_ACCOUNT');
+    seen.add(m); out.push({ m, acct });
+  }
+  return out;
+}
+// حساب بنكك في «حساباتي»: undefined = بلا تغيير (تطبيق قديم)، '' أو null = حذف، نص = رقم جديد بنفس الاسم الموثّق
+export function cleanBankakUpdate(v: unknown): string | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null || v === '') return null;
+  const a = String(v).replace(/[\s-]/g, '');
+  if (!/^\d{4,30}$/.test(a)) throw new Error('BAD_PAY_ACCOUNT');
+  return a;
+}
+// الطرق التي يملكها المستخدم: بنكك من عمود bankak_account، والباقي من المحفوظ
+export function ownedMethods(profile: { bankak_account?: unknown; pay_methods?: unknown }): string[] {
+  const own = new Set<string>();
+  if (profile?.bankak_account) own.add('bankak');
+  for (const x of Array.isArray(profile?.pay_methods) ? profile.pay_methods : []) if (PAY_METHODS[(x as { m: string })?.m]) own.add((x as { m: string }).m);
+  return PAY_METHOD_IDS.filter((m) => own.has(m));
+}
+// طرق الإعلان: من المفعّلة فقط. إعلان البيع: من طرق البائع نفسه (يستلم عليها). إعلان الشراء: الطرق التي يدفع بها صاحبه.
+// تطبيق قديم لا يرسل الطرق = بنكك كما كان
+export function offerPayMethods(req: unknown, side: string, on: string[], owned: string[]): string[] {
+  if (req == null) return ['bankak'];
+  if (!Array.isArray(req)) throw new Error('BAD_PAY_METHOD');
+  const list = PAY_METHOD_IDS.filter((m) => req.includes(m));
+  if (!list.length || list.length !== new Set(req).size) throw new Error(list.length ? 'BAD_PAY_METHOD' : 'NO_PAY_METHOD');
+  if (list.some((m) => !on.includes(m))) throw new Error('PAY_METHOD_OFF');
+  if (side === 'sell' && list.some((m) => !owned.includes(m))) throw new Error('PAY_METHOD_NOT_SAVED');
+  return list;
+}
+// طريقة الطلب: من طرق الإعلان المفعّلة. تطبيق قديم لا يرسلها = بنكك إن كان الإعلان يقبله
+export function pickPayMethod(req: unknown, offerMethods: unknown, on: string[]): string {
+  const offer = Array.isArray(offerMethods) && offerMethods.length ? offerMethods as string[] : ['bankak'];
+  const m = req == null || req === '' ? 'bankak' : String(req);
+  if (!PAY_METHODS[m] || !offer.includes(m)) throw new Error('PAY_METHOD_UNAVAILABLE');
+  if (!on.includes(m)) throw new Error('PAY_METHOD_OFF');
+  return m;
+}
+// تفاصيل الدفع للطريقة: الاسم الموثّق دائماً، والرقم من التوثيق (بنكك) أو من المحفوظ
+export function payDetails(m: string, profile: { full_name?: unknown; bankak_account?: unknown; pay_methods?: unknown }): { name: string; acct: string } | null {
+  const name = String(profile?.full_name || '');
+  const acct = m === 'bankak' ? String(profile?.bankak_account || '')
+    : String(((Array.isArray(profile?.pay_methods) ? profile.pay_methods : []) as Array<{ m: string; acct: string }>).find((x) => x?.m === m)?.acct || '');
+  return name && acct ? { name, acct } : null;
 }

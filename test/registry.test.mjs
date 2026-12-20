@@ -36,3 +36,13 @@ assert.equal(R.checkTransfer(reg, 'bsc', 'USDT', 'abc', V), 'INVALID_ADDRESS'); 
 console.log(n + ' اختبارات سجل الشبكات والعملات نجحت');
 assert.equal(R.explorerName('https://bscscan.com/tx/0x1'), 'BscScan'); assert.equal(R.explorerName('https://tronscan.org/#/transaction/a'), 'TRONSCAN'); assert.equal(R.explorerName('x'), 'المستكشف');
 console.log('✓ اسم المستكشف من الرابط');
+
+// النسخ المربوطة: نفس السعر لكن ليست العملة على شبكتها الأصلية (إرسالها لعنوان هناك يضيّعها)
+assert.deepEqual(reg.peg('SOL', 'bsc'), { chain: 'Solana', net: 'BNB Chain', short: 'BEP20', always: true });
+assert.deepEqual(reg.peg('XRP', 'bsc'), { chain: 'XRP Ledger', net: 'BNB Chain', short: 'BEP20', always: true });
+for (const s of ['DOGE', 'ADA']) assert.equal(reg.peg(s, 'bsc').always, true, s);
+assert.equal(reg.peg('BTC', 'eth').chain, 'Bitcoin');
+assert.deepEqual(reg.peg('ETH', 'bsc'), { chain: 'Ethereum', net: 'BNB Chain', short: 'BEP20', always: false });
+assert.equal(reg.peg('TRX', 'bsc').chain, 'TRON'); assert.equal(reg.peg('LINK', 'polygon').chain, 'Ethereum');
+for (const [s, k] of [['ETH', 'eth'], ['TRX', 'tron'], ['BNB', 'bsc'], ['POL', 'polygon'], ['LINK', 'eth'], ['CAKE', 'bsc'], ['USDT', 'bsc'], ['DAI', 'polygon'], ['SOL', 'eth']]) assert.equal(reg.peg(s, k), null, s + ' ' + k);
+console.log('✓ النسخ المربوطة: SOL وXRP وDOGE وADA على BNB Chain تُعلَّم، والأصلية والمستقرة لا');

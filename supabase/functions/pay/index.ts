@@ -21,15 +21,17 @@ const units = (k: string, d: string, max = 1e6) => BigInt(Math.round(Math.min(ma
 const PAY_PAGE = env('PAY_PAGE_URL', 'https://pay.sarrapay.com/');
 const TRON_KEY = env('TRONGRID_API_KEY');
 const RPCS: Record<string, string[]> = {
-  tron: ['https://api.trongrid.io/jsonrpc'],
+  // مصدر ثانٍ مستقل للتأكيد (alt يبدأ به). إن تعذّر يُرجع للأول كما في بقية الشبكات
+  tron: ['https://api.trongrid.io/jsonrpc', 'https://tron-rpc.publicnode.com/jsonrpc'],
   bsc: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.bnbchain.org'],
   polygon: ['https://polygon-bor-rpc.publicnode.com', 'https://polygon.drpc.org'],
   eth: ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org']
 };
 
-async function rpc(net: string, method: string, params: unknown[]) {
+// alt: نبدأ بآخر خادم في القائمة، فيكون التأكيد الثاني من مصدر غير الذي أعطى السجلات عادةً
+async function rpc(net: string, method: string, params: unknown[], alt?: string) {
   let last: unknown;
-  for (const u of RPCS[net]) {
+  for (const u of alt ? [...RPCS[net]].reverse() : RPCS[net]) {
     try {
       const call = async (m: string, pr: unknown[]) => {
         const r = await fetch(u, { method: 'POST', headers: { 'content-type': 'application/json', ...(net === 'tron' && TRON_KEY ? { 'TRON-PRO-API-KEY': TRON_KEY } : {}) }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: m, params: pr }), signal: AbortSignal.timeout(12000) });
@@ -45,19 +47,42 @@ async function rpc(net: string, method: string, params: unknown[]) {
   }
   throw last;
 }
+function expand6(v: string): number[] | null {
+  v = v.split('%')[0];
+  if (/\d+\.\d+\.\d+\.\d+$/.test(v)) return null; // IPv4 مضمّن: يُرفض
+  const parts = v.split('::'); if (parts.length > 2) return null;
+  const a = parts[0] ? parts[0].split(':') : [], b = parts.length === 2 && parts[1] ? parts[1].split(':') : [];
+  const fill = parts.length === 2 ? 8 - a.length - b.length : 0; if (fill < 0 || (parts.length === 1 && a.length !== 8)) return null;
+  const all = [...a, ...Array(fill).fill('0'), ...b];
+  if (all.length !== 8 || all.some((x) => !/^[0-9a-f]{1,4}$/.test(x))) return null;
+  return all.map((x) => parseInt(x, 16));
+}
 function privateIp(ip: string) {
   const v = ip.toLowerCase();
-  if (v.includes(':')) return v === '::1' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80') || v.startsWith('::ffff:') || v === '::';
-  const [a, b] = v.split('.').map(Number);
-  return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+  if (v.includes(':')) {
+    // IPv6: نوسّع العنوان إلى 8 مجموعات ونقبل فقط العناوين العامة (2000::/3) خارج النطاقات المحجوزة.
+    // كل صيغة أخرى (::7f00:1، ::a9fe:a9fe، fec0::، عناوين IPv4 مضمّنة...) تُعامل كخاصة
+    const g = expand6(v); if (!g) return true;
+    const w0 = g[0], w1 = g[1];
+    if ((w0 & 0xe000) !== 0x2000) return true;           // ليس ضمن 2000::/3
+    if (w0 === 0x2001 && w1 < 0x0200) return true;       // 2001::/23 محجوز (Teredo 2001:0::/32 وغيره)
+    if (w0 === 0x2001 && w1 === 0x0db8) return true;     // توثيق
+    if (w0 === 0x2002) return true;                      // 6to4 يضمّن IPv4
+    if (w0 === 0x3fff || w0 === 0x3ffe) return true;     // توثيق/قديم
+    return false;
+  }
+  const q4 = v.split('.'); const [a, b, c] = q4.map(Number);
+  if (q4.length !== 4 || !q4.every((x) => /^\d{1,3}$/.test(x) && Number(x) <= 255)) return true; // غير مفهوم = يُعامل كخاص
+  return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224
+    || (a === 198 && (b === 18 || b === 19)) || (a === 192 && b === 0 && (c === 0 || c === 2)) || (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113);
 }
 async function safeHookFetch(url: string | URL | Request, init?: RequestInit) {
-  const host = new URL(String(url instanceof Request ? url.url : url)).hostname;
-  try {
-    const ips = [...await Deno.resolveDns(host, 'A').catch(() => [] as string[]), ...await Deno.resolveDns(host, 'AAAA').catch(() => [] as string[])];
-    if (ips.some(privateIp)) throw new Error('BLOCKED_PRIVATE_HOST');
-  } catch (e) { if (String((e as Error).message) === 'BLOCKED_PRIVATE_HOST') throw e; }
-  return fetch(url, init);
+  const host = new URL(String(url instanceof Request ? url.url : url)).hostname.replace(/^\[|\]$/g, '');
+  // عنوان IP مكتوب مباشرة يُفحص كما هو؛ واسم لا يُحلّ لأي عنوان يُرفض (كان يُسمح له بالمرور)
+  const literal = /^[\d.]+$/.test(host) || host.includes(':');
+  const ips = literal ? [host] : [...await Deno.resolveDns(host, 'A').catch(() => [] as string[]), ...await Deno.resolveDns(host, 'AAAA').catch(() => [] as string[])];
+  if (!ips.length || ips.some(privateIp)) throw new Error('BLOCKED_PRIVATE_HOST');
+  return fetch(url, { ...init, redirect: 'manual' }); // لا نتبع تحويلاً إلى عنوان آخر لم نفحصه
 }
 
 const app = createApp({

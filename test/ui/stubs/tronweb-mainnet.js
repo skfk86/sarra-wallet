@@ -12,13 +12,16 @@
       getAccount: async(a)=>({address:a}),
       sendTransaction: async(to,amt)=>{ window.__log.push(['TRX',to,amt]); return {result:true,txid:id('trx')}; },
       getTransactionInfo: async(txid)=>({id:txid, receipt:{result: String(txid).indexOf('fail')===0?'REVERT':'SUCCESS'}}),
-      sign: async(tx)=>{ window.__log.push(['SIGN',tx.txID]); return Object.assign({},tx,{signature:['ab']}); },
-      sendRawTransaction: async(tx)=>{ window.__log.push(['BROADCAST',tx.txID]); return {result:true,txid:tx.txID}; },
+      sign: async(tx)=>{ if(!tx.__p) window.__log.push(['SIGN',tx.txID]); return Object.assign({},tx,{signature:['ab']}); },
+      sendRawTransaction: async(tx)=>{ if(tx.__p) window.__log.push(tx.__p); else window.__log.push(['BROADCAST',tx.txID]); return {result:true,txid:tx.txID}; },
       signMessageV2: async(m)=>{ window.__signed=(window.__signed||0)+1; return '0x'+'5'.repeat(130); }
     };
     this.address={toHex:(a)=>'41'+Array.from(String(a).slice(1,21)).map(c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join(''),fromHex:(h)=>h==='41aa'?ADDR:h==='41891cdb91d149f23b1a45d9c5ca78a88d0cb44c18'?WTRX:OTHER};
   }
   TW.prototype.setAddress=function(){};
+  Object.defineProperty(TW.prototype,'transactionBuilder',{get:function(){ return {
+    triggerSmartContract: async(addr,fn,o,params)=>{ var f=window.__failNext; window.__failNext=false; return {result:{result:true},transaction:{txID:id(f?'fail':'usdt'),__p:['USDT',params[0].value,params[1].value]}}; },
+    sendTrx: async(to,amt)=>({txID:id('trx'),__p:['TRX',to,amt]}) }; }});
   TW.prototype.contract=function(abi,addr){
     if(addr===ROUTER) return {
       WETH:()=>({call:async()=>'0x891cdb91d149f23b1a45d9c5ca78a88d0cb44c18'}),

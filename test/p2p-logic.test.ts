@@ -1,5 +1,6 @@
 // اختبار منطق P2P: node --experimental-strip-types test/p2p-logic.test.ts
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as L from '../supabase/functions/_shared/logic.ts';
 import * as H from '../supabase/functions/history/normalize.ts';
 
@@ -8,6 +9,16 @@ const t = (name: string, fn: () => void) => { fn(); pass++; console.log('✓', n
 const S = 'TSe' + 'A'.repeat(31), B = 'TBu' + 'A'.repeat(31), ADM = 'TAd' + 'A'.repeat(31), X = 'TSt' + 'A'.repeat(31);
 const now = Date.parse('2026-10-24T10:00:00Z');
 const o = (status: string, extra: Partial<L.Order> = {}): L.Order => ({ id: '1', seller: S, buyer: B, status, amount_usdt: '100', ...extra });
+
+t('حد الطلبات المفتوحة يحسب النزاع ويطابق ترحيل 036', () => {
+  assert.equal(L.MAX_OPEN_ORDERS, 3);
+  assert.deepEqual([...L.LIMIT_OPEN_STATUSES].sort(), ['awaiting_deposit', 'disputed', 'funded', 'paid']);
+  const sql = readFileSync(new URL('../supabase/migrations/036_disputed_counts_open.sql', import.meta.url), 'utf8');
+  const m = /status in \(([^)]*)\)/.exec(sql);
+  assert.ok(m, 'قائمة الحالات في 036');
+  assert.deepEqual(m![1].split(',').map((x) => x.trim().replace(/'/g, '')).sort(), [...L.LIMIT_OPEN_STATUSES].sort());
+  assert.ok(sql.includes('>= ' + L.MAX_OPEN_ORDERS));
+});
 
 t('حساب العمولة بدقة', () => {
   assert.equal(L.feeFor('100', 50), '0.5');
@@ -52,7 +63,11 @@ t('البائع: يحرّر بعد الحجز، ولا يسترد قبل انت�
 t('لا تحرير مزدوج: الحالات النهائية مغلقة', () => {
   for (const st of ['released', 'releasing', 'refunded', 'refunding', 'cancelled'])
     for (const [r, a] of [['seller', 'release'], ['admin', 'admin_release'], ['admin', 'admin_refund'], ['buyer', 'mark_paid']])
-      assert.throws(() => L.transitionFor(o(st), r, a, now));
+      if (!(st === 'cancelled' && a === 'admin_refund')) assert.throws(() => L.transitionFor(o(st), r, a, now));
+  // F4: المشرف وحده يعيد إيداعاً وصل لطلب ملغى (والخادم يتأكد من OxaPay قبلها)
+  assert.equal(L.transitionFor(o('cancelled'), 'admin', 'admin_refund', now).to, 'refunding');
+  assert.throws(() => L.transitionFor(o('cancelled'), 'seller', 'cancel', now));
+  assert.throws(() => L.transitionFor(o('cancelled'), 'admin', 'admin_release', now));
 });
 
 t('النزاع: بعد الدفع فقط، والمشرف يحكم', () => {
@@ -130,6 +145,13 @@ t('التوثيق', () => {
   assert.throws(() => L.validateKyc({ ...ok, id_image: 'data:image/jpeg;base64,' + 'A'.repeat(100) }), /BAD_ID_IMAGE/);
   assert.throws(() => L.validateKyc({ ...ok, id_image: 'data:image/jpeg;base64,' + 'A'.repeat(900000) }), /BAD_ID_IMAGE/);
   assert.equal(L.maskAccount('12345678'), '••••5678');
+  // بعد 1.0.14: التوثيق للهوية فقط، وحساب بنكك اختياري (يضاف في «حساباتي»)، ولو أُرسل يُفحص
+  assert.equal(L.validateKyc({ ...ok, bankak_account: '' }).bankak_account, '');
+  assert.throws(() => L.validateKyc({ ...ok, bankak_account: '12ab' }), /BAD_BANKAK_ACCOUNT/);
+  assert.equal(L.cleanBankakUpdate(undefined), undefined); // تطبيق قديم: بلا تغيير
+  assert.equal(L.cleanBankakUpdate(''), null); assert.equal(L.cleanBankakUpdate(null), null); // حذف
+  assert.equal(L.cleanBankakUpdate('1234 5678'), '12345678');
+  assert.throws(() => L.cleanBankakUpdate('12ab'), /BAD_PAY_ACCOUNT/);
 });
 
 t('رصيد البائع على الشبكة', () => {
@@ -175,11 +197,17 @@ t('الإرسال برقم الهاتف', () => {
 t('الإيداع يُقبل فقط إن طابق الطلب (المبلغ والعملة ورقم الطلب)', () => {
   const o = { id: 'ord-1', amount_usdt: '50' };
   assert.ok(L.paymentMatches({ status: 'Paid', amount: 50, currency: 'USDT', order_id: 'ord-1' }, o));
-  assert.ok(L.paymentMatches({ status: 'paid', amount: '50.5' }, o));
-  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 49.9, currency: 'USDT' }, o), 'مبلغ ناقص');
-  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, currency: 'TRX' }, o), 'عملة أخرى');
+  assert.ok(L.paymentMatches({ status: 'paid', amount: '50.5', order_id: 'ord-1' }, o));
+  assert.ok(!L.paymentMatches({ status: 'paid', amount: '50' }, o), 'بلا رقم طلب');
+  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, order_id: 'ord-1', txs: [{ currency: 'USDT', amount: 30 }] }, o), 'وصل أقل من المبلغ (تغطية الدفع الناقص)');
+  assert.ok(L.paymentMatches({ status: 'Paid', amount: 50, order_id: 'ord-1', txs: [{ currency: 'USDT', amount: 30 }, { currency: 'USDT', amount: '20.15' }] }, o), 'معاملتان مجموعهما يكفي');
+  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, order_id: 'ord-1', txs: [{ currency: 'USDT', amount: 30 }, { currency: 'TRX', amount: 500 }] }, o), 'دفع مختلط بعملة أخرى');
+  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, order_id: 'ord-1', txs: [{ currency: 'USDT', amount: 60, status: 'failed' }] }, o), 'معاملة فاشلة لا تُحسب');
+  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, order_id: 'ord-1', under_paid_coverage: 5 }, o), 'تغطية دفع ناقص مفعّلة بلا معاملات');
+  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 49.9, currency: 'USDT', order_id: 'ord-1' }, o), 'مبلغ ناقص');
+  assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, currency: 'TRX', order_id: 'ord-1' }, o), 'عملة أخرى');
   assert.ok(!L.paymentMatches({ status: 'Paid', amount: 50, order_id: 'ord-2' }, o), 'دفعة طلب آخر');
-  assert.ok(!L.paymentMatches({ status: 'Paying', amount: 50 }, o), 'غير مكتملة');
+  assert.ok(!L.paymentMatches({ status: 'Paying', amount: 50, order_id: 'ord-1' }, o), 'غير مكتملة');
   assert.ok(!L.paymentMatches(null, o));
 });
 
@@ -322,11 +350,22 @@ t('الاسم المستعار لا ينتحل الإدارة ولا يخفي م
   assert.equal(L.cleanNickname('Ali_99'), 'Ali_99');
   for (const bad of ['المشرف', 'دعم صرة', 'Sarra Support', 'ad min', 'ادمن', 'صُرّة', 'x', '<b>x</b>']) assert.throws(() => L.cleanNickname(bad), /NICKNAME/, bad);
 });
+t('الإلغاء اليدوي قبل الإيداع: لا إلغاء إن وصل الإيداع أو كان في الطريق', () => {
+  assert.equal(L.cancelBlockedByDeposit(null), null);
+  assert.equal(L.cancelBlockedByDeposit({ status: 'Waiting', txs: [] }), null);
+  assert.equal(L.cancelBlockedByDeposit({ status: 'Expired' }), null);
+  assert.equal(L.cancelBlockedByDeposit({ status: 'Paid' }), 'DEPOSIT_ARRIVED');
+  assert.equal(L.cancelBlockedByDeposit({ status: 'Paying' }), 'DEPOSIT_PENDING');
+  assert.equal(L.cancelBlockedByDeposit({ status: 'Waiting', txs: [{ amount: 10, currency: 'USDT' }] }), 'DEPOSIT_PENDING');
+});
 t('حارس الدفع: الصفقة الصحيحة تمر كما هي (تحرير وإرجاع)', () => {
   const ord = { id: 'ord-1', amount_usdt: '100', deposit_track_id: 'trk-1' }, info = { status: 'Paid', amount: 100, currency: 'USDT', order_id: 'ord-1', track_id: 'trk-1' };
   assert.equal(L.payoutGuard(info, ord, L.buyerReceives('100', L.tradeFee('100', 50, '1')), '1000'), null); // تحرير للمشتري
   assert.equal(L.payoutGuard(info, ord, L.refundAmount('100', '1'), '1000'), null);                       // إرجاع للبائع
   assert.equal(L.payoutGuard({ ...info, amount: '100.12345678' }, ord, '99.5', '1000'), null, 'خانات زائدة من OxaPay لا تُفشل صفقة صحيحة');
+  assert.equal(L.payoutGuard({ ...info, txs: [{ currency: 'USDT', amount: '100.3' }] }, ord, '99.5', '1000'), null, 'معاملة كاملة');
+  assert.equal(L.payoutGuard({ ...info, txs: [{ currency: 'USDT', amount: '40' }] }, ord, '39', '1000'), 'GUARD_UNDERFUNDED', 'وصل أقل من مبلغ الطلب');
+  assert.equal(L.payoutGuard({ ...info, txs: [{ currency: 'BTC', amount: '1' }] }, ord, '99.5', '1000'), 'GUARD_BAD_AMOUNT', 'معاملة بعملة أخرى');
   assert.equal(L.payoutGuard({ ...info, track_id: undefined }, ord, '99.5', '1000'), null, 'track_id غير موجود في الرد: لا يُشترط');
   assert.equal(L.payoutGuard({ ...info, amount: 101 }, ord, '100', '1000'), null, 'دفع البائع أكثر قليلاً: مقبول');
 });
@@ -410,3 +449,93 @@ console.log(`\n${pass} اختبارات P2P نجحت`);
   assert.equal(L.presence('garbage', now), 'away');
   console.log('✓ حالة النشاط: درجات تقريبية');
 }
+{
+  // إعلان بيع حده الأدنى 10: يحتاج 10.25 مع هامش الرسوم
+  assert.equal(L.offerOutOfFunds(0n, '10'), true);
+  assert.equal(L.offerOutOfFunds(10_000_000n, '10'), true);
+  assert.equal(L.offerOutOfFunds(10_250_000n, '10'), false);
+  assert.equal(L.offerOutOfFunds(500_000_000n, '10'), false);
+  console.log('✓ إيقاف إعلان البيع تلقائياً عند نفاد الرصيد');
+}
+
+{
+  const now = Date.parse('2026-12-13T12:00:00Z'), h = 3600000;
+  assert.equal(L.buyerCancelBlocked([], now), false);
+  assert.equal(L.buyerCancelBlocked([now - h], now), false);
+  assert.equal(L.buyerCancelBlocked([now - h, new Date(now - 2 * h).toISOString()], now), true); // إلغاءان في 24 ساعة
+  assert.equal(L.buyerCancelBlocked([now - 25 * h, now - 30 * h], now), false); // انقضت المهلة اليومية
+  assert.equal(L.buyerCancelBlocked([now - 25 * h, now - 50 * h, now - 75 * h], now), false);
+  assert.equal(L.buyerCancelBlocked([now - 25 * h, now - 50 * h, now - 75 * h, now - 100 * h], now), true); // 4 في 7 أيام
+  assert.equal(L.buyerCancelBlocked([now - 8 * 24 * h, now - 9 * 24 * h, now - 10 * 24 * h, now - 11 * 24 * h], now), false);
+  assert.equal(L.buyerCancelBlocked(['bad', now - h], now), false);
+  console.log('✓ حد إلغاء المشتري بعد إيداع البائع');
+}
+
+t('سقف المشتري الجديد: 20 USDT حتى 3 صفقات مكتملة', () => {
+  assert.equal(L.newBuyerLimitHit(0, '20'), false);
+  assert.equal(L.newBuyerLimitHit(0, '20.000001'), true);
+  assert.equal(L.newBuyerLimitHit(2, '500'), true);
+  assert.equal(L.newBuyerLimitHit(3, '500'), false);
+  assert.equal(L.newBuyerLimitHit(undefined, '50'), true); // ملف ناقص = جديد
+  assert.equal(L.isNewTrader('7'), false);
+});
+t('اسم المشتري الموثّق: للبائع والمشرف فقط، وبعد الحجز فقط', () => {
+  assert.equal(L.canSeeBuyerName(o('paid'), S, [ADM]), true);
+  assert.equal(L.canSeeBuyerName(o('funded'), S, [ADM]), true);
+  assert.equal(L.canSeeBuyerName(o('awaiting_deposit'), S, [ADM]), false); // قبل الإيداع لا داعي لكشف الاسم
+  assert.equal(L.canSeeBuyerName(o('cancelled'), S, [ADM]), false);
+  assert.equal(L.canSeeBuyerName(o('paid'), X, [ADM]), false);
+  assert.equal(L.canSeeBuyerName(o('awaiting_deposit'), ADM, [ADM]), true);
+});
+t('رموز الأخطاء الجديدة لها نص عربي في التطبيق', () => {
+  const app = readFileSync(new URL('../src/app/13-p2p.js', import.meta.url), 'utf8');
+  for (const c of ['NEW_ACCOUNT_LIMIT', 'OWNER_NEW_LIMIT', 'NEW_ACCOUNT_MAX']) assert.ok(app.includes(c + ':'), c);
+});
+console.log(`\n${pass} اختبارات إضافية (سقف الجديد ومطابقة الاسم) نجحت`);
+
+t('السمعة: وسيط زمن التحرير والتقييم وصلاحية التقييم', () => {
+  const at = (m: number) => new Date(now + m * 60000).toISOString(), p0 = new Date(now).toISOString();
+  assert.equal(L.releaseMinutes([{ from: p0, at: at(5) }]), null); // عينة واحدة لا تكفي
+  assert.equal(L.releaseMinutes([{ from: p0, at: at(4) }, { from: p0, at: at(6) }, { from: p0, at: at(600) }]), 6); // الوسيط لا يتأثر بالشاذ
+  assert.equal(L.releaseMinutes([{ from: p0, at: at(0.2) }, { from: p0, at: at(0.3) }]), 1);
+  assert.equal(L.releaseMinutes([{ from: null, at: at(5) }, { from: p0, at: at(-3) }]), null);
+  assert.deepEqual(L.ratingSummary([{ positive: true }, { positive: true }, { positive: false }]), { up: 2, total: 3, pct: 67 });
+  assert.deepEqual(L.ratingSummary([]), { up: 0, total: 0, pct: null });
+  const done = { ...o('released'), updated_at: new Date(now - 3 * 864e5).toISOString() };
+  assert.equal(L.canRate(done, B, now), true); assert.equal(L.canRate(done, S, now), true);
+  assert.equal(L.canRate(done, X, now), false); assert.equal(L.canRate(o('paid'), B, now), false);
+  assert.equal(L.canRate({ ...done, updated_at: new Date(now - 20 * 864e5).toISOString() }, B, now), false);
+  assert.equal(L.rateeOf(done, B), S); assert.equal(L.rateeOf(done, S), B);
+});
+console.log('✓ اختبارات السمعة نجحت');
+
+t('طرق الدفع: المفعّلة، المحفوظة، طرق الإعلان، طريقة الطلب وتفاصيلها', () => {
+  assert.deepEqual(L.payOn(null), ['bankak', 'bravo']);
+  assert.deepEqual(L.payOn({ on: [] }), ['bankak', 'bravo']); // إعداد فارغ لا يقفل السوق
+  assert.deepEqual(L.payOn({ on: ['fawry', 'bankak', 'xx'] }), ['bankak', 'fawry']);
+  assert.throws(() => L.cleanPayOn([]), /NO_PAY_METHOD/); assert.deepEqual(L.cleanPayOn(['bravo', 'zz']), ['bravo']);
+  assert.deepEqual(L.cleanSavedMethods([{ m: 'bravo', acct: '0912 345 678' }]), [{ m: 'bravo', acct: '0912345678' }]);
+  assert.throws(() => L.cleanSavedMethods([{ m: 'bankak', acct: '12345678' }]), /BAD_PAY_METHOD/); // بنكك من التوثيق فقط
+  assert.throws(() => L.cleanSavedMethods([{ m: 'bravo', acct: '12345678' }, { m: 'bravo', acct: '87654321' }]), /BAD_PAY_METHOD/);
+  assert.throws(() => L.cleanSavedMethods([{ m: 'bravo', acct: '12ab' }]), /BAD_PAY_ACCOUNT/);
+  const prof = { full_name: 'محمد أحمد', bankak_account: '1234567', pay_methods: [{ m: 'bravo', acct: '0912345678' }] };
+  assert.deepEqual(L.ownedMethods(prof), ['bankak', 'bravo']);
+  const on = ['bankak', 'bravo'];
+  assert.deepEqual(L.offerPayMethods(undefined, 'sell', on, ['bankak']), ['bankak']); // تطبيق قديم
+  assert.deepEqual(L.offerPayMethods(['bravo', 'bankak'], 'sell', on, ['bankak', 'bravo']), ['bankak', 'bravo']);
+  assert.throws(() => L.offerPayMethods(['bravo'], 'sell', on, ['bankak']), /PAY_METHOD_NOT_SAVED/);
+  assert.deepEqual(L.offerPayMethods(['bravo'], 'buy', on, []), ['bravo']); // المشتري يدفع بها، لا يستلم
+  assert.throws(() => L.offerPayMethods(['fawry'], 'buy', on, []), /PAY_METHOD_OFF/);
+  assert.throws(() => L.offerPayMethods([], 'sell', on, ['bankak']), /NO_PAY_METHOD/);
+  assert.equal(L.pickPayMethod(undefined, ['bankak', 'bravo'], on), 'bankak');
+  assert.equal(L.pickPayMethod('bravo', ['bankak', 'bravo'], on), 'bravo');
+  assert.throws(() => L.pickPayMethod(undefined, ['bravo'], on), /PAY_METHOD_UNAVAILABLE/); // تطبيق قديم وإعلان برافو فقط
+  assert.throws(() => L.pickPayMethod('bravo', ['bravo'], ['bankak']), /PAY_METHOD_OFF/);
+  assert.equal(L.pickPayMethod(undefined, null, on), 'bankak'); // إعلان قديم بلا طرق
+  assert.deepEqual(L.payDetails('bravo', prof), { name: 'محمد أحمد', acct: '0912345678' });
+  assert.deepEqual(L.payDetails('bankak', prof), { name: 'محمد أحمد', acct: '1234567' });
+  assert.equal(L.payDetails('fawry', prof), null);
+  const app = readFileSync(new URL('../src/app/13-p2p.js', import.meta.url), 'utf8');
+  for (const c of ['BAD_PAY_METHOD', 'BAD_PAY_ACCOUNT', 'NO_PAY_METHOD', 'PAY_METHOD_OFF', 'PAY_METHOD_NOT_SAVED', 'PAY_METHOD_UNAVAILABLE', 'METHOD_IN_USE']) assert.ok(app.includes(c + ':'), c);
+});
+console.log('✓ اختبارات طرق الدفع نجحت');

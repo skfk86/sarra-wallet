@@ -1,11 +1,16 @@
 name: Database backup (encrypted)
 
 # نسخة احتياطية أسبوعية مشفّرة لقاعدة بيانات Supabase (مجانية، تُحفظ 30 يوماً في GitHub)
+# تُرفع كملف في إصدار مسودة مخفي اسمه db-backups داخل هذا المستودع الخاص، لأن مساحة Artifacts في الحساب ممتلئة
+# المسودة لا تظهر لأحد غير أصحاب المستودع، ولا تُنشر كإصدار للتطبيق
 # الأسرار: SUPABASE_DB_URL (من Supabase ← Connect ← Session pooler)، BACKUP_PASSPHRASE (كلمة سر طويلة تحفظها عندك)
 on:
   schedule:
     - cron: '17 1 * * 5'   # كل جمعة 01:17 UTC
   workflow_dispatch:
+
+permissions:
+  contents: write   # لرفع النسخة في إصدار المسودة فقط
 
 jobs:
   backup:
@@ -24,6 +29,7 @@ jobs:
           echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
           sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
       - name: Dump and encrypt
+        shell: bash   # يفعّل pipefail: فشل pg_dump يُفشل الخطوة بدل ملف صغير مشفّر وعلامة خضراء
         env:
           DB: ${{ secrets.SUPABASE_DB_URL }}
           PP: ${{ secrets.BACKUP_PASSPHRASE }}
@@ -31,9 +37,31 @@ jobs:
           F=sarra-$(date +%Y%m%d).sql.gz.gpg
           /usr/lib/postgresql/17/bin/pg_dump "$DB" --schema=public --no-owner --no-privileges | gzip -9 \
             | gpg --batch --yes --pinentry-mode loopback --passphrase "$PP" --symmetric --cipher-algo AES256 -o "$F"
+          # فحص النسخة: تُفك وتحتوي جداول السوق الأساسية، وحجمها معقول
+          SZ=$(stat -c %s "$F"); [ "$SZ" -gt 20000 ] || { echo "::error::النسخة صغيرة جداً ($SZ بايت)"; exit 1; }
+          gpg --batch --pinentry-mode loopback --passphrase "$PP" -d "$F" 2>/dev/null | gunzip | grep -cE 'CREATE TABLE public\.orders' >/dev/null || { echo "::error::النسخة لا تحتوي جدول orders"; exit 1; }
           ls -lh "$F"; echo "F=$F" >> $GITHUB_ENV
-      - uses: actions/upload-artifact@v4
-        with:
-          name: db-backup
-          path: ${{ env.F }}
-          retention-days: 30
+      - name: Upload to hidden draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          # إصدار مسودة ثابت؛ يُنشأ مرة واحدة. المسودات لا تظهر في /releases/latest ولا للزوار
+          ID=$(gh api "repos/$R/releases?per_page=100" --jq '[.[] | select(.draft and .name=="db-backups")][0].id // empty')
+          if [ -z "$ID" ]; then
+            ID=$(gh api -X POST "repos/$R/releases" -f tag_name=db-backups -f name=db-backups -F draft=true \
+              -f body="نسخ احتياطية مشفّرة لقاعدة البيانات. لا تنشر هذا الإصدار." --jq .id)
+          fi
+          gh api "repos/$R/releases/$ID/assets?per_page=100" --jq ".[] | select(.name==\"$F\") | .id" \
+            | while read -r A; do gh api -X DELETE "repos/$R/releases/assets/$A"; done
+          UP=$(gh api "repos/$R/releases/$ID" --jq .upload_url | sed 's/{.*//')
+          curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
+            --data-binary @"$F" "$UP?name=$F" >/dev/null
+          gh api "repos/$R/releases/$ID/assets?per_page=100" --jq ".[] | select(.name==\"$F\") | .size" | grep -q . \
+            || { echo "::error::لم تُرفع النسخة"; exit 1; }
+          echo "✓ رُفعت $F"
+          # حذف النسخ الأقدم من 30 يوماً
+          CUT=$(date -u -d '30 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          gh api "repos/$R/releases/$ID/assets?per_page=100" --jq ".[] | select(.created_at < \"$CUT\") | .id" \
+            | while read -r A; do gh api -X DELETE "repos/$R/releases/assets/$A"; echo "حُذفت نسخة قديمة $A"; done

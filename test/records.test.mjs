@@ -20,6 +20,10 @@ assert.equal(L.position([], 'BTC').avg, null); ok('بلا صفقات: لا مت�
 const over = L.position([{ sym: 'X', side: 'buy', qty: 1, usdt: 10, time: 1 }, { sym: 'X', side: 'sell', qty: 2, usdt: 30, time: 2 }], 'X');
 near(over.qty, 0, 'بيع أكثر من المملوك'); near(over.real, 5, 'ربح الجزء المملوك فقط'); ok('بيع كمية أكبر من المسجّلة يحسب ربح المملوك فقط');
 assert.equal(L.position([{ sym: 'X', side: 'buy', qty: 'abc', usdt: 1, time: 1 }], 'X').n, 0); ok('بيانات تالفة تُتجاهل');
+const g = L.position([{ sym: 'X', side: 'buy', qty: 1, usdt: 10, gasUsd: 0.5, time: 1 }, { sym: 'X', side: 'sell', qty: 1, usdt: 12, gasUsd: 0.25, time: 2 }], 'X');
+near(g.real, 1.25, 'الربح بعد الرسوم'); near(g.gas, 0.75, 'مجموع الرسوم'); ok('رسوم الشبكة تُحسب: تُضاف لتكلفة الشراء وتُخصم من البيع');
+const g2 = L.position([{ sym: 'X', side: 'buy', qty: 2, usdt: 10, gasUsd: 1, time: 1 }], 'X'); near(g2.avg, 5, 'متوسط الدخول صافٍ'); near(g2.cost, 11, 'التكلفة مع الرسوم'); ok('متوسط الدخول سعر صافٍ، والتكلفة تشمل رسوم الشراء');
+near(L.position([{ sym: 'X', side: 'buy', qty: 1, usdt: 10, gasUsd: 'x', time: 1 }], 'X').cost, 10, 'رسوم تالفة'); ok('رسوم تالفة تُعامل كصفر');
 
 const a = [{ id: 'x', status: 'PENDING', time: 5 }, { id: 'y', status: 'OK', time: 1 }];
 const b = [{ id: 'x', status: 'OK', time: 4 }, { id: 'z', time: 9 }, null, { time: 3 }];

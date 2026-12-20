@@ -4,7 +4,12 @@
   window.__sent=[];
   function TW(conf){ this.conf=conf; var self=this;
     this.trx={ getBalance: async()=>50000000, sendTransaction: async(to,amt)=>{window.__sent.push(['TRX',to,amt]);return {result:true,txid:'trx'+window.__sent.length}},
-      getTransactionInfo: async(id)=>({id:id,receipt:{result:'SUCCESS'}}) };
+      getTransactionInfo: async(id)=>({id:id,receipt:{result:'SUCCESS'}}),
+      sign: async(tx)=>Object.assign({},tx,{signature:['ab']}),
+      sendRawTransaction: async(tx)=>{ if(window.__dropBroadcast){ window.__dropBroadcast=false; throw new Error('network'); } window.__sent.push(tx.__p); return {result:true,txid:tx.txID}; } };
+    this.transactionBuilder={
+      triggerSmartContract: async(addr,fn,o,params)=>({result:{result:true},transaction:{txID:'usdt'+(window.__sent.length+1),__p:['USDT',params[0].value,params[1].value]}}),
+      sendTrx: async(to,amt)=>({txID:'trx'+(window.__sent.length+1),__p:['TRX',to,amt]}) };
     this.address={toHex:(a)=>'41'+Array.from(String(a).slice(1,21)).map(c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join(''),fromHex:(h)=>h};
   }
   TW.prototype.setAddress=function(){};

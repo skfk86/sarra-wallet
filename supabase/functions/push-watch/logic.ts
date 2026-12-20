@@ -150,3 +150,40 @@ export function invoiceFor(e: Ev, invs: Inv[]): Inv | null {
   return invs.find((i) => i.network === e.chain && (i.currency || 'USDT') === e.sym && String(i.match_hex).toLowerCase() === e.hex.toLowerCase() &&
     String(i.exact) === e.units && (i.status === 'pending' || (i.status === 'paid' && tx(i.tx) === tx(e.tx)))) || null;
 }
+
+// ===== مهلات P2P: تذكيرات قبل انتهاء المهلة، ونزاع تلقائي إن سكت البائع بعد «حوّلت» =====
+// الإشعارات السابقة كانت عند تغيّر الحالة فقط، فينسى البائع الإيداع أو المشتري الدفع أو البائع التحرير.
+// كل تذكير يُرسل مرة واحدة: مفتاحه يُسجَّل في audit_log (event = المفتاح) قبل الإرسال.
+// كل تذكير له نافذة زمنية (من/إلى)، فطلب قديم لا يُغرق صاحبه بتذكيرات فاتت.
+export const RELEASE_WINDOW_MIN = 60; // بعد «حوّلت» بساعة بلا تحرير ولا نزاع: يُفتح نزاع تلقائياً
+export const AUTO_DISPUTE_REASON = 'نزاع تلقائي: مرت ساعة على تأكيد المشتري للتحويل ولم يحرّر البائع USDT أو يفتح نزاعاً.';
+export type TimedOrder = P2POrder & { deposit_expires_at?: string | null; pay_deadline?: string | null; paid_at?: string | null };
+export type TimerStep = { key: string; push?: P2PPush; dispute?: boolean };
+const MIN = 60000;
+export function releaseDeadline(paidAt: string | null | undefined): string | null {
+  const t = Date.parse(String(paidAt || '')); return isFinite(t) ? new Date(t + RELEASE_WINDOW_MIN * MIN).toISOString() : null;
+}
+export function p2pTimerSteps(o: TimedOrder, now: number, done: Set<string>): TimerStep[] {
+  const u = n2(o.amount_usdt) + ' USDT', sdg = n2(o.total_sdg) + ' ج.س', out: TimerStep[] = [];
+  const mk = (key: string, to: string, title: string, body: string) => {
+    if (!done.has(key)) out.push({ key, push: { to, title, body, order: o.id, tag: 'p2pt-' + o.id } });
+  };
+  const at = (v: string | null | undefined) => { const t = Date.parse(String(v || '')); return isFinite(t) ? t : null; };
+  if (o.status === 'awaiting_deposit') {
+    const end = at(o.deposit_expires_at);
+    if (end != null && now >= end - 10 * MIN && now < end - MIN) mk('remind_deposit', o.seller, 'باقي دقائق على مهلة الإيداع', 'أودع ' + u + ' في الضمان قبل انتهاء المهلة، وإلا يُلغى الطلب.');
+  } else if (o.status === 'funded') {
+    const end = at(o.pay_deadline);
+    if (end != null && now >= end - 5 * MIN && now < end) mk('remind_pay', o.buyer, 'باقي 5 دقائق لتحويل المبلغ', 'حوّل ' + sdg + ' عبر بنكك إلى حساب البائع، ثم اضغط «حوّلت المبلغ». لا تضغطها قبل التحويل.');
+    if (end != null && now >= end && now < end + 60 * MIN) mk('remind_late', o.seller, 'انتهت مهلة دفع المشتري', 'المشتري لم يؤكد التحويل. تأكد من بنكك أولاً: إن لم يصلك شيء يمكنك استرداد ' + u + ' من شاشة الطلب.');
+  } else if (o.status === 'paid') {
+    const paid = at(o.paid_at);
+    if (paid == null) return out;
+    const end = paid + RELEASE_WINDOW_MIN * MIN;
+    if (now >= paid + 15 * MIN && now < end - 15 * MIN) mk('remind_release', o.seller, 'المشتري ينتظر التحرير', 'يقول إنه حوّل ' + sdg + '. افتح تطبيق بنكك: إن وصل المبلغ حرّر ' + u + '، وإن لم يصل افتح نزاعاً.');
+    if (now >= end - 15 * MIN && now < end) mk('remind_release_last', o.seller, 'باقي 15 دقيقة قبل النزاع التلقائي', 'حرّر ' + u + ' إن وصلك ' + sdg + '، وإلا افتح نزاعاً واشرح للمشرف.');
+    if (now >= end && !done.has('auto_dispute')) out.push({ key: 'auto_dispute', dispute: true });
+  }
+  return out;
+}
+export const P2P_TIMER_KEYS = ['remind_deposit', 'remind_pay', 'remind_late', 'remind_release', 'remind_release_last', 'auto_dispute'];

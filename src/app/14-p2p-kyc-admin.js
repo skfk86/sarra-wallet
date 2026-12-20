@@ -6,7 +6,13 @@
     var st = $('ver-state'), steps = document.querySelectorAll('#s-p2p-verify .steps3 span');
     steps.forEach(function (x, i) { x.classList.toggle('on', i === 0 || (i === 1 && s === 'pending')); });
     st.hidden = s === 'none' && !state.p2p.verifyChange;
-    if (state.p2p.verifyChange) { st.className = 'note warn'; st.textContent = 'لتغيير حساب بنكك أرسل بياناتك مع الحساب الجديد (بنفس اسمك). تتوقف إعلاناتك الحالية حتى يُقبل الطلب.'; if (pf.full_name) $('ver-name').value = pf.full_name; }
+    // خادم kyc_v2: التوثيق للهوية فقط (الاسم والهاتف والصورة)، وحسابات الدفع كلها من «حساباتي». الخادم القديم: بنكك جزء من التوثيق
+    var v2 = kycV2(), chg = state.p2p.verifyChange;
+    $('ver-acct-w').hidden = v2; $('ver-why-pm').hidden = !v2;
+    $('ver-name-l').textContent = v2 ? 'الاسم الرباعي كما في الهوية' : 'الاسم الرباعي كما في الهوية وبنكك';
+    $('ver-h').textContent = chg ? 'تعديل بيانات التوثيق' : 'وثّق هويتك مرة واحدة';
+    $('ver-intro').textContent = chg ? 'غيّر اسمك أو رقمك وأرسل صورة الهوية من جديد للمراجعة.' : v2 ? 'التوثيق يحمي المشترين والبائعين: كل من يتداول في السوق شخص حقيقي باسمه.' : 'التوثيق مطلوب مرة واحدة قبل نشر أي إعلان بيع. المشتري يرى اسمك وحساب بنكك فقط عند فتح طلب معك.';
+    if (chg) { st.className = 'note warn'; st.textContent = v2 ? 'التعديل يُراجَع قبل اعتماده، وتتوقف إعلاناتك الحالية حتى يُقبل. لتغيير رقم بنكك أو برافو فقط، عدّله من «حساباتي» بدون مراجعة.' : 'لتغيير حساب بنكك أرسل بياناتك مع الحساب الجديد (بنفس اسمك). تتوقف إعلاناتك الحالية حتى يُقبل الطلب.'; if (pf.full_name) $('ver-name').value = pf.full_name; }
     $('ver-pending').hidden = s !== 'pending'; document.querySelector('#s-p2p-verify .steps3').hidden = s === 'pending';
     if (s === 'pending') st.hidden = true;
     if (s === 'rejected') { st.className = 'note err'; st.textContent = 'رُفض طلب التوثيق' + (pf.verify_note ? ': ' + pf.verify_note : '') + '. صحّح البيانات وأرسل مرة أخرى.'; }
@@ -49,7 +55,7 @@
     btn.disabled = true;
     try {
       await p2p('verify.submit', {
-        full_name: $('ver-name').value, phone: asPhone($('ver-phone').value) || $('ver-phone').value, bankak_account: $('ver-acct').value,
+        full_name: $('ver-name').value, phone: asPhone($('ver-phone').value) || $('ver-phone').value, bankak_account: kycV2() ? '' : $('ver-acct').value,
         image_sha256: await sha256Hex(state.p2p.idImg), change: !!state.p2p.verifyChange,
         phone_link: $('ver-phone-link').checked, evm: (await core.evmAddress().catch(function () { return null; })) || undefined
       }, false, state.p2p.idImg);
@@ -108,15 +114,36 @@
       if (!list.length) return emptyMsg(box, 'لا توجد طلبات توثيق');
       list.forEach(function (v) {
         var c = el('div'); c.className = 'ad';
-        c.appendChild(el('b', 'font-size:15px', v.full_name));
-        if (v.change_from) c.appendChild(el('span', 'font-size:12px;font-weight:700;color:var(--warn)', 'طلب تغيير حساب: من ' + v.change_from + ' إلى ' + v.bankak_account + ' (الرفض يعيد الحساب القديم)'));
-        c.appendChild(el('span', 'font-size:13px;color:var(--mu);direction:ltr;text-align:right', v.phone + ' · بنكك ' + v.bankak_account));
-        c.appendChild(el('span', 'font-size:11px;color:var(--mu);direction:ltr;word-break:break-all', v.address));
+        // بطاقة مراجعة: كل بيان في سطر باسمه، بخط كبير وزر نسخ، والهوية تُكبَّر بلمسة للمقارنة
+        c.appendChild(el('div', 'font-size:12px;color:var(--mu)', v.change_from ? 'طلب تغيير بيانات' : 'طلب توثيق جديد'));
+        if (v.change_from && v.change_from !== v.bankak_account) c.appendChild(el('span', 'font-size:12px;font-weight:700;color:var(--warn)', 'حساب بنكك يتغيّر من ' + v.change_from + ' إلى ' + (v.bankak_account || '—') + ' (الرفض يعيد الحساب القديم)'));
+        else if (v.change_from) c.appendChild(el('span', 'font-size:12px;font-weight:700;color:var(--warn)', 'تعديل بيانات حساب موثّق (الرفض يعيد البيانات القديمة)'));
+        var tbl = el('div', 'display:grid;gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden');
+        [['الاسم الكامل', v.full_name, false], ['رقم الهاتف', v.phone, true], ['حساب بنكك', v.bankak_account || 'لم يُضف بعد', !!v.bankak_account], ['اسم السوق', v.nickname || '—', false], ['المحفظة', v.address, true]].forEach(function (r, i) {
+          var row = el('div', 'display:flex;align-items:center;gap:8px;padding:10px 12px' + (i ? ';border-top:1px solid var(--line)' : ''));
+          var col = el('div', 'flex:1;min-width:0;display:grid;gap:2px');
+          col.appendChild(el('span', 'font-size:11px;color:var(--mu)', r[0]));
+          col.appendChild(el('span', 'font-size:' + (r[0] === 'المحفظة' ? '12px' : '16px') + ';font-weight:700;word-break:break-all' + (r[2] ? ';direction:ltr;text-align:right;font-variant-numeric:tabular-nums' : ''), r[1] || '—'));
+          row.appendChild(col);
+          if (r[2] && r[1]) { var cp = el('button', 'height:32px;padding:0 12px;font-size:12px;width:auto;flex:none', 'نسخ'); cp.type = 'button'; cp.className = 'btn btn-ghost'; cp.dataset.copy = r[0]; cp.onclick = function () { copyText(r[1]); }; row.appendChild(cp); }
+          tbl.appendChild(row);
+        });
+        c.appendChild(tbl);
         if (v.dups && v.dups.length) {
           var banned = v.dups.some(function (d) { return d.banned; });
           c.appendChild(el('span', 'font-size:12px;font-weight:700;color:var(--err)', '⚠️ نفس رقم الهاتف أو حساب بنكك مستخدم في ' + v.dups.length + ' محفظة أخرى' + (banned ? '، منها محفظة محظورة' : '') + '. قد يكون شخصاً يفتح حسابات متعددة أو ينتحل هوية غيره: ' + v.dups.map(function (d) { return d.address.slice(0, 6) + '…' + d.address.slice(-4) + (d.banned ? ' (محظورة)' : d.verified ? ' (موثّقة)' : ''); }).join('، ')));
         }
-        if (v.image_url) { var im = el('img', 'width:100%;border-radius:12px'); im.src = v.image_url; im.alt = 'صورة الهوية'; c.appendChild(im); }
+        if (v.image_url) {
+          c.appendChild(el('span', 'font-size:12px;color:var(--mu)', 'صورة الهوية: قارن الاسم فيها بالاسم أعلاه. المس الصورة لتكبيرها'));
+          var im = el('img', 'width:100%;border-radius:12px;cursor:zoom-in'); im.src = v.image_url; im.alt = 'صورة الهوية';
+          im.onclick = function () {
+            var ov = el('div', 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;overflow:auto;touch-action:pinch-zoom');
+            var big = el('img', 'max-width:none;width:200%;height:auto'); big.src = v.image_url; big.alt = 'صورة الهوية مكبّرة';
+            var x = el('button', 'position:fixed;top:16px;left:16px;height:40px;padding:0 16px', 'إغلاق'); x.type = 'button'; x.className = 'btn btn-primary';
+            ov.appendChild(big); ov.appendChild(x); x.onclick = function () { ov.remove(); }; document.body.appendChild(ov);
+          };
+          c.appendChild(im);
+        } else c.appendChild(el('span', 'font-size:12px;color:var(--err)', 'لا توجد صورة هوية'));
         var row = el('div', 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px');
         var ok = el('button', null, 'قبول'); ok.type = 'button'; ok.className = 'btn btn-primary'; ok.style.height = '44px';
         var no = el('button', 'color:var(--err)', 'رفض'); no.type = 'button'; no.className = 'btn btn-ghost'; no.style.height = '44px';
@@ -136,7 +163,7 @@
 
   // ===== طلباتي ولوحة المشرف =====
   var STATUS = {
-    awaiting_deposit: ['بانتظار إيداع البائع في الضمان', 'warn'], funded: ['محجوز في الضمان · حوّل المبلغ عبر بنكك', 'ok'],
+    awaiting_deposit: ['بانتظار إيداع البائع في الضمان', 'warn'], funded: ['محجوز في الضمان · حوّل المبلغ', 'ok'],
     paid: ['المشتري أكّد الدفع · بانتظار تأكيد البائع', 'warn'], releasing: ['جارٍ إرسال USDT للمشتري…', 'warn'],
     released: ['اكتملت الصفقة', 'ok'], release_failed: ['تأخر الإرسال · المشرف يتابع', 'err'],
     cancelled: ['أُلغي الطلب', 'warn'], refunding: ['جارٍ إرجاع USDT للبائع…', 'warn'], refunded: ['أُعيد USDT للبائع', 'warn'],
@@ -321,6 +348,218 @@
     try { renderOrderList($('orders-list'), (await p2p('admin.queue')).orders, true); } catch (e) { emptyMsg($('orders-list'), p2pErr(e)); }
   };
 
+  // ===== أدوات المشرف: بحث المستخدمين والسجل =====
+  function shortA(a) { return a ? a.slice(0, 6) + '…' + a.slice(-4) : ''; }
+  var VST = { none: 'غير موثّق', pending: 'قيد المراجعة', approved: 'موثّق', rejected: 'مرفوض' };
+  // صف في ملف المستخدم: العنوان يميناً والقيمة يساراً. العناوين الطويلة تُختصر ومعها زر نسخ للكامل
+  function admKv(box, k, v, opt) {
+    opt = opt || {}; var empty = v == null || v === '', val = empty ? '—' : String(v);
+    var r = el('div'); r.className = 'akv';
+    r.appendChild(el('span', null, k));
+    var b = el('b', opt.ltr ? 'direction:ltr' : null, opt.short && !empty ? shortA(val) : val); if (opt.tone) b.className = opt.tone; r.appendChild(b);
+    if (opt.copy && !empty) { var c = el('button', null, 'نسخ'); c.type = 'button'; c.className = 'chip akv-copy'; c.setAttribute('data-copy', ''); c.onclick = function (e) { e.stopPropagation(); copyText(val); }; r.appendChild(c); }
+    box.appendChild(r);
+  }
+  // سجل الصفقات للمشرف: صف بسيط لكل صفقة (ليس تصميم طابور النزاعات): المبلغ والحالة بلونها، والطرفان، والتاريخ
+  function renderLogRows(box, list, roleOf) {
+    list.forEach(function (o) {
+      var st = STATUS[o.status] || [o.status, 'warn'], c = el('button'); c.type = 'button'; c.className = 'alog';
+      var top = el('div'); top.className = 'alog-top';
+      top.appendChild(el('b', 'direction:ltr', fmt(o.amount_usdt) + ' USDT'));
+      var tag = el('span', null, st[0].split(' · ')[0]); tag.className = 'alog-st ' + st[1]; top.appendChild(tag);
+      c.appendChild(top);
+      c.appendChild(el('span', null, fmt(o.total_sdg, 0) + ' ج.س · ' + (o.network || 'TRC20')));
+      c.appendChild(el('span', null, roleOf ? roleOf(o) : (o.buyer_nick || '—') + ' (مشترٍ)  ←  ' + (o.seller_nick || '—') + ' (بائع)'));
+      c.appendChild(el('small', null, new Date(o.created_at).toLocaleString('ar', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })));
+      c.onclick = function () { openOrder(o.id); };
+      box.appendChild(c);
+    });
+  }
+  $('adm-user-go').onclick = async function () {
+    var q = $('adm-user-q').value.trim(), box = $('adm-user-res');
+    if (q.length < 2) return toast('اكتب حرفين على الأقل', true);
+    emptyMsg(box, 'جارٍ البحث…');
+    try {
+      var list = (await p2p('admin.user.find', { q: q })).users; box.textContent = '';
+      if (!list.length) return emptyMsg(box, 'لا توجد نتائج');
+      list.forEach(function (u) {
+        var c = el('button', 'text-align:right;display:flex;flex-direction:column;gap:2px;padding:10px'); c.className = 'card adm-user';
+        c.appendChild(el('b', null, (u.nickname || 'بلا اسم') + (u.banned ? ' · محظور' : '')));
+        c.appendChild(el('small', 'color:var(--mu)', (VST[u.verify_status] || u.verify_status) + ' · ' + (u.trades_completed || 0) + ' صفقة · ' + shortA(u.address)));
+        c.onclick = function () { openUser(u.address); };
+        box.appendChild(c);
+      });
+    } catch (e) { emptyMsg(box, p2pErr(e)); }
+  };
+  async function openUser(addr) {
+    $('orders-title').textContent = 'ملف المستخدم'; if (!$('s-p2p-orders').classList.contains('active')) show('p2p-orders');
+    var box = $('orders-list'); emptyMsg(box, 'جارٍ التحميل…');
+    try {
+      var r = await p2p('admin.user.get', { address: addr }), u = r.user; box.textContent = '';
+      var c = el('div'); c.className = 'card adm-profile';
+      var hd = el('div'); hd.className = 'adm-ph';
+      hd.appendChild(el('b', null, u.nickname || 'بلا اسم'));
+      var pills = el('div'); pills.className = 'adm-pills';
+      var pill = function (t, tone) { var x = el('span', null, t); x.className = 'alog-st ' + tone; pills.appendChild(x); };
+      pill(VST[u.verify_status] || u.verify_status, u.verify_status === 'approved' ? 'ok' : u.verify_status === 'rejected' ? 'err' : 'warn');
+      pill(u.banned ? 'محظور' : 'نشط', u.banned ? 'err' : 'ok');
+      hd.appendChild(pills); c.appendChild(hd);
+      var sec = function (t) { c.appendChild(el('small', null, t)).className = 'akv-sec'; };
+      sec('الهوية');
+      admKv(c, 'الاسم الكامل', u.full_name, { copy: true }); admKv(c, 'الهاتف', u.phone, { copy: true, ltr: true });
+      admKv(c, 'حساب بنكك', u.bankak_account, { copy: true, ltr: true });
+      if (u.verify_note) admKv(c, 'ملاحظة التوثيق', u.verify_note);
+      sec('المحافظ');
+      admKv(c, 'TRON', u.address, { copy: true, ltr: true, short: true }); admKv(c, 'BEP20', u.evm_address, { copy: true, ltr: true, short: true });
+      sec('النشاط');
+      admKv(c, 'صفقات مكتملة', u.trades_completed || 0); admKv(c, 'نزاعات خسرها', u.disputes_lost || 0, { tone: u.disputes_lost ? 'bad' : '' });
+      admKv(c, 'إلغاءات', u.cancels || 0); admKv(c, 'نزاعات مفتوحة', r.open_disputes || 0, { tone: r.open_disputes ? 'bad' : '' });
+      admKv(c, 'آخر ظهور', u.last_seen_at ? seenLabel(u.last_seen_at) : 'لم يظهر بعد');
+      var acts = el('div', 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px');
+      if (u.verify_status === 'approved') {
+        var rv = el('button', 'background:var(--danger-bg);color:var(--danger-tx)', 'إلغاء التوثيق'); rv.className = 'btn'; rv.id = 'adm-revoke';
+        rv.onclick = async function () {
+          var why = await askConfirm('سبب إلغاء التوثيق (يصل للمستخدم، وتتوقف إعلاناته):', true, 'إلغاء التوثيق', 'رجوع');
+          if (typeof why !== 'string') return;
+          try { await p2p('admin.verify.revoke', { address: u.address, reason: why }); toast('أُلغي التوثيق'); openUser(u.address); } catch (e) { toast(p2pErr(e), true); }
+        };
+        acts.appendChild(rv);
+      }
+      var rOn = u.restricted_until && Date.parse(u.restricted_until) > Date.now();
+      if (rOn) admKv(c, 'مقيّد حتى', new Date(u.restricted_until).toLocaleString('ar', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + (u.restrict_reason ? ' — ' + u.restrict_reason : ''));
+      var rs = el('button', null, rOn ? 'رفع التقييد' : 'تقييد مؤقت'); rs.className = 'btn btn-ghost'; rs.id = 'adm-restrict';
+      rs.onclick = async function () {
+        if (rOn) { if (!(await askConfirm('رفع التقييد عن هذا المستخدم؟'))) return; try { await p2p('admin.restrict', { address: u.address, days: 0 }); toast('رُفع التقييد'); openUser(u.address); } catch (e) { toast(p2pErr(e), true); } return; }
+        var d = await pickDays(); if (!d) return;
+        var why = await askConfirm('سبب التقييد لمدة ' + d + ' يوم (يصل للمستخدم، وتتوقف إعلاناته، وصفقاته القائمة تكمل):', true, 'تقييد', 'رجوع');
+        if (typeof why !== 'string') return;
+        try { await p2p('admin.restrict', { address: u.address, days: d, reason: why }); toast('تم التقييد ' + d + ' يوم'); openUser(u.address); } catch (e) { toast(p2pErr(e), true); }
+      };
+      acts.appendChild(rs);
+      var bn = el('button', null, u.banned ? 'رفع الحظر' : 'حظر'); bn.className = 'btn btn-ghost';
+      bn.onclick = function () { $('adm-ban-addr').value = u.address; admBan(!u.banned).then(function () { openUser(u.address); }); };
+      acts.appendChild(bn); c.appendChild(acts); box.appendChild(c);
+      box.appendChild(el('h2', 'font-size:15px;margin:14px 0 6px', 'إعلاناته (' + r.offers.length + ')'));
+      if (!r.offers.length) box.appendChild(el('p', 'color:var(--mu);font-size:13px', 'لا توجد إعلانات'));
+      r.offers.forEach(function (o) { box.appendChild(el('div', 'font-size:13px;padding:6px 0;border-bottom:1px solid var(--line)', (o.side === 'sell' ? 'بيع' : 'شراء') + ' · ' + o.price_sdg + ' ج · ' + (o.active ? 'نشط' : 'متوقف' + (o.stop_reason ? ' — ' + o.stop_reason : '')))); });
+      box.appendChild(el('h2', 'font-size:15px;margin:14px 0 6px', 'آخر صفقاته'));
+      var ol = el('div'); box.appendChild(ol); if (r.orders.length) renderLogRows(ol, r.orders, function (o) { return o.role === 'seller' ? 'كان البائع' : 'كان المشتري'; }); else emptyMsg(ol, 'لا توجد صفقات');
+    } catch (e) { emptyMsg(box, p2pErr(e)); }
+  }
+  function pickDays() {
+    return new Promise(function (res) {
+      var bg = el('div', 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:90;display:flex;align-items:flex-end'); bg.id = 'adm-days';
+      var sh = el('div', 'background:var(--bg);width:100%;padding:18px 16px 24px;border-radius:20px 20px 0 0;display:flex;flex-direction:column;gap:10px');
+      sh.appendChild(el('b', 'font-size:16px', 'مدة التقييد'));
+      var g = el('div', 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px');
+      [[1, 'يوم'], [3, '3 أيام'], [7, 'أسبوع'], [30, 'شهر']].forEach(function (x) { var b = el('button', null, x[1]); b.className = 'btn btn-ghost'; b.setAttribute('data-days', x[0]); b.onclick = function () { bg.remove(); res(x[0]); }; g.appendChild(b); });
+      sh.appendChild(g); var cn = el('button', null, 'رجوع'); cn.className = 'btn'; cn.onclick = function () { bg.remove(); res(0); }; sh.appendChild(cn);
+      bg.appendChild(sh); bg.onclick = function (e) { if (e.target === bg) { bg.remove(); res(0); } }; document.body.appendChild(bg);
+    });
+  }
+  // ===== رسالة لكل المستخدمين =====
+  var bcH = 24;
+  document.querySelectorAll('[data-bch]').forEach(function (b) { b.onclick = function () { bcH = Number(b.dataset.bch); document.querySelectorAll('[data-bch]').forEach(function (x) { x.classList.toggle('on', x === b); }); }; });
+  $('adm-bc-go').onclick = async function () {
+    var t = $('adm-bc-text').value.trim(); if (t.length < 3) return toast('اكتب الرسالة', true);
+    if (!(await askConfirm('نشر هذه الرسالة لكل المستخدمين؟\n\n' + t))) return;
+    try { var r = await p2p('admin.broadcast', { text: t, hours: bcH }); toast('نُشرت الرسالة'); $('adm-bc-now').textContent = 'المنشورة الآن: ' + r.broadcast.text; bcCheck(true); } catch (e) { toast(p2pErr(e), true); }
+  };
+  $('adm-bc-clear').onclick = async function () {
+    if (!(await askConfirm('حذف الرسالة الحالية من عند كل المستخدمين؟'))) return;
+    try { await p2p('admin.broadcast', { text: '' }); toast('حُذفت الرسالة'); $('adm-bc-now').textContent = 'لا توجد رسالة منشورة.'; bcCheck(true); } catch (e) { toast(p2pErr(e), true); }
+  };
+  var LOG_F = [['', 'الكل'], ['released', 'مكتملة'], ['disputed', 'نزاع'], ['cancelled', 'ملغاة'], ['paid', 'مدفوعة']];
+  async function loadLog(status, before, append) {
+    var box = $('orders-list'), list = $('adm-log-list'), more = $('adm-log-more');
+    if (!append) list.textContent = 'جارٍ التحميل…';
+    try {
+      var p = { status: status || undefined, before: before || undefined }, os = (await p2p('admin.orders', p)).orders;
+      if (!append) list.textContent = '';
+      if (!os.length && !append) emptyMsg(list, 'لا توجد صفقات');
+      if (os.length) renderLogRows(list, os);
+      more.hidden = os.length < 50;
+      more.onclick = function () { loadLog(status, os[os.length - 1].created_at, true); };
+    } catch (e) { emptyMsg(list, p2pErr(e)); }
+    void box;
+  }
+  $('adm-orders').onclick = function () {
+    $('orders-title').textContent = 'سجل الصفقات'; show('p2p-orders');
+    var box = $('orders-list'); box.textContent = '';
+    var ch = el('div', 'flex-wrap:wrap;margin-bottom:10px'); ch.className = 'chips'; ch.id = 'adm-log-f';
+    LOG_F.forEach(function (f, i) {
+      var b = el('button', null, f[1]); b.type = 'button'; b.className = 'chip' + (i ? '' : ' on'); b.setAttribute('data-st', f[0]);
+      b.onclick = function () { ch.querySelectorAll('.chip').forEach(function (x) { x.classList.remove('on'); }); b.classList.add('on'); loadLog(f[0]); };
+      ch.appendChild(b);
+    });
+    box.appendChild(ch);
+    var l = el('div'); l.id = 'adm-log-list'; box.appendChild(l);
+    var m = el('button', 'margin-top:10px', 'المزيد'); m.className = 'btn btn-ghost'; m.id = 'adm-log-more'; m.hidden = true; box.appendChild(m);
+    loadLog('');
+  };
+
+  // ===== إعدادات السوق =====
+  var admWin = 60;
+  document.querySelectorAll('[data-mw]').forEach(function (b) { b.onclick = function () { admWin = Number(b.dataset.mw); document.querySelectorAll('[data-mw]').forEach(function (x) { x.classList.toggle('on', x === b); }); }; });
+  async function loadCfgForm() {
+    try {
+      var c = await p2p('admin.cfg.get');
+      $('adm-fee').value = String(c.fee_bps / 100); $('adm-min').value = String(c.min_usdt); admWin = c.max_window;
+      document.querySelectorAll('[data-mw]').forEach(function (x) { x.classList.toggle('on', Number(x.dataset.mw) === admWin); });
+      state.p2p.cfg = c;
+      $('adm-bc-now').textContent = state.broadcast ? 'المنشورة الآن: ' + state.broadcast.text : 'لا توجد رسالة منشورة.';
+    } catch (e) { /* الخادم القديم بلا هذه الميزة */ }
+  }
+  state.p2p.loadCfgForm = loadCfgForm;
+  $('adm-cfg-go').onclick = async function () {
+    var fee = Number(String($('adm-fee').value).replace(',', '.')), min = Number(String($('adm-min').value).replace(',', '.'));
+    if (!isFinite(fee) || fee < 0 || fee > 2 || $('adm-fee').value.trim() === '') return toast('العمولة بين 0% و2%', true);
+    if (!isFinite(min) || min < 1 || min > 1000) return toast('الحد الأدنى بين 1 و1000 USDT', true);
+    var old = state.p2p.cfg, bps = Math.round(fee * 100);
+    var msg = 'حفظ إعدادات السوق؟\nالعمولة: ' + fee + '%\nأقل مبلغ: ' + min + ' USDT\nأطول مهلة: ' + admWin + ' دقيقة';
+    if (old && bps > old.fee_bps * 2 && bps > 50) msg += '\n\n⚠️ العمولة أكثر من ضعف الحالية (' + old.fee_bps / 100 + '%). تأكد أنها ليست خطأ كتابة.';
+    if (!(await askConfirm(msg))) return;
+    try { await p2p('admin.cfg.set', { fee_bps: bps, min_usdt: min, max_window: admWin }); toast('تم حفظ الإعدادات'); loadCfgForm(); } catch (e) { toast(p2pErr(e), true); }
+  };
+  // ===== سجل إجراءات المشرف =====
+  var AUD = { rate_set: 'تغيير سعر الصرف', admin_cfg_set: 'تغيير إعدادات السوق', ban: 'حظر', unban: 'رفع حظر', verify_approve: 'قبول توثيق', verify_reject: 'رفض توثيق',
+    admin_verify_revoke: 'إلغاء توثيق', admin_restrict: 'تقييد مؤقت', admin_unrestrict: 'رفع تقييد', admin_broadcast: 'رسالة عامة', admin_broadcast_clear: 'حذف الرسالة العامة', admin_offer_stop: 'إيقاف إعلان', pause_set: 'إيقاف/تشغيل', admin_marked_released: 'حكم: تحرير للمشتري', admin_marked_refunded: 'حكم: إرجاع للبائع' };
+  function audText(r) {
+    var d = r.detail || {}, t = AUD[r.event] || r.event;
+    if (r.event === 'rate_set' && d.sdg_per_usdt) t += ': ' + d.sdg_per_usdt + ' ج ±' + d.band_pct + '%';
+    if (r.event === 'admin_cfg_set' && d.after) t += ': عمولة ' + d.after.fee_bps / 100 + '%، أقل ' + d.after.min_usdt + '، مهلة ' + d.after.max_window + 'د';
+    if (r.event === 'admin_restrict' && d.days) t += ' ' + d.days + ' يوم';
+    if (r.event === 'admin_broadcast' && d.text) t += ': ' + String(d.text).slice(0, 60);
+    if (d.reason) t += ' — ' + d.reason;
+    if (d.address) t += ' · ' + shortA(d.address);
+    if (r.order_id) t += ' · طلب ' + String(r.order_id).slice(0, 8);
+    return t;
+  }
+  async function loadAudit(before, append) {
+    var list = $('adm-aud-list'), more = $('adm-aud-more');
+    if (!append) list.textContent = 'جارٍ التحميل…';
+    try {
+      var rows = (await p2p('admin.audit', before ? { before: before } : {})).rows;
+      if (!append) list.textContent = '';
+      if (!rows.length && !append) emptyMsg(list, 'لا توجد إجراءات بعد');
+      rows.forEach(function (r) {
+        var c = el('div', 'padding:10px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:2px'); c.className = 'aud-row';
+        c.appendChild(el('b', 'font-size:13.5px', audText(r)));
+        c.appendChild(el('small', 'color:var(--mu)', (r.actor_nick || shortA(r.actor)) + ' · ' + new Date(r.created_at).toLocaleString('ar', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })));
+        list.appendChild(c);
+      });
+      more.hidden = rows.length < 50;
+      more.onclick = function () { loadAudit(rows[rows.length - 1].created_at, true); };
+    } catch (e) { emptyMsg(list, p2pErr(e)); }
+  }
+  $('adm-audit').onclick = function () {
+    $('orders-title').textContent = 'سجل إجراءات المشرف'; show('p2p-orders');
+    var box = $('orders-list'); box.textContent = '';
+    var l = el('div'); l.id = 'adm-aud-list'; box.appendChild(l);
+    var m = el('button', 'margin-top:10px', 'المزيد'); m.className = 'btn btn-ghost'; m.id = 'adm-aud-more'; m.hidden = true; box.appendChild(m);
+    loadAudit();
+  };
+
   // ===== شاشة الطلب =====
   function openOrder(id, fresh) {
     state.p2p.orderId = id; state.p2p.order = null; state.p2p.orderSig = null;
@@ -396,8 +635,11 @@
       b.innerHTML = b._html; b.disabled = false; b.classList.remove('busy'); b.removeAttribute('aria-busy');
     }
   }
-  function actionBtn(label, kind, fn, icon) {
-    var b = el('button', null, label); b.type = 'button';
+  // النص داخل span في سطر واحد (كان زر الإلغاء ينكسر سطرين على 360). full: النص الكامل لقارئ الشاشة لو اختصرنا الظاهر
+  function actionBtn(label, kind, fn, icon, full) {
+    var b = el('button'); b.type = 'button';
+    var t = el('span', null, label); t.className = 'bn-bl'; b.appendChild(t);
+    if (full) { b.setAttribute('aria-label', full); b.title = full; }
     if (icon) { b.insertBefore(oIcon(icon, 18), b.firstChild); b.style.display = 'flex'; b.style.alignItems = 'center'; b.style.justifyContent = 'center'; b.style.gap = '8px'; }
     b.className = 'btn ' + (kind === 'primary' ? 'btn-primary' : 'btn-ghost');
     if (kind === 'danger') b.style.cssText = 'color:var(--err)';
@@ -455,13 +697,16 @@
     var canSee = role === 'admin' ? rb.buyer + rb.seller : role === 'seller' ? rb.buyer + rb.seller : rb.buyer;
     if (canSee) mk('عرض الأدلة (' + canSee + ')', 'btn-ghost', showReceipts);
   }
+  var TM = { box: $('ord-timer'), lbl: $('ord-timer-lbl'), val: $('ord-timer-val') };
   function renderOrder(r) {
     state.p2p.lastOrder = r;
     var o = r.order, role = r.role; state.p2p.order = o; state.p2p.role = role;
+    var PM = pmOf(o.pay_method); // طريقة الدفع المختارة في الطلب (طلب قديم = بنكك)
     var st = STATUS[o.status] || [o.status, 'warn'];
     $('ord-title').textContent = (role === 'buyer' ? 'شراء ' : role === 'seller' ? 'بيع ' : 'نزاع ') + fmt(o.amount_usdt) + ' USDT';
     var other = role === 'buyer' ? o.seller_profile : o.buyer_profile;
-    $('ord-sub').textContent = role === 'admin' ? (o.buyer_profile || {}).nickname + ' ← ' + (o.seller_profile || {}).nickname : 'مع ' + ((other || {}).nickname || '—');
+    $('ord-sub').textContent = role === 'admin' ? (o.buyer_profile || {}).nickname + ' ← ' + (o.seller_profile || {}).nickname : 'مع ' + ((other || {}).nickname || '—') +
+      (role !== 'admin' && other && isNewTrader(other.trades_completed) ? ' · ' + (Number(other.trades_completed) > 0 ? 'حساب جديد' : 'أول صفقة له') : '');
     $('ord-status').textContent = titleOf(o, role) || st[0];
     // بطاقة الحالة: ماذا حدث، وماذا بعد، لكل طرف (بدل سطر حالة صغير)
     var H = heroOf(o, role); $('ord-hero').className = 'bn-status ord-hero ' + st[1]; $('ord-hero-i').textContent = ''; $('ord-hero-i').appendChild(oIcon(H[0], 22)); $('ord-hero-d').textContent = H[1];
@@ -476,11 +721,23 @@
     $('ord-big').textContent = fmt(o.total_sdg) + ' ج.س';
     kv(dl, 'السعر', fmt(o.price_sdg) + ' ج.س / USDT');
     kv(dl, 'الشبكة', netLabel(o.network));
+    kv(dl, 'طريقة الدفع', PM.name);
     kv(dl, 'يستلم المشتري', fmt(o.buyer_receives, 6) + ' USDT', true);
     kv(dl, 'العمولة ورسوم الشبكة', fmt(o.fee_usdt, 6) + ' USDT', true);
     kv(dl, 'الكمية', fmt(o.amount_usdt, 6) + ' USDT', true);
     kv(dl, 'رقم الطلب', String(o.id).slice(0, 8).toUpperCase());
     if (o.created_at) kv(dl, 'وقت الإنشاء', new Date(o.created_at).toLocaleString('ar', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }));
+    // مطابقة اسم المحوِّل: البائع يقارن اسم المرسل في إشعار بنكك بالاسم الموثّق للمشتري قبل أن يحرّر
+    if ((role === 'seller' || role === 'admin') && ['funded', 'paid', 'disputed'].indexOf(o.status) >= 0 && 'buyer_verified' in o) {
+      if (o.buyer_name) kv(dl, 'اسم المشتري الموثّق', o.buyer_name, true);
+      if (role === 'seller') {
+        var bnw = el('div', 'margin-top:4px;line-height:1.8;font-size:13px'); bnw.className = 'note warn';
+        bnw.textContent = o.buyer_name
+          ? '⚠️ قبل التحرير: تأكد أن التحويل وصلك في ' + PM.name + ' من حساب باسم «' + o.buyer_name + '». لو جاك من حساب باسم مختلف لا تحرّر، وافتح نزاعاً.'
+          : '⚠️ هذا المشتري غير موثّق (طلب قديم). لا تحرّر قبل أن تتأكد من وصول المبلغ كاملاً ومن هوية المحوِّل.';
+        dl.appendChild(bnw);
+      }
+    }
     if (o.pay_deadline && o.status === 'funded') kv(dl, 'آخر موعد للدفع', new Date(o.pay_deadline).toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' }));
     // ضمان بعقد ذكي: المال في العقد لا لدى أي جهة، ولا رسوم بوابة ولا رسوم إرجاع
     var ec = !!(o.escrow && o.escrow.kind === 'contract');
@@ -512,18 +769,49 @@
       }
     }
     // بعد انتهاء الصفقة لا معنى لبطاقة «حوّل المبلغ إلى…»، وقد تدفع المشتري لتحويل ثانٍ بالخطأ
-    var showBank = !!o.bankak_account && role !== 'seller' && ['funded', 'paid'].indexOf(o.status) >= 0;
+    var payAcct = o.pay_acct || o.bankak_account, payHolder = o.pay_holder || o.bankak_name;
+    var showBank = !!payAcct && role !== 'seller' && ['funded', 'paid'].indexOf(o.status) >= 0;
     $('ord-bank').hidden = !showBank;
     document.querySelectorAll('#ord-bank .bn-steps>li').forEach(function (li, i) { li.hidden = i > 0 && o.status !== 'funded'; });
-    if (showBank) { $('ord-bname').textContent = o.bankak_name; $('ord-bacct').textContent = o.bankak_account; $('ord-bamt').textContent = String(o.total_sdg); }
+    if (showBank) {
+      $('ord-bname').textContent = payHolder; $('ord-bacct').textContent = payAcct; $('ord-bamt').textContent = String(o.total_sdg);
+      // بطاقة الطريقة: الاسم واللون والعلامة (بنكك، برافو، ...)
+      var pmc = $('ord-pm'); pmc.style.setProperty('--pm', PM.color);
+      $('ord-pm-mark').textContent = PM.mark; $('ord-pm-name').textContent = PM.name;
+      $('ord-pm-sub').textContent = 'حوّل من ' + PM.name + ' باسمك الموثّق فقط';
+      $('ord-bacct-l').textContent = PM.id === 'bankak' ? 'رقم الحساب' : PM.acct;
+      $('ord-step-rc').textContent = 'ارفع صورة إيصال التحويل من ' + PM.name;
+    }
     var stepIdx = { awaiting_deposit: 0, funded: 1, paid: 2, releasing: 2, released: 3, disputed: 2 }[o.status];
     var dsp = o.status === 'disputed';
     document.querySelectorAll('#ord-steps span').forEach(function (x, i) { x.classList.toggle('on', stepIdx != null && i <= Math.min(stepIdx, 2) && !(dsp && i >= 1)); x.classList.toggle('bad', dsp && i === 1); });
-    state.p2p.deadline = o.status === 'funded' ? o.pay_deadline : o.status === 'awaiting_deposit' ? o.deposit_expires_at : null;
-    $('ord-timer-lbl').textContent = o.status === 'funded' ? 'ادفع خلال' : 'إيداع البائع خلال';
+    // بعد «حوّلت»: عدّاد التحرير. إن انتهى دون تحرير يُفتح نزاع تلقائياً ويُبلَّغ المشرف
+    state.p2p.deadline = o.status === 'funded' ? o.pay_deadline : o.status === 'awaiting_deposit' ? o.deposit_expires_at : o.status === 'paid' ? o.release_deadline || null : null;
+    TM.lbl.textContent = o.status === 'funded' ? 'ادفع خلال' : o.status === 'paid' ? (role === 'seller' ? 'حرّر خلال' : 'يحرّر البائع خلال') : 'إيداع البائع خلال';
     tickTimer();
 
     $('ord-actions').textContent = '';
+    // تصميم 5: العدّاد ثابت تحت مع الزر الأساسي، فيظهر مهما نزلت في الصفحة
+    if (state.p2p.deadline) $('ord-actions').appendChild(TM.box); else $('ord-hero').querySelector('.bn-st-txt').appendChild(TM.box);
+    // التقييم بعد الصفقة (تحسين 6): 👍 أو 👎 للطرف الآخر، مرة واحدة
+    if (o.status === 'released' && role !== 'admin' && (o.can_rate || o.my_rating != null)) {
+      var rbox = el('div', 'display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line);border-radius:14px;margin-bottom:8px');
+      var oth = (role === 'buyer' ? o.seller_profile : o.buyer_profile) || {};
+      if (o.can_rate) {
+        rbox.appendChild(el('b', 'font-size:14px', 'كيف كانت الصفقة مع ' + (oth.nickname || 'الطرف الآخر') + '؟'));
+        var rrow = el('div', 'display:flex;gap:8px');
+        [[true, '👍 تمام'], [false, '👎 فيه مشكلة']].forEach(function (x) {
+          var b = el('button', 'flex:1', x[1]); b.type = 'button'; b.className = 'btn btn-ghost';
+          b.onclick = async function () {
+            if (!x[0] && !(await askConfirm('تقييم سلبي لـ ' + (oth.nickname || 'الطرف الآخر') + '؟ يظهر في ملفه للجميع ولا يمكن تغييره. لو في مشكلة في المبلغ اكتب للمشرف في المحادثة.'))) return;
+            await refreshOrder('order.rate', { positive: x[0] }); toast('شكراً على تقييمك');
+          };
+          rrow.appendChild(b);
+        });
+        rbox.appendChild(rrow);
+      } else rbox.appendChild(el('span', 'font-size:13px;color:var(--mu)', 'قيّمت هذه الصفقة ' + (o.my_rating ? '👍' : '👎')));
+      $('ord-actions').appendChild(rbox);
+    }
     var s = o.status;
     var depKey = 'sarra.dep.' + o.id, depSent = null; try { depSent = localStorage.getItem(depKey); } catch (e) {}
     if (role === 'seller' && s === 'awaiting_deposit' && o.deposit_address && depSent) {
@@ -557,16 +845,16 @@
       actionBtn('تحقق من الإيداع', 'ghost', function () { refreshOrder('order.refresh'); });
     }
     var rc = o.receipts || 0;
-    if (role === 'buyer' && ['funded', 'paid'].indexOf(s) >= 0 && rc < 3) actionBtn(rc ? 'رفع إيصال آخر (' + rc + '/3)' : 'رفع إيصال تحويل بنكك', s === 'funded' ? 'ghost' : 'primary', pickReceipt, 'clip');
+    if (role === 'buyer' && ['funded', 'paid'].indexOf(s) >= 0 && rc < 3) actionBtn(rc ? 'رفع إيصال آخر (' + rc + '/3)' : 'رفع إيصال', s === 'funded' ? 'ghost' : 'primary', pickReceipt, 'clip', rc ? null : 'رفع إيصال تحويل ' + PM.name);
     if ((role === 'seller' || role === 'admin') && rc && s !== 'disputed') actionBtn('عرض إيصال الدفع (' + rc + ')', 'ghost', showReceipts, 'receipt');
-    if (role === 'buyer' && s === 'funded') actionBtn('حوّلت المبلغ عبر بنكك', 'primary', function () { doAction('mark_paid', 'هل حوّلت ' + fmt(o.total_sdg) + ' ج.س فعلاً إلى حساب البائع؟ الادعاء الكاذب يؤدي لحظر حسابك.', false, null, esSign('Paid')); });
-    if (role === 'seller' && (s === 'funded' || s === 'paid')) actionBtn('استلمت المبلغ · حرّر USDT', 'primary', function () { doAction('release', 'تأكد أن ' + fmt(o.total_sdg) + ' ج.س وصلت فعلاً إلى حسابك في بنكك. لا يمكن التراجع بعد التحرير.', true, null, esSign('Release')); });
+    if (role === 'buyer' && s === 'funded') actionBtn('حوّلت المبلغ عبر ' + PM.name, 'primary', function () { doAction('mark_paid', 'هل حوّلت ' + fmt(o.total_sdg) + ' ج.س فعلاً عبر ' + PM.name + ' إلى حساب البائع؟ الادعاء الكاذب يؤدي لحظر حسابك.', false, null, esSign('Paid')); });
+    if (role === 'seller' && (s === 'funded' || s === 'paid')) actionBtn('استلمت المبلغ · حرّر USDT', 'primary', function () { doAction('release', 'تأكد أن ' + fmt(o.total_sdg) + ' ج.س وصلت فعلاً إلى حسابك في ' + PM.name + (o.buyer_name ? ' من حساب باسم «' + o.buyer_name + '»' : '') + '. لا يمكن التراجع بعد التحرير.', true, null, esSign('Release')); });
     if ((role === 'buyer' || role === 'seller') && s === 'paid') actionBtn('فتح نزاع', 'danger', async function () {
       var reason = await askConfirm('اكتب سبب النزاع باختصار. سيراجع المشرف المحادثة وإيصال بنكك.', true);
       if (!reason) return; state.p2p.reason = reason; doAction('dispute');
     });
     if (s === 'awaiting_deposit' && role !== 'admin') actionBtn('إلغاء الطلب', 'danger', function () { doAction('cancel', 'إلغاء الطلب؟'); });
-    if (role === 'buyer' && s === 'funded') actionBtn('إلغاء الطلب (يعود USDT للبائع)', 'danger', function () { doAction('cancel', 'إلغاء الطلب؟ لا تلغِ إن كنت قد حوّلت المبلغ. ' + (ec ? 'يعود USDT كاملاً للبائع.' : 'يُعاد USDT للبائع بعد خصم ' + netFeeOf(o) + ' USDT رسوم الشبكة.'), false, null, esSign('Cancel')); });
+    if (role === 'buyer' && s === 'funded') actionBtn('إلغاء الطلب', 'danger', function () { doAction('cancel', 'إلغاء الطلب؟ لا تلغِ إن كنت قد حوّلت المبلغ. ' + (ec ? 'يعود USDT كاملاً للبائع.' : 'يُعاد USDT للبائع بعد خصم ' + netFeeOf(o) + ' USDT رسوم الشبكة.') + ' بعد إلغاءين كهذين في اليوم يتوقف فتح طلبات جديدة مؤقتاً.', false, null, esSign('Cancel')); }, null, 'إلغاء الطلب، يعود USDT للبائع');
     if (role === 'seller' && s === 'funded' && o.pay_deadline && Date.now() > Date.parse(o.pay_deadline)) actionBtn('انتهت المهلة · استرد USDT', 'danger', function () { doAction('cancel', 'استرداد USDT وإلغاء الطلب؟ ' + (ec ? 'يعود المبلغ كاملاً من العقد.' : 'يُخصم ' + netFeeOf(o) + ' USDT رسوم شبكة الإرسال من المبلغ المُعاد.'), true); });
     if (role === 'admin') {
       // فشل سابق مجهول النتيجة: قد يكون OxaPay أرسل المال فعلاً، فإعادة المحاولة قد تدفع مرتين
@@ -583,6 +871,8 @@
       if (s === 'releasing' || s === 'refunding') kv(dl, 'تنبيه', 'الصفقة عالقة في منتصف الدفع منذ أكثر من 10 دقائق. راجع OxaPay ← Payouts: إن وُجدت الدفعة فلا تفعل شيئاً وأبلغ المطوّر لتحديث الحالة.');
       if (['disputed', 'release_failed'].indexOf(s) >= 0) actionBtn('حكم: حرّر للمشتري', 'primary', function () { adminDo('admin_release', 'تحرير USDT للمشتري؟'); });
       if (['disputed', 'refund_failed', 'funded'].indexOf(s) >= 0) actionBtn('حكم: أرجع للبائع', 'danger', function () { adminDo('admin_refund', s === 'funded' ? 'المشتري لم يضغط «حوّلت» بعد، لكنه قد يكون حوّل فعلاً. راسله أولاً. إرجاع USDT للبائع؟' : 'إرجاع USDT للبائع؟'); });
+      // إيداع وصل بعد إلغاء الطلب ولم يُعَد تلقائياً: الخادم يتأكد من OxaPay ويرفض إن لم يجد إيداعاً
+      if (s === 'cancelled' && o.deposit_track_id) actionBtn('إيداع وصل بعد الإلغاء · أرجعه للبائع', 'ghost', function () { adminDo('admin_refund', 'سيتأكد الخادم من OxaPay أن إيداع هذا الطلب وصل، ثم يعيده للبائع بعد خصم رسوم الشبكة. متابعة؟'); });
       // الدفعة موجودة فعلاً في OxaPay لكن الحالة عالقة: تسجيلها منتهية بلا دفع جديد (بدل «أبلغ المطوّر»)
       var stuck = (s === 'releasing' || s === 'refunding') || (unk && (s === 'release_failed' || s === 'refund_failed'));
       if (stuck) {
@@ -648,7 +938,7 @@
     if (!fromOther) return '';
     for (var k = 0; k < SCAM.length; k++) if (SCAM[k][0].test(body)) return SCAM[k][1];
     // رقم حساب أو هاتف (7 أرقام فأكثر) يختلف عن حساب بنكك في الطلب
-    var acct = String(o.bankak_account || ''), nums = String(body).replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 1632); }).match(/\d[\d\s-]{6,}\d/g) || [];
+    var acct = String(o.pay_acct || o.bankak_account || ''), nums = String(body).replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 1632); }).match(/\d[\d\s-]{6,}\d/g) || [];
     for (var n = 0; n < nums.length; n++) { var d = nums[n].replace(/\D/g, ''); if (d.length >= 7 && d !== acct && d !== String(o.total_sdg).replace(/\D/g, '')) return 'رقم حساب أو هاتف مختلف عن حساب الطلب. حوّل فقط إلى الحساب الظاهر في تفاصيل الطلب، والدفع لغيره لا يحميه الضمان.'; }
     return '';
   }
@@ -729,7 +1019,19 @@
   $('oc-order').onclick = function () { state.stack.pop(); show('order', false); };
   $('oc-attach').onclick = function () { pickReceipt(); };
   function msgSize() { var t = $('ord-msg'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 120) + 'px'; var n = t.value.length; $('oc-count').hidden = n < 800; $('oc-count').textContent = n + '/1000'; $('ord-send').disabled = !t.value.trim(); }
-  $('ord-send').onclick = function () { var v = $('ord-msg').value.trim(); if (!v) return; $('ord-msg').value = ''; msgSize(); sendMsg(v); $('ord-msg').focus(); };
+  // تحسين 7: تنبيه المرسل نفسه قبل أن يشارك رقم هاتف أو يدعو للتواصل خارج التطبيق (المشرف لا يرى إلا محادثة التطبيق)
+  function leavesApp(v, o) {
+    var t = String(v).replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 1632); });
+    if (SCAM[0][0].test(t)) return true;
+    var acct = String((o && (o.pay_acct || o.bankak_account)) || '').replace(/\D/g, '');
+    var nums = t.match(/(\+?249|0)[\s-]*[19](?:[\s-]*\d){8}/g) || [];
+    return nums.some(function (n) { var d = n.replace(/\D/g, ''); return d !== acct; });
+  }
+  $('ord-send').onclick = async function () {
+    var v = $('ord-msg').value.trim(); if (!v) return;
+    if (leavesApp(v, state.p2p.order) && !(await askConfirm('مشاركة رقم هاتفك أو التواصل خارج صُرّة يضيّع حقك لو حصل نزاع، لأن المشرف يراجع محادثة التطبيق فقط، وأغلب الاحتيال يبدأ هكذا. ترسل الرسالة رغم ذلك؟'))) return;
+    $('ord-msg').value = ''; msgSize(); sendMsg(v); $('ord-msg').focus();
+  };
   $('ord-msg').oninput = msgSize;
   $('ord-msg').onkeydown = function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('ord-send').click(); } };
   $('oc-down').onclick = function () { var c = $('ord-chat'); c.scrollTop = c.scrollHeight; $('oc-down').hidden = true; };
@@ -748,12 +1050,12 @@
     })[o.status];
   }
   function heroOf(o, role) {
-    var b = role === 'buyer', sl = role === 'seller', amt = fmt(o.total_sdg) + ' ج.س';
+    var b = role === 'buyer', sl = role === 'seller', amt = fmt(o.total_sdg) + ' ج.س', pmn = pmOf(o.pay_method).name;
     switch (o.status) {
-      case 'awaiting_deposit': return ['hourglass', b ? 'ينتظر البائع إيداع USDT في الضمان. لا تحوّل أي مبلغ الآن؛ سيظهر حساب بنكك هنا بعد الحجز.' : sl ? 'أودع USDT في الضمان من الزر أدناه لتبدأ الصفقة. المشتري لن يحوّل قبل ذلك.' : 'بانتظار إيداع البائع.'];
-      case 'funded': return ['lock', b ? 'USDT محجوزة لك بأمان في الضمان. حوّل ' + amt + ' إلى الحساب أدناه، ارفع الإيصال، ثم اضغط «حوّلت المبلغ».' : sl ? 'عملتك في الضمان. انتظر تحويل المشتري، ولا تحرّر قبل أن ترى المبلغ في تطبيق بنكك.' : 'محجوز في الضمان.'];
-      case 'paid': return ['clock', b ? 'أبلغنا البائع بتحويلك. سيتأكد من وصول المبلغ في بنكك ثم يحرّر USDT، وغالباً خلال دقائق. إن تأخر طويلاً أو لم يرد فافتح نزاعاً.' : sl ? 'المشتري يقول إنه حوّل ' + amt + '. افتح تطبيق بنكك وتأكد من وصول المبلغ فعلاً، ثم حرّر.' : 'المشتري أكّد الدفع.'];
-      case 'disputed': return ['scale', 'المشرف يراجع المحادثة والإيصالات. USDT محجوزة في الضمان ولن تُحرَّر لأي طرف قبل القرار. أضف أي دليل في المحادثة' + (o.dispute_reason ? '. سبب النزاع: «' + o.dispute_reason + '»' : '') + '.'];
+      case 'awaiting_deposit': return ['hourglass', b ? 'ينتظر البائع إيداع USDT في الضمان. لا تحوّل أي مبلغ الآن؛ سيظهر حساب ' + pmn + ' هنا بعد الحجز.' : sl ? 'أودع USDT في الضمان من الزر أدناه لتبدأ الصفقة. المشتري لن يحوّل قبل ذلك.' : 'بانتظار إيداع البائع.'];
+      case 'funded': return ['lock', b ? 'USDT محجوزة لك بأمان في الضمان. حوّل ' + amt + ' إلى حساب ' + pmn + ' أدناه، ارفع الإيصال، ثم اضغط «حوّلت المبلغ عبر ' + pmn + '».' : sl ? 'عملتك في الضمان. انتظر تحويل المشتري، ولا تحرّر قبل أن ترى المبلغ في ' + pmn + '.' : 'محجوز في الضمان.'];
+      case 'paid': return ['clock', b ? 'أبلغنا البائع بتحويلك. سيتأكد من وصول المبلغ في ' + pmn + ' ثم يحرّر USDT، وغالباً خلال دقائق. إن لم يحرّر خلال ساعة يُفتح نزاع تلقائياً ويراجعه المشرف.' : sl ? 'المشتري يقول إنه حوّل ' + amt + '. افتح ' + pmn + ' وتأكد من وصول المبلغ فعلاً ومن اسم المحوِّل، ثم حرّر. إن لم تحرّر أو تفتح نزاعاً خلال ساعة يُفتح نزاع تلقائياً.' : 'المشتري أكّد الدفع.'];
+      case 'disputed': return ['scale', (o.dispute_by === 'system' ? 'فُتح النزاع تلقائياً لأن البائع لم يحرّر خلال ساعة من تأكيد الدفع. ' : '') + 'المشرف يراجع المحادثة والإيصالات. USDT محجوزة في الضمان ولن تُحرَّر لأي طرف قبل القرار. أضف أي دليل في المحادثة' + (o.dispute_reason ? '. سبب النزاع: «' + o.dispute_reason + '»' : '') + '.'];
       case 'releasing': return ['hourglass', 'جارٍ إرسال USDT إلى المشتري. يستغرق عادة أقل من دقيقة.'];
       case 'released': return ['check', b ? 'تمت الصفقة بنجاح، وأُرسلت USDT إلى محفظتك. تصل عادة خلال دقائق (حتى 30 دقيقة حسب الشبكة)، وستراها في السجل.' : sl ? 'تمت الصفقة بنجاح. أُرسلت USDT للمشتري.' : 'اكتملت.'];
       case 'refunding': return ['undo', 'جارٍ إعادة USDT إلى البائع.'];
@@ -764,12 +1066,12 @@
   }
   $('ord-win-go').onclick = function () { resetTo('home'); };
   function tickTimer() {
-    var d = state.p2p.deadline; $('ord-timer').hidden = !d;
+    var d = state.p2p.deadline; TM.box.hidden = !d;
     if (!d) return;
     var left = Math.max(0, Math.floor((Date.parse(d) - Date.now()) / 1000));
     var hh = Math.floor(left / 3600), mm = Math.floor(left % 3600 / 60), ss = left % 60, p2 = function (x) { return String(x).padStart(2, '0'); };
-    $('ord-timer-val').textContent = (hh ? hh + ':' + p2(mm) : p2(mm)) + ':' + p2(ss);
-    $('ord-timer-val').style.color = left < 120 ? 'var(--err)' : '';
+    TM.val.textContent = (hh ? hh + ':' + p2(mm) : p2(mm)) + ':' + p2(ss);
+    TM.box.classList.toggle('late', left < 120);
   }
   setInterval(function () { if (state.stack[state.stack.length - 1] === 'order') tickTimer(); }, 1000);
   // تحديث تلقائي للطلب المفتوح كل 6 ثوانٍ
@@ -804,6 +1106,7 @@
   }
   async function admPauseLoad() {
     try { var r = await p2p('admin.pause.get'); ADM_PAUSE = { p2p: !!r.p2p, pay: !!r.pay }; admPauseShow(); } catch (e) {}
+    if (state.p2p.loadCfgForm) state.p2p.loadCfgForm();
   }
   ['p2p', 'pay'].forEach(function (k) {
     $('adm-pause-' + k).onclick = async function () {

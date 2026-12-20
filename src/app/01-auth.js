@@ -19,7 +19,41 @@
   $('reveal').onclick = function () { renderWords(state.mnemonic, true); };
   $('words-hide').onclick = function () { var c = $('agree').checked; renderWords(state.mnemonic, false); $('agree').checked = c; $('backup-next').disabled = !c; };
   $('agree').onchange = function () { $('backup-next').disabled = !this.checked; };
-  $('backup-next').onclick = function () { openPin('create'); };
+  // اختبار 3 كلمات قبل المتابعة: مربع التأشير وحده لا يضمن أن المستخدم كتب الكلمات فعلاً
+  function rnd(n) { var a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; }
+  function quizClose() { $('quiz-sheet').classList.remove('show'); $('quiz').textContent = ''; }
+  function quizOpen() {
+    var ws = state.mnemonic.split(' '), pos = [], box = $('quiz');
+    while (pos.length < 3) { var k = rnd(ws.length); if (pos.indexOf(k) < 0) pos.push(k); }
+    pos.sort(function (a, b) { return a - b; });
+    box.textContent = ''; $('quiz-err').hidden = true; $('quiz-ok').disabled = true;
+    pos.forEach(function (i) {
+      var opts = [ws[i]], others = ws.filter(function (w) { return w !== ws[i]; });
+      while (opts.length < 4 && others.length) { var o = others.splice(rnd(others.length), 1)[0]; if (opts.indexOf(o) < 0) opts.push(o); }
+      for (var j = opts.length - 1; j > 0; j--) { var r = rnd(j + 1), t = opts[j]; opts[j] = opts[r]; opts[r] = t; }
+      var row = document.createElement('div'); row.dataset.q = i; row.style.margin = '12px 0';
+      var lb = document.createElement('b'); lb.textContent = 'الكلمة رقم ' + (i + 1); lb.style.cssText = 'display:block;font-size:14px;margin-bottom:6px';
+      var ch = document.createElement('div'); ch.className = 'chips'; ch.style.flexWrap = 'wrap'; ch.dir = 'ltr';
+      opts.forEach(function (w) {
+        var b = document.createElement('button'); b.type = 'button'; b.className = 'chip mono'; b.textContent = w;
+        b.onclick = function () {
+          ch.querySelectorAll('.chip').forEach(function (x) { x.classList.toggle('on', x === b); });
+          $('quiz-ok').disabled = box.querySelectorAll('.chip.on').length < 3; $('quiz-err').hidden = true;
+        };
+        ch.appendChild(b);
+      });
+      row.appendChild(lb); row.appendChild(ch); box.appendChild(row);
+    });
+    $('quiz-sheet').classList.add('show');
+  }
+  $('backup-next').onclick = quizOpen;
+  $('quiz-back').onclick = quizClose;
+  $('quiz-ok').onclick = function () {
+    var ws = state.mnemonic.split(' '), ok = true;
+    $('quiz').querySelectorAll('[data-q]').forEach(function (row) { var on = row.querySelector('.chip.on'); if (!on || on.textContent !== ws[+row.dataset.q]) ok = false; });
+    if (!ok) { var e = $('quiz-err'); e.textContent = 'إجابة غير صحيحة. ارجع للكلمات وتأكد أنك كتبتها كلها بالترتيب.'; e.hidden = false; return; }
+    quizClose(); openPin('create');
+  };
 
   // معاينة الكلمات أثناء الكتابة: العدد، وتمييز الكلمات غير الموجودة في قائمة BIP39
   function mnWords() { return String($('mn-in').value).toLowerCase().replace(/[^a-z]+/g, ' ').trim().split(' ').filter(Boolean); }
@@ -45,6 +79,8 @@
     try { var t = P.Clipboard ? (await P.Clipboard.read()).value : await navigator.clipboard.readText(); if (t) { $('mn-in').value = String(t).trim(); mnPreview(); } else toast('الحافظة فارغة', true); }
     catch (e) { toast('اضغط مطوّلاً في الخانة واختر «لصق»', true); }
   };
+  // الكلمات لا تبقى في حافظة الهاتف بعد استخدامها (لوحات المفاتيح ومزامنة الحافظة قد تقرأها)
+  function wipeClipboard() { try { var r = P.Clipboard ? P.Clipboard.write({ string: ' ' }) : navigator.clipboard ? navigator.clipboard.writeText(' ') : null; if (r && r.catch) r.catch(function () {}); } catch (e) {} }
   $('import-next').onclick = function () {
     var m = $('mn-in').value;
     if (!core.validateMnemonic(m)) {
@@ -54,7 +90,7 @@
       return;
     }
     state.mnemonic = m;
-    $('mn-in').value = ''; mnPreview();
+    $('mn-in').value = ''; mnPreview(); wipeClipboard();
     openPin('create');
   };
 
@@ -88,26 +124,54 @@
     if (!Bio) return false;
     try { var r = await Bio.isAvailable(); return !!r.isAvailable; } catch (e) { return false; }
   }
+  // الرمز يُشفَّر بمفتاح Keystore لا يعمل إلا ببصمة حيّة (BIOMETRY_CURRENT_SET): إضافة بصمة جديدة للهاتف تُبطله.
+  // الأجهزة التي يرفض عتادها ذلك تعود للطريقة القديمة (Keystore بلا ربط + تحقق بالبصمة قبل القراءة)
+  function bioSecure() { try { return localStorage.getItem('sarra.bio.sec') === '1'; } catch (e) { return false; } }
+  function setBioSecure(v) { try { localStorage.setItem('sarra.bio.sec', v ? '1' : '0'); } catch (e) {} }
+  async function bioReadPin(title) {
+    if (bioSecure()) {
+      try { var s = await Bio.getSecureCredentials({ server: BIO_SERVER, title: title, reason: title, negativeButtonText: 'استخدم الرمز' }); return s.password; }
+      catch (e) {
+        // أُضيفت بصمة جديدة للهاتف أو حُذف المفتاح: يبطل الحفظ، فنوقف البصمة ويفتح المستخدم بالرمز ثم يفعّلها من جديد
+        if (/invalidat|not found|no protected|permanently/i.test(String((e && (e.message || e.code)) || ''))) { await bioDisable(); toast('تغيّرت بصمات الهاتف، فأُوقفت البصمة. افتح بالرمز وفعّلها من الأمان', true); }
+        throw e;
+      }
+    }
+    await Bio.verifyIdentity({ reason: title, title: title, subtitle: 'صُرّة', negativeButtonText: 'استخدم الرمز' });
+    var c = await Bio.getCredentials({ server: BIO_SERVER });
+    bioUpgrade(c.password);
+    return c.password;
+  }
+  // ترقية من حفظوا الرمز بالطريقة القديمة: مرة واحدة، وإن فشلت تبقى القديمة تعمل
+  function bioUpgrade(pin) {
+    if (state.bioUpg) return; state.bioUpg = 1;
+    setTimeout(function () { bioStoreSecure(pin).catch(function () {}); }, 1500);
+  }
+  async function bioStoreSecure(pin) {
+    await Bio.setCredentials({ username: 'pin', password: pin, server: BIO_SERVER, accessControl: 1, title: 'حماية رمز القفل بالبصمة', negativeButtonText: 'إلغاء' });
+    setBioSecure(true);
+  }
   function bioVerify(title) {
-    return Bio.verifyIdentity({ reason: title, title: title, subtitle: 'صُرّة', negativeButtonText: 'استخدم الرمز' }).then(async function () {
-      // إن أُقفلت المحفظة في الخلفية نعيد فتحها بالرمز المحفوظ بالبصمة، وإلا تفشل العملية بـ "افتح القفل أولاً"
-      if (!core.isUnlocked()) { var c = await Bio.getCredentials({ server: BIO_SERVER }); await core.unlock(c.password); }
+    return bioReadPin(title).then(async function (pin) {
+      // إن أُقفلت المحفظة في الخلفية نعيد فتحها بالرمز المحفوظ بالبصمة
+      if (!core.isUnlocked()) await core.unlock(pin);
     });
   }
   async function bioForPin() {
     if (!bioEnabled()) return;
     try {
-      await bioVerify(state.pinMode === 'unlock' ? 'فتح المحفظة' : 'تأكيد هويتك');
-      var c = await Bio.getCredentials({ server: BIO_SERVER });
-      if (c && c.password && !state.pinBusy) { state.pinBusy = true; state.pin = c.password; renderDots(); pinComplete(); }
+      var pin = await bioReadPin(state.pinMode === 'unlock' ? 'فتح المحفظة' : 'تأكيد هويتك');
+      if (pin && !state.pinBusy) { state.pinBusy = true; state.pin = pin; renderDots(); pinComplete(); }
     } catch (e) { /* أُلغيت البصمة: يكمل المستخدم بالرمز */ }
   }
   async function bioSavePin(pin) {
-    await Bio.setCredentials({ username: 'pin', password: pin, server: BIO_SERVER });
+    // لا نحفظ الرمز إلا مربوطاً بالبصمة. الأجهزة التي لا تدعم ذلك تبقى على الرمز وحده (كان الحفظ بلا ربط يتيح قراءته بلا بصمة)
+    try { await bioStoreSecure(pin); }
+    catch (e) { setBioSecure(false); if (e && /cancel/i.test(String(e.message || e.code || ''))) throw e; var u = new Error('BIO_UNSUPPORTED'); throw u; }
   }
   async function bioDisable() {
     try { if (Bio) await Bio.deleteCredentials({ server: BIO_SERVER }); } catch (e) {}
-    setBioFlag(false);
+    setBioFlag(false); setBioSecure(false);
   }
 
   function openPin(mode, cb) {
@@ -178,7 +242,7 @@
           await core.saveWallet(state.mnemonic, pin);
           state.mnemonic = null; state.firstPin = '';
           resetTo('home');
-          showIntro();
+          if (state.pinRecover) { state.pinRecover = false; toast('تم تعيين رمز جديد'); } else showIntro();
         } else {
           await core.changePin(state.oldPin, pin);
           if (bioEnabled()) { try { await bioSavePin(pin); } catch (e) { await bioDisable(); } }
