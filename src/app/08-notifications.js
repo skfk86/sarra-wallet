@@ -128,7 +128,7 @@
       var near = function (x) { return isFinite(x) && Math.abs(x - a) < 0.000001 + a * 1e-9; };
       var hit = (r && r.orders || []).filter(function (o) { return o.network === 'BEP20' && Date.now() - Date.parse(o.updated_at || o.created_at || 0) < 6 * 3600000; });
       if (hit.some(function (o) { return o.status === 'released' && o.buyer === me && near(Number(o.buyer_receives)); })) return 'p2p';
-      if (hit.some(function (o) { return o.status === 'refunded' && o.seller === me && near(Number(o.amount_usdt) - fee); })) return 'p2pr';
+      if (hit.some(function (o) { return o.status === 'refunded' && o.seller === me && (near(Number(o.amount_usdt) + (Number(o.seller_fee_usdt) || 0) - fee) || near(Number(o.amount_usdt) + (Number(o.seller_fee_usdt) || 0))); })) return 'p2pr';
     } catch (e) {}
     return null;
   }

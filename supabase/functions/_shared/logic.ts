@@ -274,6 +274,18 @@ export function orderParties(offer: { seller: string; side?: string }, taker: st
 export function tradeFee(amount: string | number, bps: number, netFee: string | number): string {
   return fromMicro(toMicro(feeFor(amount, bps)) + toMicro(netFee));
 }
+// عمولة المنصة على صاحب الإعلان فقط (قرار المالك 2026-12-20)، والطرف المنفّذ بلا عمولة:
+// - إعلان بيع: البائع صاحب الإعلان يودع الكمية + العمولة، والمشتري يستلم الكمية ناقص رسوم الشبكة فقط.
+// - إعلان شراء: المشتري صاحب الإعلان تُخصم العمولة من استلامه، والبائع المنفّذ يودع الكمية فقط.
+// fee_usdt = ما يُخصم من المشتري، seller_fee_usdt = ما يدفعه البائع فوق الكمية. رسوم الشبكة (إن وُجدت) على المشتري كما كانت.
+export function orderFees(amount: string | number, bps: number, netFee: string | number, side: string): { fee_usdt: string; seller_fee_usdt: string } {
+  if (side === 'sell') return { fee_usdt: fromMicro(toMicro(netFee)), seller_fee_usdt: feeFor(amount, bps) };
+  return { fee_usdt: tradeFee(amount, bps, netFee), seller_fee_usdt: '0' };
+}
+// ما يحجزه الضمان من البائع: الكمية + عمولته إن كان صاحب إعلان البيع
+export function escrowBase(o: { amount_usdt: unknown; seller_fee_usdt?: unknown }): string {
+  return fromMicro(toMicro(String(o.amount_usdt)) + toMicro(String(o.seller_fee_usdt ?? 0)));
+}
 export function refundAmount(amount: string | number, netFee: string | number): string {
   const r = toMicro(amount) - toMicro(netFee);
   if (r <= 0n) throw new Error('FEE_TOO_HIGH');
@@ -300,18 +312,19 @@ export function maskPhone(p: string | null | undefined): string {
 }
 
 // الإيداع يُقبل فقط إن طابق الطلب: الحالة مدفوعة، والعملة USDT، والمبلغ لا يقل عن مبلغ الصفقة، ورقم الطلب نفسه
-export function paymentMatches(info: Record<string, any> | null | undefined, order: { id: string; amount_usdt: string | number }): boolean {
+export function paymentMatches(info: Record<string, any> | null | undefined, order: { id: string; amount_usdt: string | number; seller_fee_usdt?: unknown }): boolean {
   if (!info || !isPaidStatus(info.status)) return false;
   // رقم الطلب إلزامي: كان ردّ بلا رقم طلب يُقبل
   if (info.order_id == null || String(info.order_id) !== String(order.id)) return false;
   const cur = String(info.currency || 'USDT').toUpperCase();
   if (cur !== 'USDT') return false;
   const amt = Number(info.amount);
-  if (!isFinite(amt) || amt + 0.000001 < Number(order.amount_usdt)) return false;
+  const base = escrowBase(order); // الكمية + عمولة البائع إن كان صاحب إعلان البيع
+  if (!isFinite(amt) || amt + 0.000001 < Number(base)) return false;
   // ما وصل فعلاً (مجموع المعاملات) لا يقل عن مبلغ الطلب، حتى لو قَبِل OxaPay دفعاً ناقصاً
   const got = receivedMicro(info);
   if (got === null) return false;
-  const need = microFloor(order.amount_usdt);
+  const need = microFloor(base);
   if (got !== undefined && (need === null || got + 1n < need)) return false;
   return true;
 }
@@ -402,18 +415,18 @@ export function checkSellerFundsBep(usdtMicro: bigint, bnbWei: bigint, needUsdt:
 export const DEFAULT_MAX_PAYOUT_USDT = '1000';
 export function payoutGuard(
   info: Record<string, any> | null | undefined,
-  order: { id: string; amount_usdt: string | number; deposit_track_id?: string | null; payout_track_id?: string | null },
+  order: { id: string; amount_usdt: string | number; seller_fee_usdt?: unknown; deposit_track_id?: string | null; payout_track_id?: string | null },
   payAmount: string, maxPayout: string,
 ): string | null {
   if (!order.deposit_track_id) return 'GUARD_NO_DEPOSIT';
   if (order.payout_track_id) return 'GUARD_ALREADY_PAID';                // دُفع لهذا الطلب سابقاً: لا دفع ثانٍ
   // أرقام قد تصل من القاعدة أو OxaPay بخانات أكثر من 6: نوحّدها إلى 6 خانات (قطع لا تقريب لأعلى) قبل المقارنة
   const micro = (v: unknown): bigint | null => { const n = Number(v); if (!isFinite(n) || n < 0) return null; try { return toMicro((Math.floor(n * 1e6) / 1e6).toFixed(6)); } catch { return null; } };
-  const pay = micro(payAmount), cap = micro(maxPayout), ord = micro(order.amount_usdt);
+  const pay = micro(payAmount), cap = micro(maxPayout), ord = micro(escrowBase(order)); // المودَع: الكمية + عمولة البائع صاحب الإعلان
   if (pay == null || cap == null || ord == null) return 'GUARD_BAD_AMOUNT';
   if (!(pay > 0n)) return 'GUARD_BAD_AMOUNT';
   if (!(cap > 0n) || pay > cap) return 'GUARD_OVER_CAP';                  // سقف الدفعة الواحدة
-  if (pay > ord) return 'GUARD_OVER_ORDER';                               // لا ندفع أكثر من مبلغ الطلب
+  if (pay > ord) return 'GUARD_OVER_ORDER';                               // لا ندفع أكثر مما أودعه البائع
   if (!info) return 'GUARD_UNVERIFIED';                                   // تعذّر سؤال OxaPay
   if (!isPaidStatus(info.status)) return 'GUARD_NOT_PAID';
   if (String(info.currency || '').toUpperCase() !== 'USDT') return 'GUARD_CURRENCY';
@@ -488,7 +501,7 @@ export function isTradableOffer(o: { network?: string | null }): boolean {
 }
 
 // ===== ملخص أرباح العمولة (لوحة الأدمن) =====
-// rows: صفقات مكتملة {amount_usdt, fee_usdt, network, updated_at}. الحساب بالميكرو (6 خانات) بلا أخطاء كسور
+// rows: صفقات مكتملة {amount_usdt, fee_usdt, seller_fee_usdt, network, updated_at}. الحساب بالميكرو (6 خانات) بلا أخطاء كسور
 export function earningsSummary(rows: any[], netFee: (n: string) => string | number, now: number) {
   const win: Record<string, number> = { today: 0, d7: 7, d30: 30, all: -1 };
   const startToday = new Date(now); startToday.setUTCHours(0, 0, 0, 0);
@@ -500,7 +513,7 @@ export function earningsSummary(rows: any[], netFee: (n: string) => string | num
       const t = Date.parse(r.updated_at); if (!(t >= since)) continue;
       const fee = toMicro(r.fee_usdt || 0), net = toMicro(netFee(r.network || 'TRC20'));
       n++; vol += toMicro(r.amount_usdt || 0);
-      const c = fee - net; com += c > 0n ? c : 0n; nf += fee - (c > 0n ? c : 0n);
+      const c = fee - net; com += (c > 0n ? c : 0n) + toMicro(String(r.seller_fee_usdt || 0)); nf += fee - (c > 0n ? c : 0n);
     }
     out[k] = { trades: n, volume: fromMicro(vol), commission: fromMicro(com), net_fees: fromMicro(nf) };
   }

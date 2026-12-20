@@ -204,7 +204,7 @@ async def main():
     assert await pg.input_value('#buy-amt')=='50', await pg.input_value('#buy-amt'); step('«135,000» جنيه تُقرأ مئة وخمسة وثلاثين ألفاً = 50 USDT (لا 135 جنيهاً)')
     await pg.click('[data-unit=usdt]')
     await pg.fill('#buy-amt','50')
-    assert '135,000' in await pg.inner_text('#buy-total'); assert '0.55' in await pg.inner_text('#buy-fee') and 'رسوم الشبكة' in await pg.inner_text('#buy-fee'); assert '49.45' in await pg.inner_text('#buy-recv'); step('العمولة 0.5% + 0.3 USDT رسوم شبكة BNB وما يستلمه المشتري')
+    assert '135,000' in await pg.inner_text('#buy-total'); bf=await pg.inner_text('#buy-fee'); assert bf.strip().startswith('0.3') and 'بلا عمولة عليك' in bf and 'رسوم الشبكة' in bf, bf; assert '49.7' in await pg.inner_text('#buy-recv'); step('الشراء من إعلان بيع بلا عمولة (على صاحب الإعلان): 0.3 USDT رسوم شبكة BNB فقط وما يستلمه المشتري')
     await no_overflow('الشراء')
     await pg.click('#buy-go'); await pg.wait_for_timeout(1200)
     assert not await vis('nick-sheet'); step('الشراء مباشرة بدون طلب الاسم')

@@ -26,13 +26,15 @@ export const toUnits18 = (v: string | number) => L.toMicro(v) * 10n ** 12n;
 export const RESOLVE_DELAY_S = 24 * 3600;
 export const payWindowFor = (payWindowMin: number) => Math.min(86400, Math.max(600, Math.round(Number(payWindowMin) || 15) * 60 + 600));
 
-export function dealTerms(o: { id: string; amount_usdt: unknown; fee_usdt: unknown; seller_payout: string; buyer_payout: string; escrow_pay_window?: unknown }) {
-  const fee = String(o.fee_usdt ?? '0');
+// المبلغ في العقد = ما يستلمه المشتري، والرسوم في العقد = عمولة المنصة كلها (المخصومة من المشتري + عمولة البائع صاحب الإعلان)،
+// فإيداع البائع = الكمية + عمولته (escrowBase)
+export function dealTerms(o: { id: string; amount_usdt: unknown; fee_usdt: unknown; seller_fee_usdt?: unknown; seller_payout: string; buyer_payout: string; escrow_pay_window?: unknown }) {
+  const fee = String(o.fee_usdt ?? '0'), sfee = String(o.seller_fee_usdt ?? '0');
   return {
     payWindow: Number(o.escrow_pay_window) || 0,
     orderKey: orderKey(o.id), dealId: dealIdOf(o.id, o.seller_payout),
     seller: getAddress(o.seller_payout), buyer: getAddress(o.buyer_payout),
-    amount: toUnits18(L.buyerReceives(String(o.amount_usdt), fee)), fee: toUnits18(fee),
+    amount: toUnits18(L.buyerReceives(String(o.amount_usdt), fee)), fee: toUnits18(fee) + toUnits18(sfee),
   };
 }
 

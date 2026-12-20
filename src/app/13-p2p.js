@@ -584,12 +584,14 @@
     var v = 0; try { v = Number(WalletCore.fromUnits(WalletCore.toUnitsFloor($('buy-amt').value, 6), 6)); } catch (e) {}
     var ok = v >= Number(o.min_usdt) && v <= offerMax(o);
     var net = netFeeOf(o);
-    var fee = Math.round((Math.floor(v * (state.p2p.feeBps || 50) / 10000 * 1e6) / 1e6 + net) * 1e6) / 1e6;
+    // العمولة على صاحب الإعلان فقط: من يشتري من إعلان بيع لا يدفع عمولة (يدفعها البائع)، وفي إعلان الشراء تُخصم من صاحبه المشتري
+    var bps = o.side === 'buy' ? (state.p2p.feeBps || 50) : 0;
+    var fee = Math.round((Math.floor(v * bps / 10000 * 1e6) / 1e6 + net) * 1e6) / 1e6;
     $('buy-total').textContent = v ? fmt(v * o.price_sdg) + ' ج.س' : '—';
     $('buy-conv').textContent = v ? (state.p2p.buyUnit === 'sdg' ? '≈ ' + fmt(v, 6) + ' USDT' : '≈ ' + fmt(v * o.price_sdg) + ' ج.س') : '—';
     var inRange = !v || ok; $('buy-range').style.color = inRange ? '' : 'var(--err)';
     var bf = $('buy-fee'); bf.textContent = v ? fmt(fee, 6) + ' USDT' : '—';
-    if (v) bf.appendChild(el('small', 'display:block;font-size:11px;font-weight:400;color:var(--mu)', ((state.p2p.feeBps || 50) / 100) + '%' + (net ? ' + ' + net + ' رسوم الشبكة' : '')));
+    if (v) bf.appendChild(el('small', 'display:block;font-size:11px;font-weight:400;color:var(--mu)', (bps ? (bps / 100) + '% عمولة صاحب الإعلان' : 'بلا عمولة عليك') + (net ? ' + ' + net + ' رسوم الشبكة' : '')));
     $('buy-recv').textContent = v ? fmt(v - fee, 6) + ' USDT' : '—';
     // البيع لإعلان شراء: أنت البائع، فنتحقق من رصيدك قبل فتح الطلب برسالة موجهة لك
     var mb = state.p2p.myBal;

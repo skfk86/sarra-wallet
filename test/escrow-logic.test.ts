@@ -10,6 +10,14 @@ const t = E.dealTerms(o);
 assert.equal(t.amount, 99500000000000000000n); assert.equal(t.fee, 500000000000000000n);
 assert.equal(t.amount + t.fee, 100n * 10n ** 18n);
 console.log('✓ المودَع = مبلغ الطلب بالضبط (18 خانة)، والمشتري يستلمه ناقص رسوم المنصة فقط');
+// إعلان بيع: العمولة على البائع صاحب الإعلان، فيودع الكمية + العمولة والمشتري يستلم الكمية كاملة
+{
+  const ts = E.dealTerms({ ...o, fee_usdt: '0', seller_fee_usdt: '0.5' });
+  assert.equal(ts.amount, 100n * 10n ** 18n); assert.equal(ts.fee, 500000000000000000n);
+  assert.equal(ts.amount + ts.fee, 100500000000000000000n);
+  assert.ok(ts.fee * 10000n <= (ts.amount + ts.fee) * 200n, 'تحت سقف العقد 2%');
+}
+console.log('✓ إعلان بيع: البائع يودع الكمية + عمولته، والمشتري يستلم الكمية كاملة');
 
 assert.equal(t.dealId, keccak256(AbiCoder.defaultAbiCoder().encode(['bytes32', 'address'], [E.orderKey(o.id), seller.address])));
 assert.notEqual(E.dealIdOf(o.id, buyer.address), t.dealId);

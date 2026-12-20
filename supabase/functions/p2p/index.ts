@@ -153,7 +153,7 @@ const OPEN_ORDER = ['awaiting_deposit', 'paying', 'funded', 'paid', 'disputed', 
 async function settle(order: Record<string, any>, kind: 'release' | 'refund', actor: string, ePlan?: any) {
   if (order.escrow_kind === 'contract') return await settleContract(order, kind, actor, ePlan);
   const net = order.network || 'TRC20';
-  const amount = kind === 'release' ? L.buyerReceives(order.amount_usdt, order.fee_usdt) : L.refundAmount(order.amount_usdt, netFeeOf(net));
+  const amount = kind === 'release' ? L.buyerReceives(order.amount_usdt, order.fee_usdt) : L.refundAmount(L.escrowBase(order), netFeeOf(net));
   const busy = kind === 'release' ? 'releasing' : 'refunding';
   const done = kind === 'release' ? 'released' : 'refunded';
   const failed = kind === 'release' ? 'release_failed' : 'refund_failed';
@@ -732,14 +732,15 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       const d = L.payDetails(payMethod, profile);
       if (!d) throw new Error('PAY_METHOD_NOT_SAVED');
       const f = await sellerFunds(network, me, profile.evm_address);
-      if (f.usdt < L.withEscrowFee(amount)) throw new Error('INSUFFICIENT_SELLER_USDT');
+      if (f.usdt < L.withEscrowFee(amount)) throw new Error('INSUFFICIENT_SELLER_USDT'); // البائع المنفّذ لإعلان شراء بلا عمولة
       f.check('0');
       payName = d.name; payAccount = d.acct;
     }
     await limit(me, 'order_create');
     if (side === 'sell') {
       const sb = await sellerFunds(network, offer.seller, sellerEvm ?? null).catch(() => null);
-      if (sb && sb.usdt < L.withEscrowFee(amount)) {
+      // البائع صاحب إعلان البيع يودع الكمية + عمولته
+      if (sb && sb.usdt < L.withEscrowFee(L.escrowBase({ amount_usdt: amount, seller_fee_usdt: L.feeFor(amount, FEE_BPS) }))) {
         if (sb.usdt < L.withEscrowFee(String(offer.min_usdt))) await db.from('offers').update({ active: false }).eq('id', offer.id);
         throw new Error('SELLER_INSUFFICIENT');
       }
@@ -748,12 +749,13 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     if (!ok) throw new Error('AMOUNT_UNAVAILABLE');
     // عقد الضمان: لا رسوم شبكة على الطرفين (الغاز علينا)، فقط رسوم المنصة
     const viaContract = EL.useContract(ESC.CFG, network, [seller, buyer]);
-    const fee = L.tradeFee(amount, FEE_BPS, viaContract ? '0' : netFeeOf(network));
+    // العمولة على صاحب الإعلان فقط: البائع في إعلان البيع، والمشتري في إعلان الشراء
+    const fees = L.orderFees(amount, FEE_BPS, viaContract ? '0' : netFeeOf(network), side);
     const total = Math.round(Number(amount) * Number(offer.price_sdg) * 100) / 100;
     const { data: order, error } = await db.from('orders').insert({
       offer_id: offer.id, seller, buyer, amount_usdt: amount, side, network,
       seller_payout: network === 'BEP20' ? sellerEvm : seller, buyer_payout: network === 'BEP20' ? buyerEvm : buyer,
-      price_sdg: offer.price_sdg, total_sdg: total, fee_usdt: fee, pay_name: payName, pay_account: payAccount, pay_method: payMethod
+      price_sdg: offer.price_sdg, total_sdg: total, fee_usdt: fees.fee_usdt, seller_fee_usdt: fees.seller_fee_usdt, pay_name: payName, pay_account: payAccount, pay_method: payMethod
     }).select().single();
     if (error) {
       await db.rpc('p2p_unreserve', { p_offer: offer.id, p_amount: amount });
@@ -763,17 +765,17 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     }
     if (viaContract) {
       const expires = new Date(Date.now() + DEPOSIT_LIFETIME * 60000).toISOString();
-      const { data: upd } = await db.from('orders').update({ escrow_kind: 'contract', escrow_pay_window: EL.payWindowFor(offer.pay_window_min), deposit_address: ESC.CFG.contract, deposit_amount: amount, deposit_expires_at: expires })
+      const { data: upd } = await db.from('orders').update({ escrow_kind: 'contract', escrow_pay_window: EL.payWindowFor(offer.pay_window_min), deposit_address: ESC.CFG.contract, deposit_amount: L.escrowBase(order), deposit_expires_at: expires })
         .eq('id', order.id).select().single();
       await audit(order.id, me, 'order_create', { amount, escrow: 'contract' });
       return { order: publicOrder(upd, offer, me) };
     }
     try {
-      const d = await createDeposit(order.id, amount, network);
+      const d = await createDeposit(order.id, L.escrowBase(order), network);
       const expires = new Date(d.expired_at ? Number(d.expired_at) * 1000 : Date.now() + DEPOSIT_LIFETIME * 60000).toISOString();
       const { data: upd } = await db.from('orders').update({
         deposit_track_id: String(d.track_id), deposit_address: d.address,
-        deposit_amount: d.pay_amount ?? amount, deposit_expires_at: expires
+        deposit_amount: d.pay_amount ?? L.escrowBase(order), deposit_expires_at: expires
       }).eq('id', order.id).select().single();
       await audit(order.id, me, 'order_create', { amount, track_id: d.track_id });
       return { order: publicOrder(upd, offer, me) };
@@ -1192,7 +1194,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
 // أرباح العمولة من الصفقات المكتملة: العمولة = fee_usdt − رسوم الشبكة (التي تغطي تكلفة الدفع من OxaPay)
 // تبقى العمولة في رصيد حساب التاجر في OxaPay (المحرَّر للمشتري = المبلغ − fee_usdt)
 async function earnings() {
-  const { data } = await db.from('orders').select('amount_usdt,fee_usdt,network,updated_at').eq('status', 'released').order('updated_at', { ascending: false }).limit(10000);
+  const { data } = await db.from('orders').select('amount_usdt,fee_usdt,seller_fee_usdt,network,updated_at').eq('status', 'released').order('updated_at', { ascending: false }).limit(10000);
   return L.earningsSummary(data || [], (n: string) => netFeeOf(n), Date.now());
 }
 

@@ -723,7 +723,9 @@
     kv(dl, 'الشبكة', netLabel(o.network));
     kv(dl, 'طريقة الدفع', PM.name);
     kv(dl, 'يستلم المشتري', fmt(o.buyer_receives, 6) + ' USDT', true);
-    kv(dl, 'العمولة ورسوم الشبكة', fmt(o.fee_usdt, 6) + ' USDT', true);
+    var sfee = Number(o.seller_fee_usdt) || 0; // عمولة البائع صاحب إعلان البيع، تُضاف فوق الكمية في الإيداع
+    kv(dl, sfee ? 'رسوم الشبكة على المشتري' : 'العمولة ورسوم الشبكة', fmt(o.fee_usdt, 6) + ' USDT', true);
+    if (sfee) kv(dl, 'عمولة البائع صاحب الإعلان', fmt(sfee, 6) + ' USDT', true);
     kv(dl, 'الكمية', fmt(o.amount_usdt, 6) + ' USDT', true);
     kv(dl, 'رقم الطلب', String(o.id).slice(0, 8).toUpperCase());
     if (o.created_at) kv(dl, 'وقت الإنشاء', new Date(o.created_at).toLocaleString('ar', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }));
@@ -745,24 +747,25 @@
     var esSign = function (kind) { return ec ? function () { return core.escrowSign(o.escrow, kind); } : null; };
     if (ec) kv(dl, 'الضمان', 'عقد ذكي على BNB Chain' + (o.escrow.chain_id === 97 ? ' (الشبكة التجريبية)' : '') + ' · لا يُحرَّك إلا للمشتري أو لك');
     if (ec && o.status === 'awaiting_deposit') {
-      kv(dl, 'المبلغ الكامل للإيداع', fmt(o.amount_usdt, 6) + ' USDT', true);
+      kv(dl, 'المبلغ الكامل للإيداع', fmt(o.deposit_amount, 6) + ' USDT' + (sfee ? ' (الكمية + عمولتك)' : ''), true);
       if (role === 'seller') {
-        kv(dl, 'إن أُلغيت الصفقة', 'تعود ' + fmt(o.amount_usdt, 6) + ' USDT كاملة');
+        kv(dl, 'إن أُلغيت الصفقة', 'تعود ' + fmt(o.deposit_amount, 6) + ' USDT كاملة');
         var wc = el('div', 'margin-top:4px;line-height:1.8;font-size:13px'); wc.className = 'note';
         wc.textContent = 'الإيداع معاملتان من محفظتك: موافقة ثم إيداع في العقد. رسوم الشبكة بعملة BNB (نحو 0.05$)، ولا تُخصم من USDT.';
         dl.appendChild(wc);
       }
     } else if (o.deposit_address && o.status === 'awaiting_deposit') {
-      var gw = Math.max(0, Math.round((Number(o.deposit_amount) - Number(o.amount_usdt)) * 1e6) / 1e6);
+      var gw = Math.max(0, Math.round((Number(o.deposit_amount) - Number(o.amount_usdt) - sfee) * 1e6) / 1e6);
       kv(dl, 'كمية البيع', fmt(o.amount_usdt, 6) + ' USDT');
+      if (sfee) kv(dl, 'عمولتك كصاحب الإعلان', fmt(sfee, 6) + ' USDT');
       kv(dl, 'رسوم بوابة الضمان', fmt(gw, 6) + ' USDT');
       kv(dl, 'المبلغ الكامل للإيداع', fmt(o.deposit_amount, 6) + ' USDT', true);
       // الإلغاء بعد الإيداع (من أي طرف أو بانتهاء المهلة): تُعاد الكمية بعد خصم رسوم شبكة الإرجاع، فيعرفها البائع قبل أن يودع
-      if (role === 'seller') kv(dl, 'إن أُلغيت الصفقة', 'تُعاد ' + fmt(Math.max(0, Number(o.amount_usdt) - (o.network === 'BEP20' ? (Number(state.p2p.netFeeBep) || 0.3) : (Number(state.p2p.netFee) || 1))), 6) + ' USDT (بعد خصم رسوم الشبكة)');
+      if (role === 'seller') kv(dl, 'إن أُلغيت الصفقة', 'تُعاد ' + fmt(Math.max(0, Number(o.amount_usdt) + sfee - (o.network === 'BEP20' ? (Number(state.p2p.netFeeBep) || 0.3) : (Number(state.p2p.netFee) || 1))), 6) + ' USDT (بعد خصم رسوم الشبكة)');
       if (role === 'seller') {
         var bep = o.network === 'BEP20', wn = el('div', 'margin-top:4px;line-height:1.8;font-size:13px');
         wn.className = 'note warn';
-        wn.textContent = '⚠️ يجب أن يصل إلى الضمان ' + fmt(o.deposit_amount, 6) + ' USDT كاملة (الكمية + رسوم البوابة). أي مبلغ أقل لا يُفعّل الصفقة ويحتاج استرداداً يدوياً. '
+        wn.textContent = '⚠️ يجب أن يصل إلى الضمان ' + fmt(o.deposit_amount, 6) + ' USDT كاملة (الكمية' + (sfee ? ' + عمولتك' : '') + ' + رسوم البوابة). أي مبلغ أقل لا يُفعّل الصفقة ويحتاج استرداداً يدوياً. '
           + 'رسوم الشبكة تُدفع منفصلة بعملة ' + (bep ? 'BNB (أقل من 0.01$)' : 'TRX (نحو 13 TRX)') + ' من محفظتك، ولا تُخصم من USDT. '
           + 'اضغط زر "إيداع" هنا فقط، ولا ترسل يدوياً من محفظة أو منصة أخرى.';
         dl.appendChild(wn);
@@ -823,7 +826,7 @@
         try { localStorage.removeItem(depKey); } catch (e) {} refreshOrder('order.get');
       });
     } else if (role === 'seller' && s === 'awaiting_deposit' && o.deposit_address) {
-      actionBtn('إيداع ' + fmt(ec ? o.amount_usdt : o.deposit_amount, 6) + ' USDT في الضمان', 'primary', function () {
+      actionBtn('إيداع ' + fmt(o.deposit_amount, 6) + ' USDT في الضمان', 'primary', function () {
         var b = this;
         authorize('إيداع في الضمان', async function () {
           busyBtn(b, true, 'جارٍ الإيداع…');
