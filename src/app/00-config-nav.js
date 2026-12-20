@@ -192,6 +192,7 @@
       if ($('coin-sheet').classList.contains('show')) { $('coin-sheet').classList.remove('show'); return; }
       if ($('celebrate').classList.contains('show')) { $('cel-ok').click(); return; }
       if ($('wn-sheet').classList.contains('show')) { $('wn-ok').click(); return; }
+      if ($('ann-sheet').classList.contains('show')) { if ($('ann-sheet').dataset.crit !== '1') $('ann-ok').click(); return; } // العاجل: لا يُقفل إلا بزر «قرأت وفهمت»
       if ($('coins-sheet').classList.contains('show')) { $('coins-sheet').classList.remove('show'); return; }
       if ($('gas-sheet').classList.contains('show')) { $('gas-sheet').classList.remove('show'); return; }
       if ($('ask-sheet').classList.contains('show')) { state.askBack = true; $('ask-no').click(); return; } // زر الرجوع = إلغاء (false)، يختلف عن زر «لا» (null)

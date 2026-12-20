@@ -91,7 +91,11 @@
     </div>
     <button class="icon-btn" id="refresh" aria-label="تحديث الرصيد"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
   </header>
-  <div class="card" id="bc-card" hidden role="status" style="display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-color:var(--ac)"><span aria-hidden="true">📢</span><span id="bc-text" style="flex:1;font-size:14px;line-height:1.7;white-space:pre-wrap"></span><button type="button" class="icon-btn flat" id="bc-x" aria-label="إخفاء الرسالة" style="width:32px;height:32px;flex:none">✕</button></div>
+  <div class="ann-card" id="bc-card" hidden role="status" data-level="info">
+    <span class="ann-ic" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></span>
+    <div class="ann-tx"><span class="ann-tag" id="bc-tag">إعلان</span><b id="bc-title" hidden></b><span id="bc-text"></span><button type="button" class="ann-more" id="bc-more" hidden>اقرأ الرسالة كاملة</button></div>
+    <button type="button" class="icon-btn flat ann-x" id="bc-x" aria-label="إخفاء الرسالة">✕</button>
+  </div>
   <button type="button" class="upd-card" id="upd-card" hidden><b>تحديث جديد متاح</b><span id="upd-ver"></span><em>تنزيل</em></button>
   <div class="card hero-card">
     <div class="row between"><span class="muted" style="font-size:14px" id="bal-label">رصيد الدولار الرقمي</span>
@@ -671,14 +675,30 @@
     <small class="muted" style="font-size:11.5px;line-height:1.7">تسري على الصفقات والإعلانات الجديدة فقط. الصفقات القائمة تكمل بعمولتها الأصلية.</small>
   </div>
   <button class="btn btn-ghost" id="adm-audit">سجل إجراءات المشرف</button>
-  <div class="card" style="display:flex;flex-direction:column;gap:10px">
-    <h2 style="font-size:16px">رسالة لكل المستخدمين</h2>
-    <div class="field"><textarea id="adm-bc-text" maxlength="300" rows="3" placeholder="مثال: صيانة الليلة من 12 إلى 1، السوق متوقف مؤقتاً" style="width:100%;resize:vertical;border:0;background:none;font:inherit;color:inherit"></textarea></div>
-    <div class="chips" id="adm-bc-h"><button type="button" class="chip" data-bch="6">6 ساعات</button><button type="button" class="chip on" data-bch="24">يوم</button><button type="button" class="chip" data-bch="72">3 أيام</button><button type="button" class="chip" data-bch="168">أسبوع</button></div>
-    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+  <div class="card adm-ann" id="adm-ann">
+    <div class="adm-ann-head"><span class="ann-ic" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></span><div><h2>رسالة لكل المستخدمين</h2><small class="muted">داخل التطبيق، ومعها إشعار على الهاتف لو شغّلته</small></div></div>
+    <label class="lbl" for="adm-bc-title">العنوان (اختياري)</label>
+    <div class="field"><input id="adm-bc-title" maxlength="80" autocomplete="off" placeholder="مثال: إيقاف مؤقت لإعلانات P2P"></div>
+    <label class="lbl" for="adm-bc-text">نص الرسالة</label>
+    <div class="field"><textarea id="adm-bc-text" maxlength="3000" rows="6" placeholder="اكتب الرسالة هنا. تقدر تكتبها طويلة، وتظهر مرتبة وسهلة القراءة." style="width:100%;resize:vertical;border:0;background:none;font:inherit;color:inherit;line-height:1.7"></textarea></div>
+    <div class="adm-ann-fmt"><span>التنسيق:</span><button type="button" class="adm-fmt" data-fmt="b"><b>**عريض**</b></button><button type="button" class="adm-fmt" data-fmt="li">- نقطة</button><button type="button" class="adm-fmt" data-fmt="h"># عنوان فرعي</button><span class="adm-ann-count" id="adm-bc-count" dir="ltr">0 / 3000</span></div>
+    <span class="lbl">الأهمية</span>
+    <div class="chips" id="adm-bc-lv" role="radiogroup" aria-label="الأهمية"><button type="button" class="chip on" data-lv="info" role="radio" aria-checked="true">عادي</button><button type="button" class="chip" data-lv="important" role="radio" aria-checked="false">مهم</button><button type="button" class="chip" data-lv="critical" role="radio" aria-checked="false">عاجل</button></div>
+    <span class="lbl">طريقة الظهور داخل التطبيق</span>
+    <div class="chips" id="adm-bc-show"><button type="button" class="chip on" data-show="banner" aria-pressed="true">شريط في الرئيسية</button><button type="button" class="chip" data-show="popup" aria-pressed="false">نافذة عند الفتح</button></div>
+    <small class="muted adm-ann-hint" id="adm-bc-lv-note">العاجل يفتح نافذة لا تُقفل إلا بزر «قرأت وفهمت».</small>
+    <div class="adm-ann-push"><span><b>إشعار على الهاتف</b><small class="muted">يظهر في شريط الإشعارات حتى لو التطبيق مقفول، والضغط عليه يفتح الرسالة كاملة</small></span><button type="button" class="switch" role="switch" id="adm-bc-push" aria-checked="false" aria-label="إشعار على الهاتف"><span></span></button></div>
+    <div id="adm-bc-push-opts" class="adm-ann-sub" hidden>
+      <span class="lbl">يصل إلى</span>
+      <div class="chips" id="adm-bc-tg" role="radiogroup" aria-label="يصل إلى"><button type="button" class="chip on" data-tg="all" role="radio" aria-checked="true">الكل</button><button type="button" class="chip" data-tg="verified" role="radio" aria-checked="false">الموثّقين</button><button type="button" class="chip" data-tg="ads" role="radio" aria-checked="false">أصحاب إعلانات نشطة</button></div>
+    </div>
+    <span class="lbl">مدة الظهور في التطبيق</span>
+    <div class="chips" id="adm-bc-h"><button type="button" class="chip" data-bch="6">6 ساعات</button><button type="button" class="chip on" data-bch="24">يوم</button><button type="button" class="chip" data-bch="72">3 أيام</button><button type="button" class="chip" data-bch="168">أسبوع</button><button type="button" class="chip" data-bch="720">شهر</button></div>
+    <div class="adm-ann-grid">
+      <button class="btn btn-ghost" id="adm-bc-preview">معاينة</button><button class="btn btn-ghost" id="adm-bc-test">تجربة على هاتفي</button>
       <button class="btn btn-primary" id="adm-bc-go">نشر الرسالة</button><button class="btn btn-ghost" id="adm-bc-clear">حذف الرسالة</button>
     </div>
-    <small class="muted" id="adm-bc-now" style="font-size:11.5px;line-height:1.7">تظهر شريطاً أعلى الرئيسية، ويستطيع المستخدم إخفاءها.</small>
+    <small class="muted" id="adm-bc-now" style="font-size:11.5px;line-height:1.7">لا توجد رسالة منشورة.</small>
   </div>
   <button class="btn btn-ghost" id="adm-queue">النزاعات والمعاملات المتأخرة</button>
   <button class="btn btn-ghost" id="adm-verify">طلبات التوثيق</button>
@@ -1225,6 +1245,13 @@
 </nav>
 
 <!-- ===== الجديد في صُرّة (مرة واحدة بعد التحديث) ===== -->
+<div class="sheet-bg ann-bg" id="ann-sheet" role="dialog" aria-modal="true" aria-labelledby="ann-title">
+  <div class="sheet ann-sheet" id="ann-box" data-level="info">
+    <div class="ann-head"><span class="ann-badge" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></span><span class="ann-tag" id="ann-tag">إعلان</span><h2 id="ann-title">صُرّة</h2><small class="muted" id="ann-date"></small></div>
+    <div class="ann-body" id="ann-body" tabindex="0"></div>
+    <button class="btn btn-primary" id="ann-ok">فهمت</button>
+  </div>
+</div>
 <div class="sheet-bg" id="wn-sheet" role="dialog" aria-modal="true" aria-labelledby="wn-title">
   <div class="sheet wn-sheet">
     <div class="wn-head"><span class="wn-badge" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M20 12v9H4v-9"/><path d="M2 7h20v5H2z"/><path d="M12 21V7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg></span><h2 id="wn-title">الجديد في صُرّة</h2></div>
@@ -1462,6 +1489,7 @@
 <script src="logic/rxmatch.js"></script>
 <script src="logic/p2psort.js"></script>
 <script src="logic/paymethods.js"></script>
+<script src="logic/announce.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
