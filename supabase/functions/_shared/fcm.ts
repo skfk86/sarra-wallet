@@ -17,11 +17,13 @@ async function fcmAccess() {
   fcmTok = { t: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 }; return fcmTok.t;
 }
 // visibility PRIVATE: على شاشة القفل الآمنة يظهر «صُرّة» فقط بلا مبالغ ولا نص المحادثة (حسب إعداد الهاتف لإخفاء المحتوى الحساس)
-export async function fcm(token: string, m: { title: string; body: string }, data: Record<string, string>, tag: string): Promise<'ok' | 'gone' | 'err'> {
+// opts (رسائل المشرف): قناة وأولوية ومدة بقاء مختلفة عن إشعارات المعاملات
+export type FcmOpts = { priority?: string; ttl?: string; channel_id?: string; sound?: string; visibility?: string };
+export async function fcm(token: string, m: { title: string; body: string }, data: Record<string, string>, tag: string, opts: FcmOpts = {}): Promise<'ok' | 'gone' | 'err'> {
   const r = await fetch('https://fcm.googleapis.com/v1/projects/' + sa.project_id + '/messages:send', {
     method: 'POST', headers: { authorization: 'Bearer ' + await fcmAccess(), 'content-type': 'application/json' },
     body: JSON.stringify({ message: { token, notification: m, data,
-      android: { priority: 'HIGH', ttl: '300s', notification: { channel_id: 'tx2', sound: 'coin', icon: 'ic_stat_coin', color: '#16A37A', tag, visibility: 'PRIVATE' } } } })
+      android: { priority: opts.priority || 'HIGH', ttl: opts.ttl || '300s', notification: { channel_id: opts.channel_id || 'tx2', sound: opts.sound || 'coin', icon: 'ic_stat_coin', color: '#16A37A', tag, visibility: opts.visibility || 'PRIVATE' } } } })
   });
   if (r.ok) return 'ok';
   const t = await r.text();
