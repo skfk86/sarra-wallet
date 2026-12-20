@@ -9,6 +9,7 @@ import * as L from '../_shared/logic.ts';
 import * as ESC from '../_shared/escrow.ts';
 import * as EL from '../_shared/escrow-logic.ts';
 import { sa, fcm } from '../_shared/fcm.ts';
+import * as B from './broadcast.ts';
 import { p2pStatusPushes, releaseDeadline, RELEASE_WINDOW_MIN } from '../push-watch/logic.ts';
 
 // نزيل المسافات والحروف المخفية التي تلتصق عند نسخ المفاتيح من الجوال (مثل U+200B)
@@ -33,6 +34,35 @@ async function pushTo(addrs: string[], title: string, body: string, kind: string
     const res = await Promise.all((toks || []).map((t) => fcm(t.token, { title, body }, { kind }, tag).catch(() => 'err')));
     console.log('push-to', kind, 'sent=' + res.filter((r) => r === 'ok').length + '/' + res.length);
   } catch (e) { console.log('push-to error', String((e as Error)?.message || e).slice(0, 120)); }
+}
+// ===== رسائل المشرف: أجهزة الفئة المختارة ثم الإرسال على دفعات =====
+async function allRows<T>(q: (from: number, to: number) => PromiseLike<{ data: T[] | null }>): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; i < 50; i++) { const { data } = await q(i * 1000, i * 1000 + 999); out.push(...(data || [])); if (!data || data.length < 1000) break; }
+  return out;
+}
+async function bcTokens(target: B.Target | 'me', me: string): Promise<{ users: number; tokens: string[] }> {
+  let addrs: string[] | null = null;
+  if (target === 'me') addrs = [me];
+  else if (target === 'verified') addrs = (await allRows<{ address: string }>((a, b) => db.from('profiles').select('address').eq('verify_status', 'approved').eq('banned', false).range(a, b))).map((x) => x.address);
+  else if (target === 'ads') addrs = (await allRows<{ seller: string }>((a, b) => db.from('offers').select('seller').eq('active', true).range(a, b))).map((x) => x.seller);
+  let rows: { token: string; address: string }[] = [];
+  if (addrs === null) rows = await allRows((a, b) => db.from('push_tokens').select('token,address').range(a, b));
+  else for (const part of B.batches([...new Set(addrs)], 200)) rows.push(...((await db.from('push_tokens').select('token,address').in('address', part)).data || []));
+  const tokens = [...new Set(rows.map((r) => r.token))];
+  return { users: new Set(rows.map((r) => r.address)).size, tokens };
+}
+async function bcPush(tokens: string[], m: { title: string; body: string }, level: B.Level, id: string) {
+  const r = { sent: 0, failed: 0, gone: 0 };
+  if (!sa || !sa.private_key) { r.failed = tokens.length; return r; }
+  const gone: string[] = [];
+  for (const part of B.batches(tokens, 25)) {
+    const res = await Promise.all(part.map((t) => fcm(t, m, { kind: 'bc', id }, 'bc', B.androidOpts(level)).catch(() => 'err' as const)));
+    res.forEach((x, i) => { if (x === 'ok') r.sent++; else if (x === 'gone') { r.gone++; gone.push(part[i]); } else r.failed++; });
+  }
+  if (gone.length) for (const part of B.batches(gone, 200)) await db.from('push_tokens').delete().in('token', part); // أجهزة حُذف منها التطبيق
+  console.log('bc-push', id, JSON.stringify(r));
+  return r;
 }
 async function pushNow(o: L.Order & { amount_usdt: unknown; total_sdg: unknown }) {
   try {
@@ -478,11 +508,12 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       (!range || (Number(o.price_sdg) >= range.min && Number(o.price_sdg) <= range.max))).map((o) => ({ ...o, seller_profile: sp }));
     return { address: addr, profile: sp, offers, pay_on: payOn };
   }
-  // رسالة المشرف العامة: قراءة عامة بلا توقيع (تظهر شريطاً في الرئيسية)
+  // رسالة المشرف العامة: قراءة عامة بلا توقيع (شريط و/أو نافذة في الرئيسية). الإصدارات القديمة تقرأ text فقط
   if (action === 'broadcast.get') {
     const { data: bc } = await db.from('settings').select('value').eq('key', 'broadcast').maybeSingle();
-    const bv = bc?.value as { id?: string; text?: string; until?: string } | undefined;
-    return { broadcast: bv?.text && (!bv.until || Date.parse(bv.until) > Date.now()) ? bv : null };
+    const bv = B.live(bc?.value, Date.now());
+    if (bv) delete bv.push; // أرقام الإرسال للمشرف فقط
+    return { broadcast: bv };
   }
   if (!me) throw new Error('UNAUTHORIZED');
   const { data: prof } = await db.from('profiles').select('*').eq('address', me).maybeSingle();
@@ -1037,15 +1068,33 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     return { ok: true, restricted_until: until };
   }
   if (action === 'admin.broadcast') {
-    // رسالة تظهر لكل المستخدمين في التطبيق (شريط في الرئيسية) حتى تاريخ انتهائها أو حتى يحذفها المشرف
-    const text = String(p.text || '').trim(), hours = Number(p.hours);
-    if (!text) { await db.from('settings').delete().eq('key', 'broadcast'); await audit(null, me, 'admin_broadcast_clear', {}); return { broadcast: null }; }
-    if (text.length > 300) throw new Error('BAD_INPUT');
-    if (![6, 24, 72, 168].includes(hours)) throw new Error('BAD_INPUT');
-    const v = { id: crypto.randomUUID().slice(0, 8), text, until: new Date(Date.now() + hours * 3600000).toISOString() };
+    // رسالة لكل المستخدمين داخل التطبيق (شريط و/أو نافذة) حتى انتهائها أو حذفها، ومعها اختيارياً إشعار هاتف لفئة مختارة
+    if (!String(p.body ?? p.text ?? '').trim()) { await db.from('settings').delete().eq('key', 'broadcast'); await audit(null, me, 'admin_broadcast_clear', {}); return { broadcast: null }; }
+    const { v, push } = B.build(p, Date.now(), crypto.randomUUID().slice(0, 8));
     await db.from('settings').upsert({ key: 'broadcast', value: v, updated_by: me, updated_at: new Date().toISOString() });
-    await audit(null, me, 'admin_broadcast', { text, hours });
-    return { broadcast: v };
+    let pr: { sent: number; failed: number; gone: number; users: number; devices: number } | null = null;
+    if (push) {
+      const t = await bcTokens(push.target, me);
+      pr = { ...(await bcPush(t.tokens, { title: push.title, body: push.body }, v.level, v.id)), users: t.users, devices: t.tokens.length };
+      v.push = { target: push.target, users: t.users, devices: t.tokens.length, sent: pr.sent };
+      await db.from('settings').upsert({ key: 'broadcast', value: v, updated_by: me, updated_at: new Date().toISOString() });
+    }
+    await audit(null, me, 'admin_broadcast', { id: v.id, text: v.text.slice(0, 200), level: v.level, show: v.show, hours: Number(p.hours), push: pr ? { target: push!.target, ...pr } : null });
+    return { broadcast: v, push: pr };
+  }
+  // كم شخصاً وجهازاً سيصله إشعار الهاتف (يظهر في نافذة التأكيد قبل الإرسال)
+  if (action === 'admin.broadcast.count') {
+    const target = (p.target ?? 'all') as B.Target;
+    if (!B.TARGETS.includes(target)) throw new Error('BAD_INPUT');
+    const t = await bcTokens(target, me);
+    return { users: t.users, devices: t.tokens.length };
+  }
+  // تجربة: نفس الإشعار لأجهزة المشرف وحده، بلا نشر ولا حفظ
+  if (action === 'admin.broadcast.test') {
+    const { v } = B.build({ ...p, push: false, hours: 6 }, Date.now(), 'test-' + crypto.randomUUID().slice(0, 4));
+    const t = await bcTokens('me', me);
+    if (!t.tokens.length) throw new Error('NO_DEVICE');
+    return { ...(await bcPush(t.tokens, B.pushText(v.title, v.body), v.level, v.id)), devices: t.tokens.length };
   }
   // طرق الدفع: المشرف يشغّل ويقفل كل طريقة. الطلبات القائمة تكمل بطريقتها
   if (action === 'admin.paymethods.set') {

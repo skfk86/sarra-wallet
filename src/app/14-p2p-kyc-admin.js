@@ -457,18 +457,7 @@
       bg.appendChild(sh); bg.onclick = function (e) { if (e.target === bg) { bg.remove(); res(0); } }; document.body.appendChild(bg);
     });
   }
-  // ===== رسالة لكل المستخدمين =====
-  var bcH = 24;
-  document.querySelectorAll('[data-bch]').forEach(function (b) { b.onclick = function () { bcH = Number(b.dataset.bch); document.querySelectorAll('[data-bch]').forEach(function (x) { x.classList.toggle('on', x === b); }); }; });
-  $('adm-bc-go').onclick = async function () {
-    var t = $('adm-bc-text').value.trim(); if (t.length < 3) return toast('اكتب الرسالة', true);
-    if (!(await askConfirm('نشر هذه الرسالة لكل المستخدمين؟\n\n' + t))) return;
-    try { var r = await p2p('admin.broadcast', { text: t, hours: bcH }); toast('نُشرت الرسالة'); $('adm-bc-now').textContent = 'المنشورة الآن: ' + r.broadcast.text; bcCheck(true); } catch (e) { toast(p2pErr(e), true); }
-  };
-  $('adm-bc-clear').onclick = async function () {
-    if (!(await askConfirm('حذف الرسالة الحالية من عند كل المستخدمين؟'))) return;
-    try { await p2p('admin.broadcast', { text: '' }); toast('حُذفت الرسالة'); $('adm-bc-now').textContent = 'لا توجد رسالة منشورة.'; bcCheck(true); } catch (e) { toast(p2pErr(e), true); }
-  };
+  // ===== رسالة لكل المستخدمين: لوحة الكتابة في 21-announce.js =====
   var LOG_F = [['', 'الكل'], ['released', 'مكتملة'], ['disputed', 'نزاع'], ['cancelled', 'ملغاة'], ['paid', 'مدفوعة']];
   async function loadLog(status, before, append) {
     var box = $('orders-list'), list = $('adm-log-list'), more = $('adm-log-more');
@@ -507,7 +496,7 @@
       $('adm-fee').value = String(c.fee_bps / 100); $('adm-min').value = String(c.min_usdt); admWin = c.max_window;
       document.querySelectorAll('[data-mw]').forEach(function (x) { x.classList.toggle('on', Number(x.dataset.mw) === admWin); });
       state.p2p.cfg = c;
-      $('adm-bc-now').textContent = state.broadcast ? 'المنشورة الآن: ' + state.broadcast.text : 'لا توجد رسالة منشورة.';
+      if (state.annAdmNow) state.annAdmNow(state.broadcast);
     } catch (e) { /* الخادم القديم بلا هذه الميزة */ }
   }
   state.p2p.loadCfgForm = loadCfgForm;

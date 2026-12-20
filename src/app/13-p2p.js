@@ -118,18 +118,7 @@
   // الملف يُنشأ تلقائياً على الخادم باسم افتراضي؛ لا نسأل المستخدم عن اسمه
   // بيانات حسابك في السوق تُحفظ على الجهاز 6 ساعات: فتح التطبيق لا يكلّف الخادم شيئاً.
   // تُحدَّث فوراً بعد أي تغيير (الاسم، التوثيق، نشر إعلان) لأن تلك المواضع تطلبها من جديد.
-  // رسالة المشرف العامة في الرئيسية: تُجلب كل 10 دقائق على الأكثر، وتختفي لمن أخفاها
-  var bcAt = 0;
-  function bcShow(b) {
-    var hid = null; try { hid = localStorage.getItem('sarra.bc.x'); } catch (e) {}
-    var on = !!(b && b.text && b.id !== hid);
-    $('bc-card').hidden = !on; if (on) { $('bc-text').textContent = b.text; $('bc-x').onclick = function () { try { localStorage.setItem('sarra.bc.x', b.id); } catch (e) {} $('bc-card').hidden = true; }; }
-  }
-  async function bcCheck(force) {
-    if (!P2P_URL || (!force && Date.now() - bcAt < 600000)) return;
-    bcAt = Date.now();
-    try { var r = await p2p('broadcast.get', {}, true); state.broadcast = r.broadcast; bcShow(r.broadcast); } catch (e) {}
-  }
+  // رسالة المشرف العامة (bcCheck و bcShow): في 21-announce.js
   var ME_TTL = 6 * 3600 * 1000;
   async function fetchMe(force) {
     var key = 'sarra.me.' + (await core.getAddress());
