@@ -1,0 +1,113 @@
+name: Test build (signed, hidden draft)
+
+# نسخة تجريبية لعلوش فقط: تُبنى من هذا الفرع عند الدفع إليه، وتُرفع كمسودة مخفية في GitHub Releases.
+# لا تُنشر في sarra-site، ولا تُعلَّم «latest»، ولا تغيّر docs/version.json، فلا يراها المستخدمون ولا يُطلب منهم تحديث.
+# يُحذف هذا الفرع بعد التجربة.
+on:
+  push:
+    branches: [claude/test-1.0.20]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: test-build
+  cancel-in-progress: true
+
+jobs:
+  test-build:
+    if: github.repository == 'skfk86/sarra-wallet'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # نبني نفس الـ commit الذي نجح بناؤه واختباره، لا آخر main
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with: { distribution: temurin, java-version: 21 }
+
+      - name: Check signing key exists
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KS" ]; then echo "::error::لا يوجد مفتاح توقيع. شغّل مرة واحدة: Actions ← Setup signing key (one time)"; exit 1; fi
+
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm run vendor
+      - name: Write build config (mainnet)
+        env:
+          TRONGRID_API_KEY: ${{ secrets.TRONGRID_API_KEY }}
+          SARRA_NETWORK: mainnet
+          SARRA_FEE_ADDRESS: ${{ vars.SARRA_FEE_ADDRESS || secrets.SARRA_FEE_ADDRESS }}
+          SARRA_FEE_BPS: ${{ vars.SARRA_FEE_BPS || '80' }}
+          SARRA_LIFI_FEE: ${{ vars.SARRA_LIFI_FEE || '0.005' }}
+          SARRA_LIFI_SWAP_FEE: ${{ vars.SARRA_LIFI_SWAP_FEE || '0.008' }}
+          SARRA_LIFI_INTEGRATOR: ${{ vars.SARRA_LIFI_INTEGRATOR || 'surra-sd' }}
+          SARRA_LIFI_TRON: ${{ vars.SARRA_LIFI_TRON || '' }}
+        run: npm run config
+      - run: npx cap add android
+      - name: Firebase config (push notifications)
+        env:
+          GSJ: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GSJ" ]; then printf '%s' "$GSJ" > android/app/google-services.json; python3 -c "import json;d=json.load(open('android/app/google-services.json'));print('google-services.json ok, project', d['project_info']['project_id'])"; else echo "::warning::GOOGLE_SERVICES_JSON غير موجود: الإشعارات الفورية معطلة في هذه النسخة"; fi
+      - name: Check Google Play API level (target >= 36, min >= 24)
+        run: |
+          T=$(grep -oP 'targetSdkVersion\s*=\s*\K[0-9]+' android/variables.gradle); M=$(grep -oP 'minSdkVersion\s*=\s*\K[0-9]+' android/variables.gradle); C=$(grep -oP 'compileSdkVersion\s*=\s*\K[0-9]+' android/variables.gradle)
+          echo "compileSdk=$C targetSdk=$T minSdk=$M"
+          [ "$T" -ge 36 ] && [ "$C" -ge 36 ] || { echo "::error::Google Play يتطلب targetSdk 36 أو أعلى"; exit 1; }
+      - run: npm run patch:android
+      - name: Splash
+        run: |
+          pip install --quiet pillow==12.3.0
+          python3 scripts/make-splash.py
+      - run: npx cap sync android
+
+      - name: Version
+        run: |
+          V=$(node -p "require('./package.json').version")
+          CODE=$(( $(date +%s) / 60 ))
+          sed -i "s/versionCode [0-9]*/versionCode $CODE/; s/versionName \"[^\"]*\"/versionName \"$V\"/" android/app/build.gradle
+          echo "VERSION=$V" >> $GITHUB_ENV
+
+      - name: Build release
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew bundleRelease assembleRelease
+
+      - name: Sign
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KPW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          # المفتاح يُكتب على القرص هنا فقط (بعد تثبيت المكتبات والبناء) ويُحذف دائماً بعدها
+          umask 077; echo "$KS" | base64 -d > release.jks
+          mkdir -p out
+          jarsigner -sigalg SHA256withRSA -digestalg SHA-256 -keystore release.jks -storepass "$PW" -keypass "$KPW" \
+            -signedjar out/sarra-$VERSION-release.aab android/app/build/outputs/bundle/release/app-release.aab "$ALIAS"
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/zipalign -p -f 4 android/app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+          $BT/apksigner sign --ks release.jks --ks-pass "pass:$PW" --ks-key-alias "$ALIAS" --key-pass "pass:$KPW" --out out/sarra-$VERSION-release.apk aligned.apk
+          $BT/apksigner verify out/sarra-$VERSION-release.apk && echo "✓ التوقيع صحيح"
+          rm -f release.jks aligned.apk
+      - name: Remove signing key
+        if: always()
+        run: rm -f release.jks
+
+      - name: Upload hidden draft (GitHub Releases)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v$VERSION-test"; cp out/sarra-$VERSION-release.apk out/sarra-$VERSION-test.apk
+          SHA=$(sha256sum out/sarra-$VERSION-test.apk | cut -d' ' -f1)
+          NOTES="نسخة تجريبية من صُرّة $VERSION (مسودة مخفية، ليست للنشر). الفرع: ${GITHUB_REF_NAME} · ${GITHUB_SHA::7}
+          SHA-256: $SHA"
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq ".[] | select(.draft and .name==\"$TAG\") | .id"); do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
+          gh release create "$TAG" out/sarra-$VERSION-test.apk --draft --prerelease --title "$TAG" --notes "$NOTES" --target "$GITHUB_SHA"
+          echo "✓ مسودة $TAG"
