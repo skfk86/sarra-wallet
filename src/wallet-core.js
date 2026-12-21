@@ -1203,9 +1203,12 @@
       },
       // معرّف الصفقة يُحسب هنا من رقم الطلب وعنوان البائع: لا أوقّع ولا أودع لصفقة ليست لي.
       // البائع: البائع هو أنا. المشتري: المشتري المسجّل في الصفقة هو أنا
-      escrowCheckDeal: function (esc, asBuyer) {
+      // orderId: رقم الطلب كما في الشاشة. نحسب منه رقم الصفقة على السلسلة هنا، فلا يستطيع خادم مخترَق
+      // أن يجعلني أوقّع أو أودع لصفقة طلب آخر من طلباتي
+      escrowCheckDeal: function (esc, asBuyer, orderId) {
         var ethers = E(); if (!session || !session.evm) throw new Error('LOCKED');
         var me = session.evm.address;
+        if (!orderId || esc.order_key !== ethers.keccak256(ethers.toUtf8Bytes('sarra-order:' + orderId))) throw new Error('BAD_ESCROW');
         if (asBuyer && !sameAddr(esc.buyer, me)) throw new Error('BAD_ESCROW');
         var seller = asBuyer ? esc.seller : me;
         if (!ethers.isAddress(seller)) throw new Error('BAD_ESCROW');
@@ -1218,10 +1221,13 @@
         return { name: 'SarraEscrow', version: '2', chainId: x.c.id, verifyingContract: ethers.getAddress(esc.contract) };
       },
       // إيداع البائع: موافقة على المبلغ بالضبط ثم فتح الصفقة في العقد (معاملتان، الغاز من BNB البائع)
-      escrowDeposit: async function (esc) {
-        var ethers = E(), x = this.escrowChain(esc), c = x.c; this.escrowCheckDeal(esc);
+      // o: الطلب كما يظهر للبائع. الإيداع لا يتجاوز المبلغ المعروض عليه، والرسوم تحت سقف العقد (2%)
+      escrowDeposit: async function (esc, o) {
+        var ethers = E(), x = this.escrowChain(esc), c = x.c; this.escrowCheckDeal(esc, false, o && o.id);
         var amount = BigInt(esc.amount), fee = BigInt(esc.fee), total = amount + fee, me = session.evm.address;
         if (amount <= 0n || total !== BigInt(esc.total)) throw new Error('BAD_ESCROW');
+        if (!o || total !== ethers.parseUnits(String(o.deposit_amount), 18)) throw new Error('BAD_ESCROW');
+        if (fee * 10000n > total * 200n) throw new Error('BAD_ESCROW');
         var erc = new ethers.Interface(ERC20_IFACE_ABI);
         var esIf = new ethers.Interface(['function open(bytes32 orderId, address buyer, uint128 amount, uint128 fee, uint32 payWindow) returns (bytes32)']);
         var win = Number(esc.pay_window); if (!(win >= 600 && win <= 86400)) throw new Error('BAD_ESCROW');
@@ -1237,17 +1243,31 @@
       },
       // تواقيع بلا غاز يمرّرها الخادم للعقد، ولا تصلح إلا لهذه الصفقة على هذا العقد وهذه الشبكة:
       // Release من البائع، وPaid وCancel من المشتري
-      escrowSign: async function (esc, kind) {
+      // قبل أي توقيع نقرأ الصفقة من السلسلة نفسها: البائع والمشتري والمبلغ والرسوم لازم تطابق ما يعرضه الخادم،
+      // والحالة تسمح بالخطوة. أي اختلاف = لا توقيع
+      escrowReadDeal: async function (esc, id) {
+        var ethers = E(), x = this.escrowChain(esc);
+        var i = new ethers.Interface(['function deals(bytes32) view returns (address seller, address buyer, uint128 amount, uint128 fee, uint64 openedAt, uint64 paidAt, uint32 payWindow, uint8 state)']);
+        return evmCall(x.c, async function (p) { return i.decodeFunctionResult('deals', await p.call({ to: esc.contract, data: i.encodeFunctionData('deals', [id]) })); });
+      },
+      escrowSign: async function (esc, kind, orderId) {
         var ethers = E();
         if (['Release', 'Paid', 'Cancel'].indexOf(kind) < 0) throw new Error('BAD_ESCROW');
-        var id = this.escrowCheckDeal(esc, kind !== 'Release'), t = {}; t[kind] = [{ name: 'dealId', type: 'bytes32' }];
+        var id = this.escrowCheckDeal(esc, kind !== 'Release', orderId), t = {}; t[kind] = [{ name: 'dealId', type: 'bytes32' }];
+        var d = await this.escrowReadDeal(esc, id), st = Number(d.state);
+        var okState = kind === 'Release' ? (st === 1 || st === 2) : kind === 'Paid' ? st === 1 : (st === 1 || st === 2);
+        if (!okState || !sameAddr(d.seller, esc.seller || session.evm.address) || !sameAddr(d.buyer, esc.buyer)
+          || BigInt(d.amount) !== BigInt(esc.amount) || BigInt(d.fee) !== BigInt(esc.fee)) throw new Error('BAD_ESCROW');
+        if (kind === 'Release' && !sameAddr(d.seller, session.evm.address)) throw new Error('BAD_ESCROW');
+        if (kind !== 'Release' && !sameAddr(d.buyer, session.evm.address)) throw new Error('BAD_ESCROW');
         return new ethers.Wallet(session.evm.privateKey).signTypedData(this.escrowDomain(esc), t, { dealId: id });
       },
-      escrowSignRelease: function (esc) { return this.escrowSign(esc, 'Release'); },
+      escrowSignRelease: function (esc, orderId) { return this.escrowSign(esc, 'Release', orderId); },
       // حكم المشرف (محفظة الأدمن): العقد لا يقبله إلا من المشرف المسجّل، وبعد 24 ساعة من إعلان الدفع
-      escrowSignResolve: async function (esc, toBuyer) {
+      escrowSignResolve: async function (esc, toBuyer, orderId) {
         var ethers = E(); if (!session || !session.evm) throw new Error('LOCKED');
         if (!ethers.isAddress(esc.seller)) throw new Error('BAD_ESCROW');
+        if (!orderId || esc.order_key !== ethers.keccak256(ethers.toUtf8Bytes('sarra-order:' + orderId))) throw new Error('BAD_ESCROW');
         var id = ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(['bytes32', 'address'], [esc.order_key, ethers.getAddress(esc.seller)]));
         if (id !== esc.deal_id) throw new Error('BAD_ESCROW');
         return new ethers.Wallet(session.evm.privateKey).signTypedData(this.escrowDomain(esc),
