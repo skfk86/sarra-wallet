@@ -12,6 +12,8 @@ export const ESCROW_ABI = [
   'function markPaidBySig(bytes32 id, bytes sig)',
   'function refundExpired(bytes32 id)',
   'function resolveBySig(bytes32 id, bool toBuyer, bytes sig)',
+  'function owner() view returns (address)', 'function pendingOwner() view returns (address)', 'function pendingArbiter() view returns (address)',
+  'function pendingArbiterAt() view returns (uint64)', 'function feeRecipient() view returns (address)', 'function paused() view returns (bool)',
 ];
 
 // رقم الطلب على السلسلة: بصمة معرّف الطلب في قاعدتنا
@@ -58,7 +60,10 @@ export const releaseDigest = (chainId: number, contract: string, dealId: string)
 // role/action/status من الطلب؛ d حالة الصفقة على السلسلة؛ now بالثواني.
 // pre = يُنفَّذ قبل تغيير الحالة عندنا (إعلان الدفع)، settle = عند التحرير/الإرجاع، none = لا شيء على السلسلة.
 export type Plan = { when: 'none' } | { when: 'pre' | 'settle'; fn: string; sig?: string; signer?: 'seller' | 'buyer' | 'arbiter'; toBuyer?: boolean };
-export function planFor(role: string, action: string, status: string, d: ChainDeal | null, now: number, sig: string): Plan {
+// تواقيع الطرفين المحفوظة مع الطلب: تصلح فقط لهذه الصفقة على هذا العقد، وترسل المال فقط لمن يستحقه حسب العقد،
+// فحفظها آمن. بها يُعاد إرسال أي خطوة فشلت (المُمرِّر بلا غاز، الشبكة طاشّة) بدون ما نرجع للمستخدم
+export type Stored = { paid?: string | null; release?: string | null; cancel?: string | null };
+export function planFor(role: string, action: string, status: string, d: ChainDeal | null, now: number, sig: string, stored: Stored = {}): Plan {
   const st = d ? d.state : STATE.None;
   if (role === 'seller' && action === 'release') return { when: 'settle', fn: 'releaseBySig', sig, signer: 'seller' };
   if (role === 'buyer' && action === 'mark_paid') return { when: 'pre', fn: 'markPaidBySig', sig, signer: 'buyer' };
@@ -66,19 +71,72 @@ export function planFor(role: string, action: string, status: string, d: ChainDe
   if ((role === 'seller' && action === 'cancel' && status !== 'awaiting_deposit') || (role === 'admin' && action === 'admin_refund' && status === 'funded')) {
     // استرداد البائع بلا توقيع أحد: فقط إن لم يعلن المشتري «دفعت» وانتهت المهلة على السلسلة
     if (st !== STATE.Open) throw new Error(st === STATE.Paid ? 'BUYER_MARKED_PAID' : 'ESCROW_NOT_FUNDED');
+    // المشتري وقّع «دفعت» لكنه لم يصل السلسلة بعد (المُمرِّر يعيد إرساله): لا استرداد
+    if (stored.paid) throw new Error('BUYER_MARKED_PAID');
     if (now < Number(d!.openedAt) + Number(d!.payWindow)) throw new Error('PAY_WINDOW_OPEN');
     return { when: 'settle', fn: 'refundExpired' };
   }
   if (role === 'admin' && (action === 'admin_release' || action === 'admin_refund')) {
     const toBuyer = action === 'admin_release';
     if (d && st === (toBuyer ? STATE.Released : STATE.Refunded)) return { when: 'settle', fn: 'noop' };
-    // إعادة محاولة استرداد بانتهاء المهلة (لم يعلن المشتري الدفع): لا حاجة لحكم
-    if (!toBuyer && st === STATE.Open && now >= Number(d!.openedAt) + Number(d!.payWindow)) return { when: 'settle', fn: 'refundExpired' };
+    if (st === STATE.None) throw new Error('ESCROW_NOT_FUNDED');
+    if (st !== STATE.Open && st !== STATE.Paid) throw new Error('ESCROW_SETTLED');
+    // إعادة محاولة بتوقيع صاحب القرار المحفوظ (البائع حرّر، أو المشتري ألغى) ففشل الإرسال: لا حاجة لحكم ولا لانتظار
+    if (toBuyer && stored.release) return { when: 'settle', fn: 'releaseBySig', sig: stored.release, signer: 'seller' };
+    if (!toBuyer && stored.cancel) return { when: 'settle', fn: 'cancelBySig', sig: stored.cancel, signer: 'buyer' };
+    if (!toBuyer && st === STATE.Open) {
+      // استرداد بانتهاء المهلة (لم يعلن المشتري الدفع ولم يوقّعه): لا حاجة لحكم
+      if (stored.paid) throw new Error('BUYER_MARKED_PAID');
+      if (now >= Number(d!.openedAt) + Number(d!.payWindow)) return { when: 'settle', fn: 'refundExpired' };
+      throw new Error('PAY_WINDOW_OPEN');
+    }
     if (st !== STATE.Paid) throw new Error('ESCROW_NOT_DISPUTED');
     if (now < Number(d!.paidAt) + RESOLVE_DELAY_S) throw new Error('RESOLVE_TOO_EARLY');
     return { when: 'settle', fn: 'resolveBySig', sig, signer: 'arbiter', toBuyer };
   }
   return { when: 'none' };
+}
+// عمود حفظ التوقيع لكل خطوة يوقّعها طرف في الصفقة (المشرف يوقّع حكمه في كل مرة)
+export function sigColumn(fn: string): 'escrow_paid_sig' | 'escrow_release_sig' | 'escrow_cancel_sig' | null {
+  return fn === 'markPaidBySig' ? 'escrow_paid_sig' : fn === 'releaseBySig' ? 'escrow_release_sig' : fn === 'cancelBySig' ? 'escrow_cancel_sig' : null;
+}
+export const storedOf = (o: Record<string, any>): Stored => ({ paid: o.escrow_paid_sig || null, release: o.escrow_release_sig || null, cancel: o.escrow_cancel_sig || null });
+
+// مهلة الدفع في قاعدتنا لطلب العقد: لا تتجاوز مهلة العقد على السلسلة ناقص 10 دقائق هامشاً.
+// العقد يبدأ العدّ من الإيداع، ونحن قد نعرف بالإيداع متأخرين (تطبيق البائع اتقفل)، فلا نعطي المشتري وقتاً ليس عنده
+export const CHAIN_MARGIN_S = 600;
+export function payDeadlineMs(nowMs: number, windowMin: number, d: { openedAt: number; payWindow: number } | null) {
+  const ours = nowMs + (Number(windowMin) || 15) * 60000;
+  if (!d || !Number(d.openedAt)) return ours;
+  return Math.min(ours, (Number(d.openedAt) + Number(d.payWindow) - CHAIN_MARGIN_S) * 1000);
+}
+
+// تقييد تلقائي لمن يخسر نزاعاً (ادّعى الدفع ولم يدفع، أو لم يحرّر بعد استلام المبلغ):
+// الأول 7 أيام، الثاني 30 يوماً، الثالث فما فوق سنة. يرجّع وقت نهاية التقييد، ولا يقصّر تقييداً أطول قائماً
+export function autoRestrictUntil(disputesLost: number, nowMs: number, current?: string | null) {
+  const days = disputesLost >= 3 ? 365 : disputesLost === 2 ? 30 : disputesLost === 1 ? 7 : 0;
+  if (!days) return current || null;
+  const until = nowMs + days * 86400000, cur = current ? Date.parse(current) : 0;
+  return new Date(Math.max(until, isFinite(cur) ? cur : 0)).toISOString();
+}
+
+// مراقب إعدادات العقد: أي تغيير في المالك أو المشرف أو عنوان الرسوم أو الإيقاف أو السقف = إشعار فوري للمشرفين.
+// مهلة اليومين على تغيير المشرف لا تنفع إلا إن كان هناك من يراقب
+export type AdminSnap = { owner: string; pendingOwner: string; arbiter: string; pendingArbiter: string; pendingArbiterAt: string; feeRecipient: string; maxDeal: string; paused: boolean };
+const ZERO = '0x0000000000000000000000000000000000000000';
+const low = (a: unknown) => String(a || '').toLowerCase();
+export function adminAlerts(prev: AdminSnap | null, cur: AdminSnap): string[] {
+  const out: string[] = [];
+  const changed = (k: keyof AdminSnap) => !prev || low(prev[k]) !== low(cur[k]);
+  if (low(cur.pendingArbiter) !== ZERO && changed('pendingArbiter'))
+    out.push('⚠️ اقتراح مشرف جديد للعقد: ' + cur.pendingArbiter + ' ينفَّذ بعد ' + new Date(Number(cur.pendingArbiterAt) * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC. لو ما إنت، أوقف العقد واقترح مشرفك فوراً');
+  if (prev && changed('arbiter')) out.push('⚠️ تغيّر مشرف العقد إلى ' + cur.arbiter);
+  if (low(cur.pendingOwner) !== ZERO && changed('pendingOwner')) out.push('عرض ملكية العقد على ' + cur.pendingOwner);
+  if (prev && changed('owner')) out.push('انتقلت ملكية العقد إلى ' + cur.owner);
+  if (prev && changed('feeRecipient')) out.push('⚠️ تغيّر عنوان رسوم العقد إلى ' + cur.feeRecipient);
+  if (prev && changed('paused')) out.push(cur.paused ? 'العقد اتوقف: ما في صفقات جديدة' : 'العقد رجع يشتغل');
+  if (prev && changed('maxDeal')) out.push('تغيّر سقف الصفقة في العقد');
+  return out;
 }
 
 // الطلب يستخدم العقد؟ فقط إن كان مُعدّاً، وعلى BNB Chain، وكان الطرفان ضمن المجرّبين (إن حُدّدت قائمة)

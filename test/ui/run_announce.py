@@ -45,7 +45,7 @@ async def main():
     await pg.click('#adm-bc-push'); assert await pg.is_visible('#adm-bc-tg'); await pg.click('#adm-bc-tg [data-tg="ads"]'); await pg.click('#adm-bc-h [data-bch="72"]')
     await pg.click('#adm-bc-preview'); await pg.wait_for_timeout(500)
     assert 'معاينة' in await pg.inner_text('#ann-tag') and await pg.locator('#ann-body li').count()==3 and await pg.locator('#ann-body h3').count()==1; print('✓ المعاينة بالتنسيق')
-    await pg.click('#ann-ok'); await pg.click('#adm-bc-test'); await pg.wait_for_timeout(500); assert st['test']['level']=='critical'; print('✓ تجربة على هاتف المشرف')
+    await pg.click('#ann-ok'); await pg.click('#adm-bc-test'); await pg.wait_for_timeout(500); assert st['test']['level']=='critical' and st['test']['delay']==10; print('✓ تجربة على هاتف المشرف (بعد 10 ثواني)')
     await pg.click('#adm-bc-go'); await pg.wait_for_timeout(700); assert st['count']=='ads' and '87 مستخدم (112 جهاز)' in await pg.inner_text('#ask-text'); await pg.click('#ask-yes'); await pg.wait_for_timeout(900)
     p=st['pub']; assert p['push'] is True and p['target']=='ads' and p['hours']==72 and p['show']==['banner','popup'] and p['body']==BODY, p
     assert 'وصل 109 من 112 جهاز' in await pg.inner_text('#adm-bc-now'); print('✓ النشر مع إشعار الهاتف وعدد الأجهزة')

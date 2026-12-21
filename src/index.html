@@ -529,6 +529,7 @@
     <div class="row between"><b style="font-size:14px" id="new-pm-t">طرق الدفع</b><button type="button" class="pm-link" id="new-pm-manage">حساباتي ‹</button></div>
     <span class="muted" style="font-size:12px;margin-top:-4px" id="new-pm-hint">اختر الطرق التي تقبلها. المشتري يختار واحدة منها.</span>
     <div class="pm-chips" id="new-pm" role="group" aria-labelledby="new-pm-t"></div>
+    <div class="pm-need" id="new-pm-need" hidden role="alert"><b>ما عندك حساب دفع محفوظ</b><span>عشان تنشر إعلان، أضف حسابك في طريقة دفع واحدة على الأقل (بنكك أو برافو أو أوكاش أو فوري). الطرف التاني بيدفع ليك أو يطابق اسمك عليها.</span><button type="button" class="btn btn-primary" id="new-pm-add">إضافة حساب دفع</button></div>
     <div class="pm-recv" id="new-pm-recv">
       <span class="muted" style="font-size:12px">تستلم الدفع على</span>
       <div class="pm-recv-row" data-pm="bankak"><span class="pm-mark sm" style="--pm:#E53935">ب</span><b id="new-payee"></b><button type="button" class="chip" id="new-change-acct" style="height:28px;padding:0 10px;font-size:12px;flex-shrink:0">تغيير</button></div>
@@ -606,6 +607,116 @@
   <div class="row"><button class="icon-btn" data-back aria-label="رجوع"><svg class="i" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button><h1 style="font-size:20px">لوحة الأدمن</h1></div>
   <div class="adm-todo" id="adm-todo" aria-live="polite"></div>
   <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px" id="adm-stats"></div>
+  <nav class="adm-nav" id="adm-nav" aria-label="أقسام لوحة الأدمن">
+    <button type="button" data-go-sec="req" class="on">الطلبات</button><button type="button" data-go-sec="msg">الرسائل</button><button type="button" data-go-sec="mkt">السوق</button>
+    <button type="button" data-go-sec="usr">المستخدمين</button><button type="button" data-go-sec="fin">المالية والعقد</button><button type="button" data-go-sec="log">السجلات</button>
+  </nav>
+  <div class="adm-sec" id="adm-sec-req" data-sec="req">
+    <div class="adm-sec-h"><h2>الطلبات</h2><small>حاجات مستنية قرارك</small></div>
+  <div class="card adm-rows">
+  <button type="button" class="adm-row" id="adm-verify"><span class="adm-row-ic" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg></span><span class="adm-row-t"><b>طلبات التوثيق</b><small>راجع الهويات وقبول أو رفض</small></span><svg class="i adm-row-ch" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+  <button type="button" class="adm-row" id="adm-queue"><span class="adm-row-ic" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></span><span class="adm-row-t"><b>النزاعات والمعاملات المتأخرة</b><small>صفقات تحتاج حكمك</small></span><svg class="i adm-row-ch" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+  <button type="button" class="adm-row" id="adm-tickets"><span class="adm-row-ic" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><span class="adm-row-t"><b>تذاكر الدعم</b><small>رسائل المستخدمين للدعم</small></span><svg class="i adm-row-ch" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+  </div>
+  <div id="adm-verify-list" style="display:flex;flex-direction:column;gap:10px"></div>
+  <div id="adm-tickets-list" style="display:flex;flex-direction:column;gap:10px"></div>
+  </div>
+  <div class="adm-sec" id="adm-sec-msg" data-sec="msg">
+    <div class="adm-sec-h"><h2>الرسائل والإشعارات</h2><small>رسالة لكل المستخدمين وإشعار على الهاتف</small></div>
+  <div class="card adm-ann" id="adm-ann">
+    <div class="adm-ann-head"><span class="ann-ic" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></span><div><h2>رسالة لكل المستخدمين</h2><small class="muted">داخل التطبيق، ومعها إشعار على الهاتف لو شغّلته</small></div></div>
+    <label class="lbl" for="adm-bc-title">العنوان (اختياري)</label>
+    <div class="field"><input id="adm-bc-title" maxlength="80" autocomplete="off" placeholder="مثال: إيقاف مؤقت لإعلانات P2P"></div>
+    <label class="lbl" for="adm-bc-text">نص الرسالة</label>
+    <div class="field"><textarea id="adm-bc-text" maxlength="3000" rows="6" placeholder="اكتب الرسالة هنا. تقدر تكتبها طويلة، وتظهر مرتبة وسهلة القراءة." style="width:100%;resize:vertical;border:0;background:none;font:inherit;color:inherit;line-height:1.7"></textarea></div>
+    <div class="adm-ann-fmt"><span>التنسيق:</span><button type="button" class="adm-fmt" data-fmt="b"><b>**عريض**</b></button><button type="button" class="adm-fmt" data-fmt="li">- نقطة</button><button type="button" class="adm-fmt" data-fmt="h"># عنوان فرعي</button><span class="adm-ann-count" id="adm-bc-count" dir="ltr">0 / 3000</span></div>
+    <div class="adm-ann-pvbox" id="adm-bc-pvbox" hidden><span class="lbl">شكل الشريط في الرئيسية (معاينة حية)</span>
+      <div class="ann-card" id="adm-bc-pv" data-level="info" aria-hidden="true"><span class="ann-ic"><svg class="i" viewBox="0 0 24 24"><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></span><div class="ann-tx"><span class="ann-tag" id="adm-pv-tag">إعلان</span><b id="adm-pv-title" hidden></b><span id="adm-pv-text" class="adm-pv-text"></span><span class="ann-more" id="adm-pv-more" hidden>اقرأ الرسالة كاملة</span></div></div>
+    </div>
+    <span class="lbl">الأهمية</span>
+    <div class="chips" id="adm-bc-lv" role="radiogroup" aria-label="الأهمية"><button type="button" class="chip on" data-lv="info" role="radio" aria-checked="true">عادي</button><button type="button" class="chip" data-lv="important" role="radio" aria-checked="false">مهم</button><button type="button" class="chip" data-lv="critical" role="radio" aria-checked="false">عاجل</button></div>
+    <span class="lbl">طريقة الظهور داخل التطبيق</span>
+    <div class="chips" id="adm-bc-show"><button type="button" class="chip on" data-show="banner" aria-pressed="true">شريط في الرئيسية</button><button type="button" class="chip" data-show="popup" aria-pressed="false">نافذة عند الفتح</button></div>
+    <small class="muted adm-ann-hint" id="adm-bc-lv-note">العاجل يفتح نافذة لا تُقفل إلا بزر «قرأت وفهمت».</small>
+    <div class="adm-ann-push"><span><b>إشعار على الهاتف</b><small class="muted">يظهر في شريط الإشعارات حتى لو التطبيق مقفول، والضغط عليه يفتح الرسالة كاملة</small></span><button type="button" class="switch" role="switch" id="adm-bc-push" aria-checked="false" aria-label="إشعار على الهاتف"><span></span></button></div>
+    <div id="adm-bc-push-opts" class="adm-ann-sub" hidden>
+      <span class="lbl">يصل إلى</span>
+      <div class="chips" id="adm-bc-tg" role="radiogroup" aria-label="يصل إلى"><button type="button" class="chip on" data-tg="all" role="radio" aria-checked="true">الكل<span class="adm-tg-n" data-tgn="all"></span></button><button type="button" class="chip" data-tg="verified" role="radio" aria-checked="false">الموثّقين<span class="adm-tg-n" data-tgn="verified"></span></button><button type="button" class="chip" data-tg="ads" role="radio" aria-checked="false">أصحاب إعلانات نشطة<span class="adm-tg-n" data-tgn="ads"></span></button></div>
+    </div>
+    <span class="lbl">مدة الظهور في التطبيق</span>
+    <div class="chips" id="adm-bc-h"><button type="button" class="chip" data-bch="6">6 ساعات</button><button type="button" class="chip on" data-bch="24">يوم</button><button type="button" class="chip" data-bch="72">3 أيام</button><button type="button" class="chip" data-bch="168">أسبوع</button><button type="button" class="chip" data-bch="720">شهر</button></div>
+    <small class="muted adm-ann-hint" id="adm-bc-tg-note" hidden></small>
+    <div class="adm-ann-grid">
+      <button class="btn btn-ghost" id="adm-bc-preview">معاينة النافذة</button><button class="btn btn-ghost" id="adm-bc-test">تجربة على هاتفي</button>
+    </div>
+    <div class="adm-ann-pub">
+      <button class="btn btn-primary" id="adm-bc-go">نشر الرسالة…</button>
+      <small class="muted">بتظهر لك نافذة تأكيد فيها لمنو بتصل وكم جهاز، قبل ما تتنشر.</small>
+      <button type="button" class="adm-ann-del" id="adm-bc-clear">حذف الرسالة المنشورة</button>
+    </div>
+    <small class="muted" id="adm-bc-now" style="font-size:11.5px;line-height:1.7">لا توجد رسالة منشورة.</small>
+  </div>
+  </div>
+  <div class="adm-sec" id="adm-sec-mkt" data-sec="mkt">
+    <div class="adm-sec-h"><h2>السوق</h2><small>الإيقاف والسعر والعمولة وطرق الدفع</small></div>
+  <div class="card adm-pause" id="adm-pause" style="display:flex;flex-direction:column;gap:10px">
+    <h2 style="font-size:16px">إيقاف الطوارئ</h2>
+    <div class="li" style="cursor:default;padding:4px 0"><span class="t">سوق P2P<small>يوقف الطلبات والإعلانات الجديدة فقط</small></span>
+      <button type="button" class="switch" role="switch" id="adm-pause-p2p" aria-checked="false" aria-label="إيقاف سوق P2P"><span></span></button></div>
+    <div class="li" style="cursor:default;padding:4px 0"><span class="t">بوابة الدفع<small>يوقف الفواتير الحقيقية الجديدة فقط</small></span>
+      <button type="button" class="switch" role="switch" id="adm-pause-pay" aria-checked="false" aria-label="إيقاف بوابة الدفع"><span></span></button></div>
+    <small class="muted" id="adm-pause-note" style="font-size:11.5px;line-height:1.7">الصفقات والفواتير القائمة تكمل عادياً: الإفراج والإرجاع والإلغاء والنزاع والمحادثة. يسري خلال 15 ثانية.</small>
+  </div>
+  <div class="card" style="display:flex;flex-direction:column;gap:12px">
+    <h2 style="font-size:16px">سعر الصرف المرجعي</h2>
+    <label class="lbl" for="adm-rate">جنيه سوداني لكل USDT</label>
+    <div class="field"><input id="adm-rate" inputmode="decimal" dir="ltr" placeholder="0"></div>
+    <span class="lbl">الهامش المسموح للبائعين</span>
+    <div class="chips" id="adm-band" style="flex-wrap:wrap">
+      <button type="button" class="chip" data-band="1">±1%</button><button type="button" class="chip" data-band="2">±2%</button>
+      <button type="button" class="chip on" data-band="3">±3%</button><button type="button" class="chip" data-band="5">±5%</button><button type="button" class="chip" data-band="10">±10%</button>
+    </div>
+    <p class="muted" id="adm-range" style="font-size:13px"></p>
+    <button class="btn btn-primary" id="adm-rate-go">حفظ السعر</button>
+    <p class="muted" style="font-size:12px;line-height:1.7">الإعلانات الحالية خارج النطاق الجديد تختفي من السوق تلقائياً حتى يعدّل البائع سعره.</p>
+  </div>
+  <div class="card" style="display:flex;flex-direction:column;gap:10px">
+    <h2 style="font-size:16px">إعدادات السوق</h2>
+    <label class="lbl" for="adm-fee">عمولة الصفقة % (0 – 2)</label>
+    <div class="field"><input id="adm-fee" inputmode="decimal" dir="ltr" placeholder="مثال: 0.5"></div>
+    <label class="lbl" for="adm-min">أقل مبلغ للصفقة USDT (1 – 1000)</label>
+    <div class="field"><input id="adm-min" inputmode="decimal" dir="ltr" placeholder="10"></div>
+    <span class="lbl">أطول مهلة دفع يختارها البائع</span>
+    <div class="chips" id="adm-win"><button type="button" class="chip" data-mw="15">15 د</button><button type="button" class="chip" data-mw="30">30 د</button><button type="button" class="chip on" data-mw="60">60 د</button></div>
+    <button class="btn btn-primary" id="adm-cfg-go">حفظ الإعدادات</button>
+    <small class="muted" style="font-size:11.5px;line-height:1.7">تسري على الصفقات والإعلانات الجديدة فقط. الصفقات القائمة تكمل بعمولتها الأصلية.</small>
+  </div>
+  <div class="card" id="adm-pm" style="display:flex;flex-direction:column;gap:8px">
+    <div class="row between"><h2 style="font-size:16px">طرق الدفع</h2><span class="muted" style="font-size:12px" id="adm-pm-n"></span></div>
+    <div id="adm-pm-list" style="display:flex;flex-direction:column"></div>
+    <small class="muted" style="font-size:11.5px;line-height:1.7">الطريقة المقفولة تختفي من السوق وما بتنفتح بيها طلبات جديدة. الطلبات القائمة تكمل عادياً.</small>
+  </div>
+  </div>
+  <div class="adm-sec" id="adm-sec-usr" data-sec="usr">
+    <div class="adm-sec-h"><h2>المستخدمين</h2><small>البحث والحظر</small></div>
+  <div class="card" style="display:flex;flex-direction:column;gap:10px">
+    <h2 style="font-size:16px">البحث عن مستخدم</h2>
+    <div class="field"><input id="adm-user-q" autocomplete="off" spellcheck="false" placeholder="اسم، هاتف، حساب بنكك، أو عنوان"></div>
+    <button class="btn btn-ghost" id="adm-user-go">بحث</button>
+    <div id="adm-user-res" style="display:flex;flex-direction:column;gap:8px"></div>
+  </div>
+  <div class="card" style="display:flex;flex-direction:column;gap:12px">
+    <h2 style="font-size:16px">حظر محفظة</h2>
+    <label class="lbl" for="adm-ban-addr">عنوان المحفظة (يبدأ بـ T)</label>
+    <div class="field"><input id="adm-ban-addr" dir="ltr" autocomplete="off" spellcheck="false" placeholder="T… أو 0x…"></div>
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+      <button class="btn" id="adm-ban" style="background:var(--danger-bg);color:var(--danger-tx);height:48px;font-size:15px">حظر</button>
+      <button class="btn btn-ghost" id="adm-unban" style="height:48px;font-size:15px">رفع الحظر</button>
+    </div>
+  </div>
+  </div>
+  <div class="adm-sec" id="adm-sec-fin" data-sec="fin">
+    <div class="adm-sec-h"><h2>المالية والعقد</h2><small>الأرباح وبوابة الدفع وعقد الضمان</small></div>
   <div class="card" id="adm-earn" style="padding:16px;display:flex;flex-direction:column;gap:12px">
     <div class="row between"><b style="font-size:16px">أرباح العمولات</b><span class="muted" style="font-size:12px">USDT</span></div>
     <div class="seg" id="adm-earn-p" style="grid-template-columns:repeat(4,minmax(0,1fr));padding:3px;border-radius:10px">
@@ -622,95 +733,27 @@
     <dl class="kv" style="margin:0" id="adm-gw-kv"></dl>
     <small class="muted" id="adm-gw-note" style="font-size:11.5px;line-height:1.7">كل مبالغ الشحن تصل إلى عنوان الشحن في محفظتك. «رصيد التجار المتبقي» خدمة دفعوا ثمنها ولم يستهلكوها بعد، فلا تعتبره ربحاً.</small>
   </div>
-  <div class="card adm-pause" id="adm-pause" style="display:flex;flex-direction:column;gap:10px">
-    <h2 style="font-size:16px">إيقاف الطوارئ</h2>
-    <div class="li" style="cursor:default;padding:4px 0"><span class="t">سوق P2P<small>يوقف الطلبات والإعلانات الجديدة فقط</small></span>
-      <button type="button" class="switch" role="switch" id="adm-pause-p2p" aria-checked="false" aria-label="إيقاف سوق P2P"><span></span></button></div>
-    <div class="li" style="cursor:default;padding:4px 0"><span class="t">بوابة الدفع<small>يوقف الفواتير الحقيقية الجديدة فقط</small></span>
-      <button type="button" class="switch" role="switch" id="adm-pause-pay" aria-checked="false" aria-label="إيقاف بوابة الدفع"><span></span></button></div>
-    <small class="muted" id="adm-pause-note" style="font-size:11.5px;line-height:1.7">الصفقات والفواتير القائمة تكمل عادياً: الإفراج والإرجاع والإلغاء والنزاع والمحادثة. يسري خلال 15 ثانية.</small>
-  </div>
-  <div class="card" id="adm-pm" style="display:flex;flex-direction:column;gap:8px">
-    <div class="row between"><h2 style="font-size:16px">طرق الدفع</h2><span class="muted" style="font-size:12px" id="adm-pm-n"></span></div>
-    <div id="adm-pm-list" style="display:flex;flex-direction:column"></div>
-    <small class="muted" style="font-size:11.5px;line-height:1.7">الطريقة المقفولة تختفي من السوق وما بتنفتح بيها طلبات جديدة. الطلبات القائمة تكمل عادياً.</small>
-  </div>
   <div class="card" id="adm-esc" style="display:flex;flex-direction:column;gap:8px">
     <div class="row between"><h2 style="font-size:16px">عقد الضمان</h2><span class="muted" style="font-size:12px">BNB Chain</span></div>
     <dl class="kv" style="margin:0" id="adm-esc-kv"></dl>
     <button class="btn btn-primary" id="adm-esc-accept" hidden>قبول ملكية العقد</button>
+    <div id="adm-relay" hidden>
+      <div style="display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:10px">
+        <div class="row between"><b style="font-size:14px">المُمرِّر (غاز الصفقات)</b><span id="adm-relay-st" style="font-size:12px"></span></div>
+        <dl class="kv" style="margin:0" id="adm-relay-kv"></dl>
+        <div class="row" style="gap:8px;align-items:center"><div class="field" style="flex:1;min-width:0"><input id="adm-relay-amt" inputmode="decimal" value="0.002" aria-label="كمية BNB للشحن" style="direction:ltr"><span class="muted">BNB</span></div><button class="btn btn-primary" id="adm-relay-fund" style="flex:none;width:auto;padding:0 22px">اشحن</button></div>
+        <small class="muted" style="font-size:11.5px;line-height:1.7">المُمرِّر بيدفع غاز «دفعت» والتحرير والإلغاء، وما عندو أي صلاحية على قروش الصفقات. الشحن بيمشي من محفظتك دي بعد تأكيدك، والخادم ما عندو مفتاحها. لما الرصيد يقل عن 0.001 BNB بيوصلك إشعار.</small>
+      </div>
+    </div>
     <small class="muted" style="font-size:11.5px;line-height:1.7">الملكية ما بتحرّك قروش الصفقات. بيها بس توقف فتح صفقات جديدة، وتغيّر السقف وعنوان الرسوم، وتقترح مشرف جديد بمهلة يومين. القبول معاملة واحدة من محفظتك، ورسومها بعملة BNB.</small>
   </div>
-  <button class="btn btn-ghost" id="adm-tickets">تذاكر الدعم</button>
-  <div id="adm-tickets-list" style="display:flex;flex-direction:column;gap:10px"></div>
-  <div class="card" style="display:flex;flex-direction:column;gap:12px">
-    <h2 style="font-size:16px">سعر الصرف المرجعي</h2>
-    <label class="lbl" for="adm-rate">جنيه سوداني لكل USDT</label>
-    <div class="field"><input id="adm-rate" inputmode="decimal" dir="ltr" placeholder="0"></div>
-    <span class="lbl">الهامش المسموح للبائعين</span>
-    <div class="chips" id="adm-band" style="flex-wrap:wrap">
-      <button type="button" class="chip" data-band="1">±1%</button><button type="button" class="chip" data-band="2">±2%</button>
-      <button type="button" class="chip on" data-band="3">±3%</button><button type="button" class="chip" data-band="5">±5%</button><button type="button" class="chip" data-band="10">±10%</button>
-    </div>
-    <p class="muted" id="adm-range" style="font-size:13px"></p>
-    <button class="btn btn-primary" id="adm-rate-go">حفظ السعر</button>
-    <p class="muted" style="font-size:12px;line-height:1.7">الإعلانات الحالية خارج النطاق الجديد تختفي من السوق تلقائياً حتى يعدّل البائع سعره.</p>
   </div>
-  <div class="card" style="display:flex;flex-direction:column;gap:10px">
-    <h2 style="font-size:16px">البحث عن مستخدم</h2>
-    <div class="field"><input id="adm-user-q" autocomplete="off" spellcheck="false" placeholder="اسم، هاتف، حساب بنكك، أو عنوان"></div>
-    <button class="btn btn-ghost" id="adm-user-go">بحث</button>
-    <div id="adm-user-res" style="display:flex;flex-direction:column;gap:8px"></div>
+  <div class="adm-sec" id="adm-sec-log" data-sec="log">
+    <div class="adm-sec-h"><h2>السجلات</h2><small>الصفقات وإجراءاتك</small></div>
+  <div class="card adm-rows">
+  <button type="button" class="adm-row" id="adm-orders"><span class="adm-row-ic" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg></span><span class="adm-row-t"><b>سجل الصفقات</b><small>كل الصفقات مع تصفية الحالة</small></span><svg class="i adm-row-ch" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+  <button type="button" class="adm-row" id="adm-audit"><span class="adm-row-ic" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="adm-row-t"><b>سجل إجراءات المشرف</b><small>كل تغيير عملتو في اللوحة</small></span><svg class="i adm-row-ch" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
   </div>
-  <button class="btn btn-ghost" id="adm-orders">سجل الصفقات</button>
-  <div class="card" style="display:flex;flex-direction:column;gap:10px">
-    <h2 style="font-size:16px">إعدادات السوق</h2>
-    <label class="lbl" for="adm-fee">عمولة الصفقة % (0 – 2)</label>
-    <div class="field"><input id="adm-fee" inputmode="decimal" dir="ltr" placeholder="0.5"></div>
-    <label class="lbl" for="adm-min">أقل مبلغ للصفقة USDT (1 – 1000)</label>
-    <div class="field"><input id="adm-min" inputmode="decimal" dir="ltr" placeholder="10"></div>
-    <span class="lbl">أطول مهلة دفع يختارها البائع</span>
-    <div class="chips" id="adm-win"><button type="button" class="chip" data-mw="15">15 د</button><button type="button" class="chip" data-mw="30">30 د</button><button type="button" class="chip on" data-mw="60">60 د</button></div>
-    <button class="btn btn-primary" id="adm-cfg-go">حفظ الإعدادات</button>
-    <small class="muted" style="font-size:11.5px;line-height:1.7">تسري على الصفقات والإعلانات الجديدة فقط. الصفقات القائمة تكمل بعمولتها الأصلية.</small>
-  </div>
-  <button class="btn btn-ghost" id="adm-audit">سجل إجراءات المشرف</button>
-  <div class="card adm-ann" id="adm-ann">
-    <div class="adm-ann-head"><span class="ann-ic" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></span><div><h2>رسالة لكل المستخدمين</h2><small class="muted">داخل التطبيق، ومعها إشعار على الهاتف لو شغّلته</small></div></div>
-    <label class="lbl" for="adm-bc-title">العنوان (اختياري)</label>
-    <div class="field"><input id="adm-bc-title" maxlength="80" autocomplete="off" placeholder="مثال: إيقاف مؤقت لإعلانات P2P"></div>
-    <label class="lbl" for="adm-bc-text">نص الرسالة</label>
-    <div class="field"><textarea id="adm-bc-text" maxlength="3000" rows="6" placeholder="اكتب الرسالة هنا. تقدر تكتبها طويلة، وتظهر مرتبة وسهلة القراءة." style="width:100%;resize:vertical;border:0;background:none;font:inherit;color:inherit;line-height:1.7"></textarea></div>
-    <div class="adm-ann-fmt"><span>التنسيق:</span><button type="button" class="adm-fmt" data-fmt="b"><b>**عريض**</b></button><button type="button" class="adm-fmt" data-fmt="li">- نقطة</button><button type="button" class="adm-fmt" data-fmt="h"># عنوان فرعي</button><span class="adm-ann-count" id="adm-bc-count" dir="ltr">0 / 3000</span></div>
-    <span class="lbl">الأهمية</span>
-    <div class="chips" id="adm-bc-lv" role="radiogroup" aria-label="الأهمية"><button type="button" class="chip on" data-lv="info" role="radio" aria-checked="true">عادي</button><button type="button" class="chip" data-lv="important" role="radio" aria-checked="false">مهم</button><button type="button" class="chip" data-lv="critical" role="radio" aria-checked="false">عاجل</button></div>
-    <span class="lbl">طريقة الظهور داخل التطبيق</span>
-    <div class="chips" id="adm-bc-show"><button type="button" class="chip on" data-show="banner" aria-pressed="true">شريط في الرئيسية</button><button type="button" class="chip" data-show="popup" aria-pressed="false">نافذة عند الفتح</button></div>
-    <small class="muted adm-ann-hint" id="adm-bc-lv-note">العاجل يفتح نافذة لا تُقفل إلا بزر «قرأت وفهمت».</small>
-    <div class="adm-ann-push"><span><b>إشعار على الهاتف</b><small class="muted">يظهر في شريط الإشعارات حتى لو التطبيق مقفول، والضغط عليه يفتح الرسالة كاملة</small></span><button type="button" class="switch" role="switch" id="adm-bc-push" aria-checked="false" aria-label="إشعار على الهاتف"><span></span></button></div>
-    <div id="adm-bc-push-opts" class="adm-ann-sub" hidden>
-      <span class="lbl">يصل إلى</span>
-      <div class="chips" id="adm-bc-tg" role="radiogroup" aria-label="يصل إلى"><button type="button" class="chip on" data-tg="all" role="radio" aria-checked="true">الكل</button><button type="button" class="chip" data-tg="verified" role="radio" aria-checked="false">الموثّقين</button><button type="button" class="chip" data-tg="ads" role="radio" aria-checked="false">أصحاب إعلانات نشطة</button></div>
-    </div>
-    <span class="lbl">مدة الظهور في التطبيق</span>
-    <div class="chips" id="adm-bc-h"><button type="button" class="chip" data-bch="6">6 ساعات</button><button type="button" class="chip on" data-bch="24">يوم</button><button type="button" class="chip" data-bch="72">3 أيام</button><button type="button" class="chip" data-bch="168">أسبوع</button><button type="button" class="chip" data-bch="720">شهر</button></div>
-    <div class="adm-ann-grid">
-      <button class="btn btn-ghost" id="adm-bc-preview">معاينة</button><button class="btn btn-ghost" id="adm-bc-test">تجربة على هاتفي</button>
-      <button class="btn btn-primary" id="adm-bc-go">نشر الرسالة</button><button class="btn btn-ghost" id="adm-bc-clear">حذف الرسالة</button>
-    </div>
-    <small class="muted" id="adm-bc-now" style="font-size:11.5px;line-height:1.7">لا توجد رسالة منشورة.</small>
-  </div>
-  <button class="btn btn-ghost" id="adm-queue">النزاعات والمعاملات المتأخرة</button>
-  <button class="btn btn-ghost" id="adm-verify">طلبات التوثيق</button>
-  <div id="adm-verify-list" style="display:flex;flex-direction:column;gap:10px"></div>
-  <div class="card" style="display:flex;flex-direction:column;gap:12px">
-    <h2 style="font-size:16px">حظر محفظة</h2>
-    <label class="lbl" for="adm-ban-addr">عنوان المحفظة (يبدأ بـ T)</label>
-    <div class="field"><input id="adm-ban-addr" dir="ltr" autocomplete="off" spellcheck="false" placeholder="T… أو 0x…"></div>
-    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
-      <button class="btn" id="adm-ban" style="background:var(--danger-bg);color:var(--danger-tx);height:48px;font-size:15px">حظر</button>
-      <button class="btn btn-ghost" id="adm-unban" style="height:48px;font-size:15px">رفع الحظر</button>
-    </div>
   </div>
 </section>
 
@@ -1148,7 +1191,7 @@
   <div class="tr-tools">
     <div class="field tr-search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="tr-q" type="search" enterkeyhint="search" placeholder="ابحث عن عملة بالاسم أو الرمز" aria-label="ابحث عن عملة" autocomplete="off" spellcheck="false"><button type="button" class="tr-q-x" id="tr-q-x" hidden aria-label="مسح البحث"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
     <div class="tr-tabs" id="tr-sort" role="tablist" aria-label="فرز السوق">
-      <button type="button" role="tab" aria-selected="true" data-sort="all" class="on">الكل</button><button type="button" role="tab" aria-selected="false" data-sort="fav"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>المفضلة</button><button type="button" role="tab" aria-selected="false" data-sort="gain"><svg class="i up" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>الأكثر صعوداً</button><button type="button" role="tab" aria-selected="false" data-sort="loss"><svg class="i dn" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l6 6 4-4 8 8"/><path d="M15 17h6v-6"/></svg>الأكثر هبوطاً</button><button type="button" role="tab" aria-selected="false" data-sort="mine"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5"/><path d="M17 14h.01"/></svg>ممتلكاتي</button>
+      <button type="button" role="tab" aria-selected="true" data-sort="all" class="on">الكل</button><button type="button" role="tab" aria-selected="false" data-sort="fav"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>المفضلة</button><button type="button" role="tab" aria-selected="false" data-sort="gain"><svg class="i up" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>الصاعدة</button><button type="button" role="tab" aria-selected="false" data-sort="loss"><svg class="i dn" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l6 6 4-4 8 8"/><path d="M15 17h6v-6"/></svg>الهابطة</button><button type="button" role="tab" aria-selected="false" data-sort="mine"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5"/><path d="M17 14h.01"/></svg>ممتلكاتي</button>
     </div>
   </div>
   <div id="tr-open" hidden style="display:flex;flex-direction:column;gap:8px">

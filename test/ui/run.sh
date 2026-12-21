@@ -11,7 +11,7 @@ run() {
   [ -f node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js ] && cp node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js "$DIR/vendor/lightweight-charts.js"
   echo "window.SARRA_CONFIG = $3;" > "$DIR/config.js"
   [ -n "$ONLY" ] && [ "$4" != "$ONLY" ] && return 0
-  echo "== $1 =="; python3 "test/ui/$4" "$DIR" $SHOTS
+  echo "== $1 =="; PYTHONUNBUFFERED=1 timeout 240 python3 "test/ui/$4" "$DIR" $SHOTS || { echo "✗ فشل أو تعلّق (> 240 ثانية): $1"; exit 1; }
 }
 run "Nile: التدفق الكامل" tronweb.js '{"network":"nile","trongridApiKey":""}' run.py
 run "Mainnet: التبديل والعمولة" tronweb-mainnet.js '{"network":"mainnet","feeAddress":"TFeeZ4bR8xLkP2vN9cW3jH5sD6fGa19xKf","feeBps":50}' run_mainnet.py

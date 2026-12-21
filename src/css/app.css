@@ -1385,3 +1385,60 @@ html.drawer-open,html.drawer-open body{overflow:hidden;overscroll-behavior:none}
 @keyframes annPop{from{opacity:0;transform:scale(.94) translateY(10px)}to{opacity:1;transform:none}}
 @keyframes annPulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--lc) 35%,transparent)}50%{box-shadow:0 0 0 7px transparent}}
 @media (prefers-reduced-motion:reduce){.ann-card,.ann-sheet,.ann-badge,.ann-card[data-level="critical"] .ann-ic{animation:none}}
+/* ===== لوحة الأدمن: أقسام وشريط تنقّل ===== */
+.adm-nav{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0 -20px;padding:8px 20px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.adm-nav button{min-width:0;height:36px;padding:0 6px;border-radius:12px;border:1px solid var(--line);background:var(--s1);color:var(--tx2);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .2s,color .2s,border-color .2s}
+.adm-nav button.on{background:var(--ac);border-color:var(--ac);color:var(--on-ac)}
+.adm-sec{display:flex;flex-direction:column;gap:12px;scroll-margin-top:110px}
+.adm-sec+.adm-sec{padding-top:10px;border-top:1px dashed var(--line)}
+.adm-sec-h{display:flex;flex-direction:column;gap:2px;padding:2px 2px 0}
+.adm-sec-h h2{font-size:18px;margin:0}
+.adm-sec-h small{font-size:12px;color:var(--mu)}
+.adm-rows{padding:4px 0;display:flex;flex-direction:column}
+.adm-row{display:flex;align-items:center;gap:12px;width:100%;padding:12px 16px;background:none;border:0;color:var(--tx);font:inherit;text-align:start;cursor:pointer}
+.adm-row+.adm-row{border-top:1px solid var(--line)}
+.adm-row-ic{width:38px;height:38px;flex-shrink:0;border-radius:12px;display:flex;align-items:center;justify-content:center;background:var(--s2);color:var(--ac)}
+.adm-row-ic .i{width:20px;height:20px}
+.adm-row-t{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+.adm-row-t b{font-size:14.5px}
+.adm-row-t small{font-size:12px;color:var(--mu)}
+.adm-row-ch{width:18px;height:18px;color:var(--mu);flex-shrink:0}
+.adm-row:active{background:var(--s2)}
+@media (prefers-reduced-motion:reduce){.adm-nav button{transition:none}}
+.adm-ann-hint.warn{color:var(--warn);font-weight:600}
+
+/* الرسالة العائمة: بعد اختفائها تخرج من الشاشة ومن شجرة الوصول، فما تفضل «عالقة» فوق الأزرار */
+.toast:not(.show){visibility:hidden;transition:opacity .25s,transform .25s,visibility 0s linear .25s}
+.toast.show{visibility:visible}
+.adm-ann-pvbox{display:flex;flex-direction:column;gap:6px}
+.adm-ann-pvbox[hidden]{display:none}
+.adm-ann-pvbox .ann-card{animation:none;pointer-events:none}
+.adm-pv-text{font-size:13.5px;line-height:1.75;color:var(--tx2);overflow-wrap:anywhere}
+.adm-tg-n{font-weight:600;opacity:.8;margin-inline-start:4px;font-size:11.5px}
+.adm-tg-n:empty{display:none}
+.adm-ann-pub{display:flex;flex-direction:column;gap:8px;margin-top:6px;padding-top:14px;border-top:1px solid var(--line)}
+.adm-ann-pub small{font-size:11.5px;line-height:1.7;text-align:center}
+.adm-ann-del{align-self:center;padding:6px 10px;border:0;background:none;color:var(--err);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+/* ===== التداول: أعلى أخف ليظهر عدد أكبر من العملات، والفرز لا ينقطع عند الحافة (ديسمبر 21) ===== */
+#s-trade{gap:10px!important}
+.tr-hd{gap:2px}
+.tr-hd h1{font-size:21px}
+.tr-self{font-size:11.5px;line-height:1.5}
+.tr-pf{gap:8px;padding:12px 14px 12px;border-radius:20px}
+.tr-pf-mid{min-height:32px}
+#tr-pf-val{font-size:clamp(24px,7.5vw,28px)}
+.tr-pf-row div{padding:6px 9px;border-radius:12px;gap:1px}
+.tr-pf-row b{font-size:13.5px}
+.tr-pf .alloc.on-dark{padding-top:8px}
+.tr-tools{gap:8px}
+.tr-tabs{flex-wrap:wrap;overflow:visible;margin:0;padding:0;gap:6px}
+.tr-tabs button{height:34px;padding:0 12px;font-size:12.5px}
+/* زر الشراء والبيع الثابت أسفل صفحة العملة: مساحة كافية تحت آخر محتوى، مع مساحة شريط تنقّل الهاتف */
+#s-pair{padding-bottom:calc(150px + max(env(safe-area-inset-bottom), var(--safe-area-inset-bottom, 0px)))!important}
+#adm-bc-tg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#adm-bc-tg .chip{height:auto;min-height:40px;padding:6px 8px;line-height:1.35;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+#adm-bc-tg .adm-tg-n{margin:0}
+.pm-need{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:14px;background:var(--warn-bg);border:1px solid var(--warn-bd);color:var(--warn)}
+.pm-need[hidden]{display:none}
+.pm-need span{font-size:12.5px;line-height:1.7;color:var(--tx2)}
+.pm-need .btn{margin-top:4px;height:44px}

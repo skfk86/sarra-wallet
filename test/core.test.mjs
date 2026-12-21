@@ -455,30 +455,48 @@ await t('عقد الضمان: التوقيع لهذه الصفقة فقط، وا
   const orderKey = ethers.id('sarra-order:abc');
   const dealId = ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(['bytes32', 'address'], [orderKey, me]));
   const esc = { kind: 'contract', chain_id: 97, contract: C, token: '0x' + '22'.repeat(20), order_key: orderKey, deal_id: dealId, seller: me, buyer, amount: '99', fee: '1', total: '100', pay_window: 1500 };
-  const sig = await core.escrowSignRelease(esc);
+  // الصفقة على السلسلة (محاكاة): التطبيق يقرأها قبل أي توقيع
+  let chainDeal = null; const setDeal = (e, st = 1) => { chainDeal = { seller: e.seller, buyer: e.buyer, amount: BigInt(e.amount), fee: BigInt(e.fee), state: BigInt(st) }; };
+  core.escrowReadDeal = async () => chainDeal;
+  setDeal(esc);
+  const sig = await core.escrowSignRelease(esc, 'abc');
   const dom = { name: 'SarraEscrow', version: '2', chainId: 97, verifyingContract: ethers.getAddress(C) };
   assert.equal(ethers.verifyTypedData(dom, { Release: [{ name: 'dealId', type: 'bytes32' }] }, { dealId }, sig), me);
-  // خادم يرسل معرّف صفقة شخص آخر: التطبيق يرفض التوقيع
-  await assert.rejects(core.escrowSignRelease({ ...esc, deal_id: ethers.id('other') }), /BAD_ESCROW/);
-  await assert.rejects(core.escrowDeposit({ ...esc, deal_id: ethers.id('other') }), /BAD_ESCROW/);
-  // الشبكة الحقيقية: لا عقد مثبّت بعد، فلا إيداع ولا توقيع مهما أرسل الخادم
-  await assert.rejects(core.escrowSignRelease({ ...esc, chain_id: 56 }), /BAD_ESCROW/);
-  await assert.rejects(core.escrowSignRelease({ ...esc, chain_id: 1 }), /BAD_ESCROW/);
+  // خادم يرسل معرّف صفقة شخص آخر، أو رقم طلب آخر من طلباتي: التطبيق يرفض التوقيع
+  await assert.rejects(core.escrowSignRelease({ ...esc, deal_id: ethers.id('other') }, 'abc'), /BAD_ESCROW/);
+  await assert.rejects(core.escrowSignRelease(esc, 'other-order'), /BAD_ESCROW/);
+  await assert.rejects(core.escrowSignRelease(esc), /BAD_ESCROW/);
+  await assert.rejects(core.escrowDeposit({ ...esc, deal_id: ethers.id('other') }, { id: 'abc', deposit_amount: '0.0000000000000001' }), /BAD_ESCROW/);
+  // الصفقة على السلسلة لا تطابق ما يعرضه الخادم (مشترٍ آخر، مبلغ آخر، أو انتهت): لا توقيع
+  setDeal({ ...esc, buyer: ethers.Wallet.createRandom().address }); await assert.rejects(core.escrowSignRelease(esc, 'abc'), /BAD_ESCROW/);
+  setDeal({ ...esc, amount: '98' }); await assert.rejects(core.escrowSignRelease(esc, 'abc'), /BAD_ESCROW/);
+  setDeal(esc, 3); await assert.rejects(core.escrowSignRelease(esc, 'abc'), /BAD_ESCROW/);
+  setDeal(esc, 2); await core.escrowSignRelease(esc, 'abc'); // بعد «دفعت» التحرير مسموح
+  // الشبكة الحقيقية: لا يُقبل إلا العقد المثبّت في التطبيق مهما أرسل الخادم
+  setDeal(esc);
+  await assert.rejects(core.escrowSignRelease({ ...esc, chain_id: 56 }, 'abc'), /BAD_ESCROW/);
+  await assert.rejects(core.escrowSignRelease({ ...esc, chain_id: 1 }, 'abc'), /BAD_ESCROW/);
   // المشتري: يوقّع «دفعت» و«إلغاء» فقط إن كان هو المشتري المسجّل؛ ولا يوقّع «تحرير» لصفقة بائعها غيره
   const asBuyer = { ...esc, seller: ethers.Wallet.createRandom().address, buyer: me };
   asBuyer.deal_id = ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(['bytes32', 'address'], [orderKey, asBuyer.seller]));
-  const ps = await core.escrowSign(asBuyer, 'Paid');
+  setDeal(asBuyer);
+  const ps = await core.escrowSign(asBuyer, 'Paid', 'abc');
   assert.equal(ethers.verifyTypedData(dom, { Paid: [{ name: 'dealId', type: 'bytes32' }] }, { dealId: asBuyer.deal_id }, ps), me);
-  await assert.rejects(core.escrowSign({ ...asBuyer, buyer }, 'Paid'), /BAD_ESCROW/);
-  await assert.rejects(core.escrowSign(asBuyer, 'Release'), /BAD_ESCROW/);
-  await assert.rejects(core.escrowSign(esc, 'Resolve'), /BAD_ESCROW/);
-  // حكم المشرف: مربوط بالصفقة والاتجاه
-  const rs = await core.escrowSignResolve(asBuyer, true);
+  await assert.rejects(core.escrowSign({ ...asBuyer, buyer }, 'Paid', 'abc'), /BAD_ESCROW/);
+  await assert.rejects(core.escrowSign(asBuyer, 'Release', 'abc'), /BAD_ESCROW/);
+  await assert.rejects(core.escrowSign(esc, 'Resolve', 'abc'), /BAD_ESCROW/);
+  setDeal(asBuyer, 2); await assert.rejects(core.escrowSign(asBuyer, 'Paid', 'abc'), /BAD_ESCROW/); // «دفعت» مرتين: لا
+  // حكم المشرف: مربوط بالصفقة والاتجاه ورقم الطلب
+  const rs = await core.escrowSignResolve(asBuyer, true, 'abc');
   assert.equal(ethers.verifyTypedData(dom, { Resolve: [{ name: 'dealId', type: 'bytes32' }, { name: 'toBuyer', type: 'bool' }] }, { dealId: asBuyer.deal_id, toBuyer: true }, rs), me);
-  await assert.rejects(core.escrowSignResolve({ ...asBuyer, deal_id: ethers.id('x') }, true), /BAD_ESCROW/);
-  await assert.rejects(core.escrowDeposit({ ...esc, pay_window: 60 }), /BAD_ESCROW/);
-  // مجموع لا يساوي المبلغ + الرسوم: رفض قبل أي معاملة
-  await assert.rejects(core.escrowDeposit({ ...esc, total: '101' }), /BAD_ESCROW/);
+  await assert.rejects(core.escrowSignResolve({ ...asBuyer, deal_id: ethers.id('x') }, true, 'abc'), /BAD_ESCROW/);
+  await assert.rejects(core.escrowSignResolve(asBuyer, true, 'other'), /BAD_ESCROW/);
+  const O = { id: 'abc', deposit_amount: '0.0000000000000001' }; // 100 بأصغر وحدة = esc.total
+  await assert.rejects(core.escrowDeposit({ ...esc, pay_window: 60 }, O), /BAD_ESCROW/);
+  // مجموع لا يساوي المبلغ + الرسوم، أو لا يساوي المبلغ المعروض على البائع، أو رسوم فوق 2%: رفض قبل أي معاملة
+  await assert.rejects(core.escrowDeposit({ ...esc, total: '101' }, O), /BAD_ESCROW/);
+  await assert.rejects(core.escrowDeposit(esc, { id: 'abc', deposit_amount: '1' }), /BAD_ESCROW/);
+  await assert.rejects(core.escrowDeposit({ ...esc, amount: '90', fee: '10' }, O), /BAD_ESCROW/);
 });
 
 console.log(`\n${pass} اختبارات نجحت`);

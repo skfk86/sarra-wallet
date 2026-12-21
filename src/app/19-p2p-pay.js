@@ -117,18 +117,21 @@
   function renderNewPm() {
     var on = payOn(), sell = state.p2p.newSide !== 'buy', owned = myOwned();
     if (!state.p2p.newPm || state.p2p.newPmSide !== state.p2p.newSide) {
-      state.p2p.newPm = sell ? on.filter(function (id) { return owned.indexOf(id) >= 0; }) : on.slice();
-      if (!state.p2p.newPm.length) state.p2p.newPm = [on[0]];
+      // البيع والشراء: الطرق المحفوظة فقط (قرار 21 ديسمبر: لا إعلان بدون حساب دفع محفوظ)
+      state.p2p.newPm = on.filter(function (id) { return owned.indexOf(id) >= 0; });
       state.p2p.newPmSide = state.p2p.newSide;
     }
     state.p2p.newPm = state.p2p.newPm.filter(function (id) { return on.indexOf(id) >= 0; });
     var multi = on.length > 1;
-    $('new-pm').hidden = !multi; $('new-pm-hint').hidden = !multi; $('new-pm-manage').hidden = !multi;
+    var none = !on.some(function (id) { return owned.indexOf(id) >= 0; });
+    $('new-pm').hidden = !multi && !none; $('new-pm-hint').hidden = !multi; $('new-pm-manage').hidden = !multi;
+    $('new-pm-need').hidden = !none;
+    $('new-pm-add').onclick = function () { openPmSheet(on[0], function () { state.p2p.newPm = null; renderNewPm(); }); };
     $('new-pm-t').textContent = sell ? 'تستلم الدفع عن طريق' : 'تدفع عن طريق';
     $('new-pm-hint').textContent = sell ? 'اختر الطرق اللي بتقبلها. المشتري يختار واحدة منها.' : 'اختر الطرق اللي بتقدر تدفع بيها. البائع يختار واحدة منها.';
     var box = $('new-pm'); box.textContent = '';
     on.forEach(function (id) {
-      var m = pmOf(id), has = !sell || owned.indexOf(id) >= 0, sel = state.p2p.newPm.indexOf(id) >= 0;
+      var m = pmOf(id), has = owned.indexOf(id) >= 0, sel = state.p2p.newPm.indexOf(id) >= 0;
       var b = el('button'); b.type = 'button'; b.className = 'pm-chip' + (sel ? ' on' : '') + (has ? '' : ' need');
       b.dataset.pm = id; b.setAttribute('aria-pressed', sel ? 'true' : 'false'); b.style.setProperty('--pm', m.color);
       b.appendChild(pmMark(id, 'sm')); b.appendChild(el('span', null, m.name));

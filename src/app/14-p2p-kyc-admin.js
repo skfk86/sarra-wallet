@@ -119,7 +119,7 @@
         if (v.change_from && v.change_from !== v.bankak_account) c.appendChild(el('span', 'font-size:12px;font-weight:700;color:var(--warn)', 'حساب بنكك يتغيّر من ' + v.change_from + ' إلى ' + (v.bankak_account || '—') + ' (الرفض يعيد الحساب القديم)'));
         else if (v.change_from) c.appendChild(el('span', 'font-size:12px;font-weight:700;color:var(--warn)', 'تعديل بيانات حساب موثّق (الرفض يعيد البيانات القديمة)'));
         var tbl = el('div', 'display:grid;gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden');
-        [['الاسم الكامل', v.full_name, false], ['رقم الهاتف', v.phone, true], ['حساب بنكك', v.bankak_account || 'لم يُضف بعد', !!v.bankak_account], ['اسم السوق', v.nickname || '—', false], ['المحفظة', v.address, true]].forEach(function (r, i) {
+        [['الاسم الكامل', v.full_name, false], ['رقم الهاتف', v.phone, true], ['اسم السوق', v.nickname || '—', false], ['المحفظة', v.address, true]].forEach(function (r, i) {
           var row = el('div', 'display:flex;align-items:center;gap:8px;padding:10px 12px' + (i ? ';border-top:1px solid var(--line)' : ''));
           var col = el('div', 'flex:1;min-width:0;display:grid;gap:2px');
           col.appendChild(el('span', 'font-size:11px;color:var(--mu)', r[0]));
@@ -131,7 +131,7 @@
         c.appendChild(tbl);
         if (v.dups && v.dups.length) {
           var banned = v.dups.some(function (d) { return d.banned; });
-          c.appendChild(el('span', 'font-size:12px;font-weight:700;color:var(--err)', '⚠️ نفس رقم الهاتف أو حساب بنكك مستخدم في ' + v.dups.length + ' محفظة أخرى' + (banned ? '، منها محفظة محظورة' : '') + '. قد يكون شخصاً يفتح حسابات متعددة أو ينتحل هوية غيره: ' + v.dups.map(function (d) { return d.address.slice(0, 6) + '…' + d.address.slice(-4) + (d.banned ? ' (محظورة)' : d.verified ? ' (موثّقة)' : ''); }).join('، ')));
+          c.appendChild(el('span', 'font-size:12px;font-weight:700;color:var(--err)', '⚠️ نفس رقم الهاتف أو الحساب مستخدم في ' + v.dups.length + ' محفظة أخرى' + (banned ? '، منها محفظة محظورة' : '') + '. قد يكون شخصاً يفتح حسابات متعددة أو ينتحل هوية غيره: ' + v.dups.map(function (d) { return d.address.slice(0, 6) + '…' + d.address.slice(-4) + (d.banned ? ' (محظورة)' : d.verified ? ' (موثّقة)' : ''); }).join('، ')));
         }
         if (v.image_url) {
           c.appendChild(el('span', 'font-size:12px;color:var(--mu)', 'صورة الهوية: قارن الاسم فيها بالاسم أعلاه. المس الصورة لتكبيرها'));
@@ -733,7 +733,8 @@
     // ضمان بعقد ذكي: المال في العقد لا لدى أي جهة، ولا رسوم بوابة ولا رسوم إرجاع
     var ec = !!(o.escrow && o.escrow.kind === 'contract');
     // عقد الضمان: كل إجراء يحرّك المال أو يغيّره يحتاج توقيع صاحبه (بلا رسوم، والخادم يدفع الغاز)
-    var esSign = function (kind) { return ec ? function () { return core.escrowSign(o.escrow, kind); } : null; };
+    var esSign = function (kind) { return ec ? function () { return core.escrowSign(o.escrow, kind, o.id); } : null; };
+    if (ec && o.escrow_paid_pending) kv(dl, 'تسجيل «حوّلت»', 'محفوظ بتوقيع المشتري، وبيتسجّل في العقد خلال دقائق. البائع ما يقدر يسترد المبلغ في الوقت ده');
     if (ec) kv(dl, 'الضمان', 'عقد ذكي على BNB Chain' + (o.escrow.chain_id === 97 ? ' (الشبكة التجريبية)' : '') + ' · لا يُحرَّك إلا للمشتري أو لك');
     if (ec && o.status === 'awaiting_deposit') {
       kv(dl, 'المبلغ الكامل للإيداع', fmt(o.deposit_amount, 6) + ' USDT' + (sfee ? ' (الكمية + عمولتك)' : ''), true);
@@ -824,7 +825,7 @@
           if (o.deposit_expires_at && Date.now() > Date.parse(o.deposit_expires_at) - 120000) { busyBtn(b, false); return toast('مهلة الإيداع على وشك الانتهاء. ألغِ هذا الطلب وافتح طلباً جديداً حتى لا يصل الإيداع متأخراً', true); }
           // نسجّل المحاولة قبل الإرسال: خطأ شبكة بعد خروج المعاملة لا يجوز أن يسمح بإيداع ثانٍ بضغطة واحدة
           try { localStorage.setItem(depKey, String(Date.now())); } catch (e) {}
-          try { var dr = ec ? await core.escrowDeposit(o.escrow) : o.network === 'BEP20' ? await core.evmSend('bsc', 'USDT', o.deposit_address, String(o.deposit_amount)) : await core.sendUSDT(o.deposit_address, String(o.deposit_amount)); lhAdd({ kind: 'send', net: o.network === 'BEP20' ? 'bsc' : 'tron', coin: 'USDT', amount: String(o.deposit_amount), to: o.deposit_address, via: 'إيداع في ضمان P2P', txid: dr && dr.txid, url: dr && dr.url, status: (dr && dr.status) || 'SUCCESS' }); try { localStorage.setItem(depKey, String(Date.now())); } catch (e) {} state.balances = null; state.historyCache = null; toast('تم الإيداع، بانتظار تأكيد الضمان'); }
+          try { var dr = ec ? await core.escrowDeposit(o.escrow, o) : o.network === 'BEP20' ? await core.evmSend('bsc', 'USDT', o.deposit_address, String(o.deposit_amount)) : await core.sendUSDT(o.deposit_address, String(o.deposit_amount)); lhAdd({ kind: 'send', net: o.network === 'BEP20' ? 'bsc' : 'tron', coin: 'USDT', amount: String(o.deposit_amount), to: o.deposit_address, via: 'إيداع في ضمان P2P', txid: dr && dr.txid, url: dr && dr.url, status: (dr && dr.status) || 'SUCCESS' }); try { localStorage.setItem(depKey, String(Date.now())); } catch (e) {} state.balances = null; state.historyCache = null; toast('تم الإيداع، بانتظار تأكيد الضمان'); }
           catch (e) {
             // خطأ قبل الإرسال مؤكد (رصيد، رسوم، قفل…): لم يخرج شيء، فنسمح بالمحاولة مباشرة
             // العقد يرفض فتح نفس الصفقة مرتين، فلا خطر إيداع مزدوج: إعادة المحاولة متاحة دائماً
@@ -855,8 +856,8 @@
       // نتيجة مجهولة: تأكيد ثانٍ صريح يُرسل للخادم (الخادم يرفض بدونه)
       var adminDo = async function (act, q) {
         // عقد الضمان: الحكم توقيع من محفظة المشرف المسجّلة في العقد، وإعادة المحاولة آمنة (الخادم يقرأ حالة الصفقة أولاً)
-        if (ec) return doAction(act, q + ' يُنفَّذ بتوقيع محفظتك كمشرف، ولا يقبله العقد قبل مرور 24 ساعة على إعلان الدفع.', true, { confirmed_unpaid: true },
-          function () { return core.escrowSignResolve(o.escrow, act === 'admin_release'); });
+        if (ec) return doAction(act, q + (/_failed$/.test(s) ? ' لو في توقيع محفوظ من صاحب القرار (البائع حرّر أو المشتري ألغى) يُعاد إرساله فوراً؛ وإلا يُنفَّذ بتوقيع محفظتك كمشرف بعد 24 ساعة من إعلان الدفع.' : ' يُنفَّذ بتوقيع محفظتك كمشرف، ولا يقبله العقد قبل مرور 24 ساعة على إعلان الدفع.'), true, { confirmed_unpaid: true },
+          function () { return core.escrowSignResolve(o.escrow, act === 'admin_release', o.id); });
         if (unk && !(await askConfirm('هل فتحت OxaPay ← Payouts وتأكدت بنفسك أنه لا توجد أي دفعة بالوصف «Sarra P2P … ' + o.id + '»؟ إن لم تتأكد فاضغط إلغاء.'))) return;
         doAction(act, warnTxt + q, true, unk ? { confirmed_unpaid: true } : null);
       };
@@ -864,6 +865,8 @@
       if (['disputed', 'release_failed'].indexOf(s) >= 0) actionBtn('حكم: حرّر للمشتري', 'primary', function () { adminDo('admin_release', 'تحرير USDT للمشتري؟'); });
       if (['disputed', 'refund_failed', 'funded'].indexOf(s) >= 0) actionBtn('حكم: أرجع للبائع', 'danger', function () { adminDo('admin_refund', s === 'funded' ? 'المشتري لم يضغط «حوّلت» بعد، لكنه قد يكون حوّل فعلاً. راسله أولاً. إرجاع USDT للبائع؟' : 'إرجاع USDT للبائع؟'); });
       // إيداع وصل بعد إلغاء الطلب ولم يُعَد تلقائياً: الخادم يتأكد من OxaPay ويرفض إن لم يجد إيداعاً
+      // عقد: إيداع وصل للعقد بعد إلغاء الطلب. الخادم يقرأ الصفقة من السلسلة ويرجعها للبائع بعد انتهاء مهلتها (لا يحتاج حكماً)
+      if (s === 'cancelled' && ec) actionBtn('إيداع وصل للعقد بعد الإلغاء · أرجعه للبائع', 'ghost', function () { doAction('admin_refund', 'سيقرأ الخادم الصفقة من العقد: لو فيها إيداع وانتهت مهلة الدفع، يرجع المبلغ كاملاً للبائع. متابعة؟', true, { confirmed_unpaid: true }); });
       if (s === 'cancelled' && o.deposit_track_id) actionBtn('إيداع وصل بعد الإلغاء · أرجعه للبائع', 'ghost', function () { adminDo('admin_refund', 'سيتأكد الخادم من OxaPay أن إيداع هذا الطلب وصل، ثم يعيده للبائع بعد خصم رسوم الشبكة. متابعة؟'); });
       // الدفعة موجودة فعلاً في OxaPay لكن الحالة عالقة: تسجيلها منتهية بلا دفع جديد (بدل «أبلغ المطوّر»)
       var stuck = (s === 'releasing' || s === 'refunding') || (unk && (s === 'release_failed' || s === 'refund_failed'));
@@ -1113,6 +1116,36 @@
       b.hidden = !r.canAccept;
     } catch (e) { kv(dl, 'الحالة', 'تعذّرت القراءة من الشبكة. حاول لاحقاً'); }
   }
+  // المُمرِّر: العنوان والرصيد من الخادم، والشحن من محفظة الأدمن بتوقيعه هو (الخادم لا يملك مفتاحها)
+  var RELAY = null;
+  function bnbOf(wei) { var w = BigInt(wei || '0'); return (Number(w / 1000000000000n) / 1e6).toFixed(5); }
+  async function admRelayLoad() {
+    var box = $('adm-relay'), dl = $('adm-relay-kv'), st = $('adm-relay-st'); if (!box) return;
+    RELAY = null;
+    try {
+      var r = (await p2p('admin.escrow.relayer')).relayer;
+      if (!r) { box.hidden = true; return; }
+      RELAY = r; box.hidden = false; dl.textContent = '';
+      kv(dl, 'العنوان', r.address, true);
+      kv(dl, 'الرصيد', bnbOf(r.bnb_wei) + ' BNB');
+      st.textContent = r.low ? 'الرصيد قليل: اشحن' : 'كافي';
+      st.style.color = r.low ? 'var(--err)' : 'var(--ac)';
+      $('adm-relay-fund').disabled = !(core.evmSend);
+    } catch (e) { box.hidden = false; dl.textContent = ''; kv(dl, 'الحالة', 'تعذّرت قراءة الرصيد. حاول لاحقاً'); st.textContent = ''; }
+  }
+  $('adm-relay-fund').onclick = async function () {
+    var b = this; if (!RELAY || !core.evmSend) return;
+    var amt = String($('adm-relay-amt').value || '').trim(), n = Number(amt);
+    if (!(n > 0) || n > 0.05) { toast('اكتب كمية بين 0 و 0.05 BNB', true); return; }
+    if (!(await askConfirm('ترسل ' + amt + ' BNB من محفظتك هذه على BNB Chain إلى المُمرِّر:\n' + RELAY.address + '\n\nرسوم الشبكة عليك (أقل من سنت). التحويل ما بيترجع.', false, 'اشحن', 'رجوع'))) return;
+    var to = RELAY.address;
+    authorize('شحن المُمرِّر ' + amt + ' BNB', async function () {
+      busyBtn(b, true, 'جارٍ الإرسال…');
+      try { await core.evmSend('bsc', 'BNB', to, amt); toast('أُرسل ' + amt + ' BNB للمُمرِّر'); }
+      catch (e) { toast(WalletCore.errorText(e), true); }
+      busyBtn(b, false); setTimeout(admRelayLoad, 4000);
+    });
+  };
   $('adm-esc-accept').onclick = function () {
     var b = this;
     authorize('قبول ملكية عقد الضمان', async function () {
@@ -1125,7 +1158,7 @@
   async function admPauseLoad() {
     try { var r = await p2p('admin.pause.get'); ADM_PAUSE = { p2p: !!r.p2p, pay: !!r.pay }; admPauseShow(); } catch (e) {}
     if (state.p2p.loadCfgForm) state.p2p.loadCfgForm();
-    admEscLoad();
+    admEscLoad(); admRelayLoad();
   }
   ['p2p', 'pay'].forEach(function (k) {
     $('adm-pause-' + k).onclick = async function () {

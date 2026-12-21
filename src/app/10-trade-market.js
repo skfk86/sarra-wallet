@@ -141,21 +141,27 @@
     else if (TR.sort === 'loss') list.sort(function (a, b) { return (chg(a) == null ? 999 : chg(a)) - (chg(b) == null ? 999 : chg(b)); });
     else list.sort(function (a, b) { var ta = TR.tick[a.sym], tb = TR.tick[b.sym]; return ((tb && tb.vol) || 0) - ((ta && ta.vol) || 0); });
     $('tr-count').textContent = TR.tickTried || q || TR.sort === 'mine' ? trCountTxt(list.length) : '';
-    var box = $('tr-list'); box.textContent = '';
+    var box = $('tr-list');
+    // إصبع على القائمة الآن (أو قبل لحظة): لا نعيد بناءها، حتى لا يضيع الضغط على صف استُبدل تحته
+    if (Date.now() - (TR.touchAt || 0) < 900 && box.querySelector('.tr-row:not(.tr-skel)')) { TR.renderLater = 1; return; }
+    TR.renderLater = 0;
+    // نحتفظ بصور العملات الحالية وننقلها للصفوف الجديدة (بدل تحميلها من جديد فتختفي لحظة)
+    var oldImg = {}; box.querySelectorAll('.tr-row[data-sym] .tr-c img').forEach(function (im) { oldImg[im.closest('.tr-row').dataset.sym] = im; });
+    var frag = document.createDocumentFragment(), real = box; box = frag;
     // قبل وصول أول أسعار: صفوف هيكلية بدل قائمة كلها «—»
     if (!TR.tickTried && TR.sort !== 'mine' && !q) {
       for (var k = 0; k < 7; k++) { var sk = el('div'); sk.className = 'tr-row tr-skel'; sk.innerHTML = '<div class="tr-c"><i class="skeleton" style="width:32px;height:32px;border-radius:50%"></i><div style="display:flex;flex-direction:column;gap:6px"><i class="skeleton" style="width:70px;height:13px"></i><i class="skeleton" style="width:46px;height:10px"></i></div></div><i class="skeleton" style="width:70px;height:13px"></i><i class="skeleton" style="width:58px;height:26px;border-radius:8px"></i>'; box.appendChild(sk); }
-      return;
+      real.replaceChildren(frag); return;
     }
-    if (!list.length) { box.appendChild(el('div', null, TR.sort === 'fav' ? 'لا مفضلة بعد. اضغط ☆ بجانب أي عملة لإضافتها هنا.' : TR.sort === 'mine' ? 'لا تملك عملات للتداول بعد. اختر عملة واضغط «شراء».' : 'لا توجد نتائج')).className = 'tr-empty'; return; }
+    if (!list.length) { box.appendChild(el('div', null, TR.sort === 'fav' ? 'لا مفضلة بعد. اضغط ☆ بجانب أي عملة لإضافتها هنا.' : TR.sort === 'mine' ? 'لا تملك عملات للتداول بعد. اختر عملة واضغط «شراء».' : 'لا توجد نتائج')).className = 'tr-empty'; real.replaceChildren(frag); return; }
     list.forEach(function (c) {
       var t = TR.tick[c.sym], r = el('div'); r.className = 'tr-row'; r.dataset.sym = c.sym; r.setAttribute('role', 'button'); r.tabIndex = 0; r.setAttribute('aria-label', c.sym + ' ' + c.name);
-      var a = el('div'); a.className = 'tr-c'; var im = document.createElement('img'); im.src = coinImg(c); im.alt = ''; im.onerror = function () { this.style.visibility = 'hidden'; }; a.appendChild(im);
+      var a = el('div'); a.className = 'tr-c'; var im = oldImg[c.sym]; if (!im) { im = document.createElement('img'); im.src = coinImg(c); im.alt = ''; im.onerror = function () { this.style.visibility = 'hidden'; }; } a.appendChild(im);
       var d = el('div'), nm = el('b', null, c.sym); // «/USDT» واحدة لكل الأزواج فلا نكررها في كل صف
       // نجمة المفضلة زر حقيقي مستقل (الصف عنصر قابل للضغط وليس زراً، فلا يتداخل زران)
       var fav = trFavs().indexOf(c.sym) >= 0, st = el('button', null, fav ? '★' : '☆'); st.type = 'button'; st.className = 'tr-fav' + (fav ? ' on' : '');
       st.setAttribute('aria-label', fav ? 'إزالة ' + c.sym + ' من المفضلة' : 'إضافة ' + c.sym + ' للمفضلة'); st.setAttribute('aria-pressed', fav ? 'true' : 'false'); st.dataset.fav = c.sym;
-      st.onclick = function (e) { e.stopPropagation(); trFavToggle(c.sym); renderTrade(); };
+      st.onclick = function (e) { e.stopPropagation(); trFavToggle(c.sym); TR.touchAt = 0; renderTrade(); };
       nm.insertBefore(st, nm.firstChild); d.appendChild(nm);
       var held = coinTotal(c); d.appendChild(el('span', null, held && held > 0 ? (state.hidden ? '••••' : 'لديك ' + plainSmall(held)) : t && t.vol ? 'الحجم $' + fVol(t.vol) : c.name.replace(/\s*\(.*\)\s*$/, ''))); a.appendChild(d); r.appendChild(a);
       // رسم مصغّر لآخر 24 ساعة (أخضر صاعد / أحمر هابط)، ثم السعر وتغيّره تحته
@@ -166,7 +172,13 @@
       r.onkeydown = function (e) { if (e.target === r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openPair(c.sym); } };
       box.appendChild(r);
     });
+    real.replaceChildren(frag); // استبدال واحد: القائمة ما تفضى ولا لحظة
   }
+  (function () {
+    var l = $('tr-list'), down = function () { TR.touchAt = Date.now(); }, up = function () { TR.touchAt = Date.now(); setTimeout(function () { if (TR.renderLater && Date.now() - TR.touchAt >= 900) renderTrade(); }, 950); };
+    l.addEventListener('pointerdown', down, { passive: true }); l.addEventListener('touchstart', down, { passive: true });
+    l.addEventListener('pointerup', up, { passive: true }); l.addEventListener('pointercancel', up, { passive: true }); l.addEventListener('scroll', down, { passive: true });
+  })();
   // ===== الرسوم المصغّرة: شموع ساعة لآخر 24 ساعة، طلب خفيف لكل عملة يُحفظ 10 دقائق، وآخر نقطة يحدّثها السعر اللحظي =====
   TR.spark = TR.spark || {}; var SPK_BUSY = {};
   function trSparkLoad(sym) {

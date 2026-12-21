@@ -11,6 +11,7 @@ import * as EL from '../_shared/escrow-logic.ts';
 import { sa, fcm } from '../_shared/fcm.ts';
 import * as B from './broadcast.ts';
 import { p2pStatusPushes, releaseDeadline, RELEASE_WINDOW_MIN } from '../push-watch/logic.ts';
+import { secretOk } from '../monitor/logic.ts';
 
 // نزيل المسافات والحروف المخفية التي تلتصق عند نسخ المفاتيح من الجوال (مثل U+200B)
 const env = (k: string, d = '') => (Deno.env.get(k) ?? d).replace(/[\s\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, '');
@@ -34,6 +35,17 @@ async function pushTo(addrs: string[], title: string, body: string, kind: string
     const res = await Promise.all((toks || []).map((t) => fcm(t.token, { title, body }, { kind }, tag).catch(() => 'err')));
     console.log('push-to', kind, 'sent=' + res.filter((r) => r === 'ok').length + '/' + res.length);
   } catch (e) { console.log('push-to error', String((e as Error)?.message || e).slice(0, 120)); }
+}
+// تنبيه المشرفين عند نقص BNB المُمرِّر (مرة كل 12 ساعة على الأكثر). الفشل لا يؤثر على الصفقة
+async function relayerLowAlert() {
+  try {
+    const r = await ESC.relayerInfo(); if (!r || !r.low) return;
+    const { data } = await db.from('settings').select('value').eq('key', 'relayer_low_alert').maybeSingle();
+    const at = Number((data?.value as any)?.at || 0);
+    if (Date.now() - at < 12 * 3600000) return;
+    await db.from('settings').upsert({ key: 'relayer_low_alert', value: { at: Date.now(), bnb_wei: r.bnb_wei }, updated_at: new Date().toISOString() });
+    await pushTo(ADMINS, 'رصيد المُمرِّر قليل', 'غاز عقد الضمان قرّب يخلص. افتح لوحة المشرف ← المالية والعقد واشحن المُمرِّر من محفظة الأدمن', 'admin', 'relayer-low');
+  } catch (e) { console.log('relayer check', String((e as Error)?.message || e).slice(0, 120)); }
 }
 // ===== رسائل المشرف: أجهزة الفئة المختارة ثم الإرسال على دفعات =====
 async function allRows<T>(q: (from: number, to: number) => PromiseLike<{ data: T[] | null }>): Promise<T[]> {
@@ -234,7 +246,7 @@ async function settleContract(order: Record<string, any>, kind: 'release' | 'ref
   const done = kind === 'release' ? 'released' : 'refunded';
   const failed = kind === 'release' ? 'release_failed' : 'refund_failed';
   let hash: string | null;
-  try { if (!ePlan || ePlan.when !== 'settle') throw new Error('CHAIN: NO_PLAN'); hash = await ESC.exec(order, ePlan); }
+  try { if (!ePlan || ePlan.when !== 'settle') throw new Error('CHAIN: NO_PLAN'); hash = await ESC.exec(order, ePlan); await relayerLowAlert(); }
   catch (e) {
     const m = String((e as Error).message);
     await db.from('orders').update({ status: failed, payout_error: ((m.startsWith('CHAIN:') ? '' : 'UNKNOWN_RESULT: ') + m).slice(0, 300) }).eq('id', order.id).eq('status', busy);
@@ -254,9 +266,61 @@ async function settleContract(order: Record<string, any>, kind: 'release' | 'ref
   } catch (e) { console.error('settleContract bookkeeping', order.id, String(e)); }
   return done;
 }
-async function contractFunded(o: Record<string, any>) {
-  try { return EL.dealMatches(await ESC.readDeal(EL.dealIdOf(o.id, o.seller_payout)), EL.dealTerms(o as any)); }
-  catch (e) { console.log('escrow read failed', o.id, String((e as Error)?.message || e).slice(0, 120)); return false; }
+// «دفعت» موقّع ومحفوظ ولم يصل السلسلة (المُمرِّر بلا غاز أو الشبكة طاشّة): نعيد إرساله، وعند نجاحه
+// ينتقل الطلب إلى «دفع المشتري». مرة كل دقيقة على الأكثر لكل طلب. الفشل يبقى صامتاً (نعيد في الدورة التالية)
+const paidTry = new Map<string, number>();
+async function relayPaid(o: Record<string, any>, push = false) {
+  if (Date.now() - (paidTry.get(o.id) || 0) < 55000) return null;
+  paidTry.set(o.id, Date.now());
+  try {
+    // سبق أحدٌ «دفعت» وأرجع المبلغ للبائع من العقد مباشرة بعد المهلة: لا إعادة، بل نزاع فوري للمشرف (المشتري دفع بالجنيه)
+    const d = await ESC.readDeal(EL.dealIdOf(o.id, o.seller_payout));
+    if (d.state === EL.STATE.Refunded || d.state === EL.STATE.Released) {
+      const to = d.state === EL.STATE.Refunded ? 'disputed' : 'released';
+      const patch: Record<string, any> = { status: to };
+      if (to === 'disputed') patch.dispute_reason = 'تلقائي: المبلغ رجع للبائع من العقد بعد ما المشتري وقّع «حوّلت». راجع إيصال المشتري';
+      const { data } = await db.from('orders').update(patch).eq('id', o.id).eq('status', 'funded').select().maybeSingle();
+      if (data) {
+        await audit(o.id, null, to === 'disputed' ? 'paid_lost_race' : 'released_on_chain', { state: d.state }).catch(() => {});
+        if (to === 'disputed') await pushTo(ADMINS, '⚠️ نزاع تلقائي في صفقة عقد', 'المبلغ رجع للبائع من العقد بعد توقيع المشتري «حوّلت». افتح الطلب وراجع الإيصال', 'admin', 'paid-race-' + o.id);
+        if (push) await pushNow(data as any);
+      }
+      return data;
+    }
+    const pl = await ESC.plan(o, 'buyer', 'mark_paid', String(o.escrow_paid_sig)); await ESC.exec(o, pl);
+  }
+  catch (e) { console.log('relay paid', o.id, String((e as Error)?.message || e).slice(0, 160)); return null; }
+  const { data } = await db.from('orders').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('id', o.id).eq('status', 'funded').select().maybeSingle();
+  if (data) { await audit(o.id, null, 'mark_paid_relayed', {}).catch(() => {}); if (push) await pushNow(data as any); }
+  return data;
+}
+// الجدولة كل دقيقة (x-cron): إعادة «دفعت» المعلّقة، ومراقبة إعدادات العقد، ورصيد المُمرِّر
+async function escrowCron() {
+  const out = { paid_retried: 0, paid_done: 0, alerts: 0 };
+  if (!ESC.CFG.contract) return out;
+  const { data: pend } = await db.from('orders').select('*').eq('escrow_kind', 'contract').eq('status', 'funded').not('escrow_paid_sig', 'is', null).limit(20);
+  for (const o of pend || []) { out.paid_retried++; if (await relayPaid(o, true)) out.paid_done++; }
+  try {
+    const cur = await ESC.adminSnap();
+    const { data } = await db.from('settings').select('value').eq('key', 'escrow_admin_snap').maybeSingle();
+    const prev = (data?.value as any)?.snap || null;
+    const alerts = EL.adminAlerts(prev, cur);
+    if (alerts.length) {
+      out.alerts = alerts.length;
+      await pushTo(ADMINS, 'تغيير في إعدادات عقد الضمان', alerts.join('\n').slice(0, 900), 'admin', 'escrow-admin');
+      await audit(null, null, 'escrow_admin_change', { alerts, snap: cur }).catch(() => {});
+    }
+    if (!prev || alerts.length || JSON.stringify(prev) !== JSON.stringify(cur))
+      await db.from('settings').upsert({ key: 'escrow_admin_snap', value: { snap: cur, at: Date.now() }, updated_at: new Date().toISOString() });
+  } catch (e) { console.log('escrow watch', String((e as Error)?.message || e).slice(0, 120)); }
+  await relayerLowAlert();
+  return out;
+}
+
+// الصفقة على السلسلة مطابقة للطلب؟ ترجع الصفقة إن طابقت، false إن لم تطابق، null إن تعذّرت القراءة (لا نقرر شيئاً بلا قراءة)
+async function contractDeal(o: Record<string, any>): Promise<EL.ChainDeal | false | null> {
+  try { const d = await ESC.readDeal(EL.dealIdOf(o.id, o.seller_payout)); return EL.dealMatches(d, EL.dealTerms(o as any)) ? d : false; }
+  catch (e) { console.log('escrow read failed', o.id, String((e as Error)?.message || e).slice(0, 120)); return null; }
 }
 
 async function bumpCancel(addr: string) {
@@ -267,8 +331,13 @@ async function bumpCancel(addr: string) {
 // إلغاء الطلبات التي لم يودع فيها البائع خلال المهلة
 async function expireStale(o: Record<string, any>) {
   if (o.status === 'awaiting_deposit' && o.deposit_expires_at && Date.now() > Date.parse(o.deposit_expires_at) + 60000) {
-    // إيداع متأخر في العقد: الصفقة مموّلة فعلاً، لا نلغيها (المال لا يعود إلا بقرار على السلسلة)
-    if (o.escrow_kind === 'contract' && await contractFunded(o)) return (await markFunded(o, 'chain')) || o;
+    // إيداع متأخر في العقد: الصفقة مموّلة فعلاً، لا نلغيها (المال لا يعود إلا بقرار على السلسلة).
+    // تعذّر قراءة السلسلة = لا إلغاء الآن (وإلا يُلغى طلب قروشه في العقد)، نعيد المحاولة في الطلب التالي
+    if (o.escrow_kind === 'contract') {
+      const d = await contractDeal(o);
+      if (d === null) return o;
+      if (d) return (await markFunded(o, 'chain', d)) || o;
+    }
     // قبل الإلغاء نسأل OxaPay: إيداع وصل ولم يصل إشعاره = يُعلَّم مموّلاً بدل إلغاء طلب فيه أموال البائع.
     // تعذّر السؤال = لا إلغاء الآن (نعيد المحاولة في الطلب التالي) حتى لا يعلق إيداع بلا استرجاع
     if (o.deposit_track_id) {
@@ -294,6 +363,9 @@ function publicOrder(o: Record<string, any>, offer: Record<string, any> | null, 
   }
   if (o.status === 'paid') out.release_deadline = releaseDeadline(o.paid_at);
   if (!ADMINS.includes(viewer)) delete out.payout_error;
+  // التواقيع المحفوظة للخادم وحده (لإعادة الإرسال)، لا تُعرض
+  delete out.escrow_paid_sig; delete out.escrow_release_sig; delete out.escrow_cancel_sig;
+  if (o.escrow_kind === 'contract' && o.status === 'funded' && o.escrow_paid_sig) out.escrow_paid_pending = true;
   out.buyer_receives = L.buyerReceives(o.amount_usdt, o.fee_usdt);
   if (o.escrow_kind === 'contract') try { out.escrow = ESC.publicInfo(o); } catch { /* عنوان غير صالح: لا نعرض بيانات العقد */ }
   out.pay_method = o.pay_method || 'bankak';
@@ -850,8 +922,10 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     let o = await expireStale(o0);
 
     if (action === 'order.refresh' && o.status === 'awaiting_deposit' && o.escrow_kind === 'contract') {
-      if (await contractFunded(o)) o = (await markFunded(o, 'chain')) || o;
+      const d = await contractDeal(o); if (d) o = (await markFunded(o, 'chain', d)) || o;
     }
+    // «دفعت» موقّع ومحفوظ ولم يصل السلسلة بعد: نعيد إرساله مع كل فتح للطلب (والجدولة كل دقيقة تفعل نفس الشيء)
+    if (o.escrow_kind === 'contract' && o.status === 'funded' && o.escrow_paid_sig) o = (await relayPaid(o)) || o;
     if (action === 'order.refresh' && o.status === 'awaiting_deposit' && o.deposit_track_id) {
       // احتياط إن تأخر إشعار OxaPay: نسأل عن حالة الإيداع مباشرة
       const info = await paymentInfo(o.deposit_track_id).catch(() => null);
@@ -867,12 +941,21 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       let ePlan: any = null;
       if (o.escrow_kind === 'contract') {
         ePlan = await ESC.plan(o, role, String(p.action), String(p.sig || ''));
+        // توقيع الطرف (بعد التحقق منه في plan) يُحفظ قبل أي إرسال: لو المُمرِّر أو الشبكة فشلوا، نعيد الإرسال به بدون المستخدم
+        const col = ePlan.when !== 'none' && (ePlan.signer === 'buyer' || ePlan.signer === 'seller') && ePlan.sig === String(p.sig || '') ? EL.sigColumn(ePlan.fn) : null;
+        if (col) { await db.from('orders').update({ [col]: ePlan.sig }).eq('id', o.id); (o as any)[col] = ePlan.sig; }
         if (ePlan.when === 'pre') {
-          try { await ESC.exec(o, ePlan); } catch (e) { console.log('escrow pre failed', o.id, String((e as Error)?.message || e).slice(0, 160)); throw new Error('CHAIN_BUSY'); }
+          try { await ESC.exec(o, ePlan); await relayerLowAlert(); }
+          catch (e) {
+            console.log('escrow pre failed', o.id, String((e as Error)?.message || e).slice(0, 160));
+            await audit(o.id, me, 'mark_paid_chain_pending', { error: String((e as Error)?.message || e).slice(0, 200) }).catch(() => {});
+            await pushTo(ADMINS, '«دفعت» ما اتسجّل على الشبكة', 'توقيع المشتري محفوظ وبنعيد إرساله كل دقيقة. لو المشكلة رصيد المُمرِّر اشحنه من لوحة المشرف ← المالية والعقد', 'admin', 'paid-pending-' + o.id);
+            throw new Error('CHAIN_PAID_SAVED');
+          }
         }
       }
       // F4: استرداد إيداع وصل لطلب ملغى. بلا إيداع مؤكد في OxaPay لهذا الطلب = رفض قبل تغيير الحالة (لا refund_failed وهمي)
-      if (role === 'admin' && p.action === 'admin_refund' && o.status === 'cancelled') {
+      if (role === 'admin' && p.action === 'admin_refund' && o.status === 'cancelled' && o.escrow_kind !== 'contract') {
         if (!o.deposit_track_id) throw new Error('NO_DEPOSIT');
         const info = await paymentInfo(o.deposit_track_id).catch(() => null);
         if (!info) throw new Error('DEPOSIT_CHECK_FAILED');
@@ -893,7 +976,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
         let d: any = null;
         try { d = await ESC.readDeal(EL.dealIdOf(o.id, o.seller_payout)); } catch { throw new Error('DEPOSIT_CHECK_FAILED'); }
         if (d && (d.state === EL.STATE.Open || d.state === EL.STATE.Paid)) {
-          if (EL.dealMatches(d, EL.dealTerms(o as any))) { await markFunded(o, 'chain'); await audit(o.id, me, 'cancel_blocked_funded', { escrow: 'contract' }); throw new Error('DEPOSIT_ARRIVED'); }
+          if (EL.dealMatches(d, EL.dealTerms(o as any))) { await markFunded(o, 'chain', d); await audit(o.id, me, 'cancel_blocked_funded', { escrow: 'contract' }); throw new Error('DEPOSIT_ARRIVED'); }
           throw new Error('ESCROW_MISMATCH');
         }
       }
@@ -911,13 +994,15 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       if (role !== 'admin' && p.action === 'cancel') await bumpCancel(me);
       // إلغاء المشتري بعد الإيداع: يُسجَّل حدثاً مستقلاً يعدّه حد BUYER_CANCEL_LIMIT عند فتح طلب جديد
       if (role === 'buyer' && p.action === 'cancel' && tr.refund) await audit(o.id, me, 'buyer_cancel_funded', { amount: o.amount_usdt });
-      if (role === 'admin' && p.action === 'admin_refund' && o.status === 'disputed') {
-        const { data: s } = await db.from('profiles').select('disputes_lost').eq('address', o.buyer).single();
-        if (s) await db.from('profiles').update({ disputes_lost: s.disputes_lost + 1 }).eq('address', o.buyer);
-      }
-      if (role === 'admin' && p.action === 'admin_release' && o.status === 'disputed') {
-        const { data: s } = await db.from('profiles').select('disputes_lost').eq('address', o.seller).single();
-        if (s) await db.from('profiles').update({ disputes_lost: s.disputes_lost + 1 }).eq('address', o.seller);
+      // خسارة نزاع: تُحسب على الخاسر، ويُقيَّد تلقائياً من فتح طلبات جديدة (7 أيام، ثم 30، ثم سنة)
+      if (role === 'admin' && o.status === 'disputed' && (p.action === 'admin_refund' || p.action === 'admin_release')) {
+        const loser = p.action === 'admin_refund' ? o.buyer : o.seller;
+        const { data: s } = await db.from('profiles').select('disputes_lost,restricted_until').eq('address', loser).single();
+        if (s) {
+          const lost = s.disputes_lost + 1, until = EL.autoRestrictUntil(lost, Date.now(), s.restricted_until);
+          await db.from('profiles').update({ disputes_lost: lost, restricted_until: until, restrict_reason: 'خسارة نزاع في صفقة P2P' }).eq('address', loser);
+          await audit(o.id, me, 'auto_restrict', { who: loser, disputes_lost: lost, until });
+        }
       }
       if (tr.marked) { // تسجيل يدوي بلا دفع: نُكمل المحاسبة كما لو أن settle نجح
         await audit(o.id, me, 'admin_marked_' + tr.to, { prev_status: o.status, prev_error: o.payout_error || null, payout_track_id: String(p.payout_track_id || '').slice(0, 80) || null });
@@ -1027,6 +1112,12 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     await audit(null, me, 'pause_set', v);
     return v;
   }
+  // المُمرِّر: العنوان والرصيد لكرت العقد. الشحن من محفظة الأدمن في التطبيق (توقيع المشرف)، لا من الخادم
+  if (action === 'admin.escrow.relayer') {
+    let r = null;
+    try { r = await ESC.relayerInfo(); } catch { throw new Error('BALANCE_CHECK_FAILED'); }
+    return { relayer: r };
+  }
   if (action === 'admin.cfg.get') {
     return { fee_bps: FEE_BPS, min_usdt: MIN_TRADE, max_window: MAX_WINDOW, limits: CFG_LIMITS, env: { fee_bps: ENV_FEE_BPS, min_usdt: ENV_MIN_TRADE } };
   }
@@ -1094,6 +1185,9 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const { v } = B.build({ ...p, push: false, hours: 6 }, Date.now(), 'test-' + crypto.randomUUID().slice(0, 4));
     const t = await bcTokens('me', me);
     if (!t.tokens.length) throw new Error('NO_DEVICE');
+    // تأخير اختياري (حتى 15 ث) ليقفل المشرف التطبيق: أندرويد ما بيعرض الإشعار في الشريط والتطبيق مفتوح
+    const wait = Math.min(15, Math.max(0, Math.floor(Number(p.delay) || 0)));
+    if (wait) await new Promise((r) => setTimeout(r, wait * 1000));
     return { ...(await bcPush(t.tokens, B.pushText(v.title, v.body), v.level, v.id)), devices: t.tokens.length };
   }
   // طرق الدفع: المشرف يشغّل ويقفل كل طريقة. الطلبات القائمة تكمل بطريقتها
@@ -1275,9 +1369,10 @@ async function gatewayStats() {
 }
 
 // يُستدعى من هنا ومن oxapay-webhook عبر order.refresh
-async function markFunded(o: Record<string, any>, by = 'oxapay') {
+async function markFunded(o: Record<string, any>, by = 'oxapay', chainDeal: EL.ChainDeal | null = null) {
   const { data: off } = await db.from('offers').select('pay_window_min').eq('id', o.offer_id).single();
-  const deadline = new Date(Date.now() + (off?.pay_window_min || 15) * 60000).toISOString();
+  // طلب العقد: مهلتنا لا تتجاوز مهلة العقد على السلسلة (تبدأ من الإيداع لا من معرفتنا به)
+  const deadline = new Date(EL.payDeadlineMs(Date.now(), off?.pay_window_min || 15, chainDeal)).toISOString();
   const { data } = await db.from('orders').update({ status: 'funded', funded_at: new Date().toISOString(), pay_deadline: deadline })
     .eq('id', o.id).eq('status', 'awaiting_deposit').select().maybeSingle();
   if (data) await audit(o.id, by, 'funded_by_poll');
@@ -1287,6 +1382,12 @@ async function markFunded(o: Record<string, any>, by = 'oxapay') {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return fail('METHOD', 405);
+  // الجدولة: بنفس سر الجدولة المستخدم في push-watch وmonitor
+  if (new URL(req.url).pathname.endsWith('/cron')) {
+    const { data: c } = await db.from('push_cfg').select('v').eq('k', 'cron_secret').maybeSingle();
+    if (!secretOk(req.headers.get('x-cron'), String(c?.v || ''))) return new Response('forbidden', { status: 403 });
+    try { return json(await escrowCron()); } catch (e) { console.log('cron', String((e as Error)?.message || e).slice(0, 160)); return json({ ok: false }); }
+  }
   // أكبر طلب مشروع: إيصال أو صورة هوية (2 MB) بترميز base64. ما فوق 5 MB يُرفض قبل قراءته
   if (Number(req.headers.get('content-length') || 0) > 5_242_880) return fail('PAYLOAD_TOO_LARGE', 413);
   try {
