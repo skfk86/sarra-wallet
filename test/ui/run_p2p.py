@@ -75,6 +75,7 @@ async def handler(route):
     if p['days']>0 and len(p.get('reason','').strip())<3: return await err('REASON_REQUIRED')
     st['u2r']='2099-01-01T00:00:00Z' if p['days']>0 else None; st['u2rr']=p.get('reason') if p['days']>0 else None; return await ok({'ok':True})
   if a=='admin.queue': return await ok({'orders':[]})
+  if a=='admin.escrow.relayer': return await ok({'relayer':{'address':'0x5c22'+'ab'*18,'bnb_wei':'680700712500000','low_wei':'1000000000000000','low':True}})
   if a=='offer.create':
     st['last_offer']=dict(p)
     if st['profile']['verify_status']!='approved': return await err('VERIFY_REQUIRED')
@@ -410,6 +411,10 @@ async def main():
     await pg.click('#adm-pause-p2p'); await pg.wait_for_timeout(500)
     assert await pg.get_attribute('#adm-pause-p2p','aria-checked')=='false' and st['pause']=={'p2p':False,'pay':False}; step('لوحة الأدمن: إيقاف P2P بتأكيد، وإعادة تشغيله بضغطة')
     await no_overflow('لوحة الأدمن')
+    await pg.click('#adm-nav [data-go-sec="fin"]'); await pg.wait_for_timeout(800)
+    rk=await pg.inner_text('#adm-relay-kv'); assert '0.00068 BNB' in rk and '0x5c22' in rk, rk
+    fb=await pg.evaluate("(()=>{const r=document.getElementById('adm-relay-fund').getBoundingClientRect();return [r.left,r.right,innerWidth]})()"); assert fb[0]>=0 and fb[1]<=fb[2], fb
+    await no_overflow('المالية والعقد: عنوان المُمرِّر الطويل لا يوسّع الشاشة، والرصيد وزر «اشحن» ظاهرين')
     assert await pg.inner_text('#adm-earn-com')=='12.75'; step('أرباح العمولات: 30 يوماً افتراضياً')
     gw=await pg.inner_text('#adm-gw'); assert await pg.inner_text('#adm-gw-earned')=='8.5' and '3.25' in gw and '120.000777' in gw and '119' in gw and '7.5' in gw and 'ديون هامش السماح' in gw and 'التجار المسجّلون\t5' in gw.replace('\n','\t') and 'تجار باعوا (30 يوماً)\t2' in gw.replace('\n','\t') and 'فواتير مدفوعة (30 يوماً)\t14' in gw.replace('\n','\t'), gw; step('ملخص بوابة الدفع للأدمن: المكتسب منفصل عما وصلك ورصيد التجار')
     await pg.evaluate('window.__core.hide(true)'); assert await pg.inner_text('#adm-gw-earned')=='••••' and '120' not in await pg.inner_text('#adm-gw'); await pg.evaluate('window.__core.hide(false)'); assert await pg.inner_text('#adm-gw-earned')=='8.5'; step('إخفاء الأرصدة يُخفي أرقام البوابة فوراً والشاشة مفتوحة')

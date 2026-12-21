@@ -120,7 +120,7 @@ dl.kv{margin:0;display:flex;flex-direction:column}
 dl.kv div{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--div)}
 dl.kv div:last-child{border-bottom:0}
 dl.kv dt{color:var(--mu);font-size:14px}
-dl.kv dd{margin:0;font-size:14px;font-weight:600;text-align:left}
+dl.kv dd{margin:0;font-size:14px;font-weight:600;text-align:left;min-width:0;overflow-wrap:anywhere}
 .toast{pointer-events:none;position:fixed;bottom:calc(max(env(safe-area-inset-bottom), var(--safe-area-inset-bottom, 0px)) + 90px);left:50%;transform:translateX(-50%) translateY(20px);background:var(--tx);color:var(--bg);padding:12px 20px;border-radius:999px;font-size:14px;opacity:0;transition:all .25s;z-index:99;max-width:90vw;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 .toast.error{background:var(--danger-bg);color:var(--danger-tx)}
@@ -1442,3 +1442,5 @@ html.drawer-open,html.drawer-open body{overflow:hidden;overscroll-behavior:none}
 .pm-need[hidden]{display:none}
 .pm-need span{font-size:12.5px;line-height:1.7;color:var(--tx2)}
 .pm-need .btn{margin-top:4px;height:44px}
+/* 1.0.22: أي عنصر أعرض من الشاشة ما بيوسّع الصفحة. بدون ده الصفحة بتنزلق جانبياً، وواجهة أندرويد بتصغّر التطبيق كله ليسع العنصر فيظهر أضيق من الشاشة */
+html,body{overflow-x:clip;max-width:100%}
