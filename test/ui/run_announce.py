@@ -5,10 +5,13 @@ S=sys.argv[1]
 BODY="# ليه؟\nنغيّر نظام الضمان إلى **عقد ذكي**.\n\n- الإعلانات متوقفة مؤقتاً\n- الصفقات المفتوحة تكمل\n- رصيدك ما بتأثر"
 st={'bc':None,'me':None}
 async def handler(route):
-  b=json.loads(route.request.post_data or '{}')
-  if 'action' in b: a,p=b['action'],b
-  else: m=json.loads(b['message']); a,p=m['action'],m['params']; st['me']=m['address']
   ok=lambda d: route.fulfill(status=200,json=d)
+  # طلبات أخرى للخادم الوهمي (غير دالة p2p، أو بلا جسم): رد فارغ
+  if '/functions/v1/p2p' not in route.request.url or not route.request.post_data: return await ok({})
+  b=json.loads(route.request.post_data)
+  if 'action' in b: a,p=b['action'],b
+  elif 'message' in b: m=json.loads(b['message']); a,p=m['action'],m['params']; st['me']=m['address']
+  else: return await ok({})
   if a=='broadcast.get': return await ok({'broadcast':st['bc']})
   if a=='me': return await ok({'profile':{'address':st['me'],'nickname':'مشرف','verify_status':'approved'},'is_admin':True,'fee_bps':50,'min_trade':10,'rate':{'sdg_per_usdt':2700,'band_pct':3},'range':{'min':2619,'max':2781}})
   if a=='admin.broadcast.count': st['count']=p['target']; return await ok({'users':87,'devices':112})
