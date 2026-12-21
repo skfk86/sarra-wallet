@@ -35,6 +35,17 @@ async function pushTo(addrs: string[], title: string, body: string, kind: string
     console.log('push-to', kind, 'sent=' + res.filter((r) => r === 'ok').length + '/' + res.length);
   } catch (e) { console.log('push-to error', String((e as Error)?.message || e).slice(0, 120)); }
 }
+// تنبيه المشرفين عند نقص BNB المُمرِّر (مرة كل 12 ساعة على الأكثر). الفشل لا يؤثر على الصفقة
+async function relayerLowAlert() {
+  try {
+    const r = await ESC.relayerInfo(); if (!r || !r.low) return;
+    const { data } = await db.from('settings').select('value').eq('key', 'relayer_low_alert').maybeSingle();
+    const at = Number((data?.value as any)?.at || 0);
+    if (Date.now() - at < 12 * 3600000) return;
+    await db.from('settings').upsert({ key: 'relayer_low_alert', value: { at: Date.now(), bnb_wei: r.bnb_wei }, updated_at: new Date().toISOString() });
+    await pushTo(ADMINS, 'رصيد المُمرِّر قليل', 'غاز عقد الضمان قرّب يخلص. افتح لوحة المشرف ← المالية والعقد واشحن المُمرِّر من محفظة الأدمن', 'admin', 'relayer-low');
+  } catch (e) { console.log('relayer check', String((e as Error)?.message || e).slice(0, 120)); }
+}
 // ===== رسائل المشرف: أجهزة الفئة المختارة ثم الإرسال على دفعات =====
 async function allRows<T>(q: (from: number, to: number) => PromiseLike<{ data: T[] | null }>): Promise<T[]> {
   const out: T[] = [];
@@ -234,7 +245,7 @@ async function settleContract(order: Record<string, any>, kind: 'release' | 'ref
   const done = kind === 'release' ? 'released' : 'refunded';
   const failed = kind === 'release' ? 'release_failed' : 'refund_failed';
   let hash: string | null;
-  try { if (!ePlan || ePlan.when !== 'settle') throw new Error('CHAIN: NO_PLAN'); hash = await ESC.exec(order, ePlan); }
+  try { if (!ePlan || ePlan.when !== 'settle') throw new Error('CHAIN: NO_PLAN'); hash = await ESC.exec(order, ePlan); await relayerLowAlert(); }
   catch (e) {
     const m = String((e as Error).message);
     await db.from('orders').update({ status: failed, payout_error: ((m.startsWith('CHAIN:') ? '' : 'UNKNOWN_RESULT: ') + m).slice(0, 300) }).eq('id', order.id).eq('status', busy);
@@ -868,7 +879,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       if (o.escrow_kind === 'contract') {
         ePlan = await ESC.plan(o, role, String(p.action), String(p.sig || ''));
         if (ePlan.when === 'pre') {
-          try { await ESC.exec(o, ePlan); } catch (e) { console.log('escrow pre failed', o.id, String((e as Error)?.message || e).slice(0, 160)); throw new Error('CHAIN_BUSY'); }
+          try { await ESC.exec(o, ePlan); await relayerLowAlert(); } catch (e) { console.log('escrow pre failed', o.id, String((e as Error)?.message || e).slice(0, 160)); throw new Error('CHAIN_BUSY'); }
         }
       }
       // F4: استرداد إيداع وصل لطلب ملغى. بلا إيداع مؤكد في OxaPay لهذا الطلب = رفض قبل تغيير الحالة (لا refund_failed وهمي)
@@ -1026,6 +1037,12 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     pauseAt = 0; // هذه النسخة تقرأ الحالة الجديدة فوراً، والبقية خلال 15 ث
     await audit(null, me, 'pause_set', v);
     return v;
+  }
+  // المُمرِّر: العنوان والرصيد لكرت العقد. الشحن من محفظة الأدمن في التطبيق (توقيع المشرف)، لا من الخادم
+  if (action === 'admin.escrow.relayer') {
+    let r = null;
+    try { r = await ESC.relayerInfo(); } catch { throw new Error('BALANCE_CHECK_FAILED'); }
+    return { relayer: r };
   }
   if (action === 'admin.cfg.get') {
     return { fee_bps: FEE_BPS, min_usdt: MIN_TRADE, max_window: MAX_WINDOW, limits: CFG_LIMITS, env: { fee_bps: ENV_FEE_BPS, min_usdt: ENV_MIN_TRADE } };

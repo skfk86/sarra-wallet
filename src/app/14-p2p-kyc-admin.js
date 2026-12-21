@@ -1113,6 +1113,36 @@
       b.hidden = !r.canAccept;
     } catch (e) { kv(dl, 'الحالة', 'تعذّرت القراءة من الشبكة. حاول لاحقاً'); }
   }
+  // المُمرِّر: العنوان والرصيد من الخادم، والشحن من محفظة الأدمن بتوقيعه هو (الخادم لا يملك مفتاحها)
+  var RELAY = null;
+  function bnbOf(wei) { var w = BigInt(wei || '0'); return (Number(w / 1000000000000n) / 1e6).toFixed(5); }
+  async function admRelayLoad() {
+    var box = $('adm-relay'), dl = $('adm-relay-kv'), st = $('adm-relay-st'); if (!box) return;
+    RELAY = null;
+    try {
+      var r = (await p2p('admin.escrow.relayer')).relayer;
+      if (!r) { box.hidden = true; return; }
+      RELAY = r; box.hidden = false; dl.textContent = '';
+      kv(dl, 'العنوان', r.address, true);
+      kv(dl, 'الرصيد', bnbOf(r.bnb_wei) + ' BNB');
+      st.textContent = r.low ? 'الرصيد قليل: اشحن' : 'كافي';
+      st.style.color = r.low ? 'var(--err)' : 'var(--ac)';
+      $('adm-relay-fund').disabled = !(core.evmSend);
+    } catch (e) { box.hidden = false; dl.textContent = ''; kv(dl, 'الحالة', 'تعذّرت قراءة الرصيد. حاول لاحقاً'); st.textContent = ''; }
+  }
+  $('adm-relay-fund').onclick = async function () {
+    var b = this; if (!RELAY || !core.evmSend) return;
+    var amt = String($('adm-relay-amt').value || '').trim(), n = Number(amt);
+    if (!(n > 0) || n > 0.05) { toast('اكتب كمية بين 0 و 0.05 BNB', true); return; }
+    if (!(await askConfirm('ترسل ' + amt + ' BNB من محفظتك هذه على BNB Chain إلى المُمرِّر:\n' + RELAY.address + '\n\nرسوم الشبكة عليك (أقل من سنت). التحويل ما بيترجع.', false, 'اشحن', 'رجوع'))) return;
+    var to = RELAY.address;
+    authorize('شحن المُمرِّر ' + amt + ' BNB', async function () {
+      busyBtn(b, true, 'جارٍ الإرسال…');
+      try { await core.evmSend('bsc', 'BNB', to, amt); toast('أُرسل ' + amt + ' BNB للمُمرِّر'); }
+      catch (e) { toast(WalletCore.errorText(e), true); }
+      busyBtn(b, false); setTimeout(admRelayLoad, 4000);
+    });
+  };
   $('adm-esc-accept').onclick = function () {
     var b = this;
     authorize('قبول ملكية عقد الضمان', async function () {
@@ -1125,7 +1155,7 @@
   async function admPauseLoad() {
     try { var r = await p2p('admin.pause.get'); ADM_PAUSE = { p2p: !!r.p2p, pay: !!r.pay }; admPauseShow(); } catch (e) {}
     if (state.p2p.loadCfgForm) state.p2p.loadCfgForm();
-    admEscLoad();
+    admEscLoad(); admRelayLoad();
   }
   ['p2p', 'pay'].forEach(function (k) {
     $('adm-pause-' + k).onclick = async function () {

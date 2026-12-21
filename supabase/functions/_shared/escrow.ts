@@ -21,6 +21,15 @@ function contract() {
   }
   return _c;
 }
+// المُمرِّر (محفظة الغاز): عنوانه ورصيده من BNB للوحة المشرف. يُشحن من محفظة الأدمن في التطبيق، والخادم لا يملك مفتاحها.
+export const RELAYER_LOW_WEI = 1_000_000_000_000_000n; // 0.001 BNB ≈ 25 عملية تقريباً
+export async function relayerInfo(): Promise<{ address: string; bnb_wei: string; low_wei: string; low: boolean } | null> {
+  const key = env('ESCROW_RELAYER_KEY');
+  if (!key || !CFG.contract) return null;
+  const address = new Wallet(key).address;
+  const bal = BigInt(await new JsonRpcProvider(CFG.rpc, CFG.chainId, { staticNetwork: true }).getBalance(address));
+  return { address, bnb_wei: bal.toString(), low_wei: RELAYER_LOW_WEI.toString(), low: bal < RELAYER_LOW_WEI };
+}
 // سقف الصفقة في العقد (المبلغ + الرسوم، 18 خانة)، مخزّن 10 دقائق. تعذّر القراءة = null فلا نستخدم العقد لهذا الطلب
 let _max: { v: bigint; at: number } | null = null;
 export async function maxDeal(): Promise<bigint | null> {

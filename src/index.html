@@ -737,6 +737,14 @@
     <div class="row between"><h2 style="font-size:16px">عقد الضمان</h2><span class="muted" style="font-size:12px">BNB Chain</span></div>
     <dl class="kv" style="margin:0" id="adm-esc-kv"></dl>
     <button class="btn btn-primary" id="adm-esc-accept" hidden>قبول ملكية العقد</button>
+    <div id="adm-relay" hidden>
+      <div style="display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:10px">
+        <div class="row between"><b style="font-size:14px">المُمرِّر (غاز الصفقات)</b><span id="adm-relay-st" style="font-size:12px"></span></div>
+        <dl class="kv" style="margin:0" id="adm-relay-kv"></dl>
+        <div class="row" style="gap:8px;align-items:center"><div class="field" style="flex:1"><input id="adm-relay-amt" inputmode="decimal" value="0.002" aria-label="كمية BNB للشحن" style="direction:ltr"><span class="muted">BNB</span></div><button class="btn btn-primary" id="adm-relay-fund" style="flex-shrink:0">اشحن</button></div>
+        <small class="muted" style="font-size:11.5px;line-height:1.7">المُمرِّر بيدفع غاز «دفعت» والتحرير والإلغاء، وما عندو أي صلاحية على قروش الصفقات. الشحن بيمشي من محفظتك دي بعد تأكيدك، والخادم ما عندو مفتاحها. لما الرصيد يقل عن 0.001 BNB بيوصلك إشعار.</small>
+      </div>
+    </div>
     <small class="muted" style="font-size:11.5px;line-height:1.7">الملكية ما بتحرّك قروش الصفقات. بيها بس توقف فتح صفقات جديدة، وتغيّر السقف وعنوان الرسوم، وتقترح مشرف جديد بمهلة يومين. القبول معاملة واحدة من محفظتك، ورسومها بعملة BNB.</small>
   </div>
   </div>
