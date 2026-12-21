@@ -119,7 +119,7 @@
         if (v.change_from && v.change_from !== v.bankak_account) c.appendChild(el('span', 'font-size:12px;font-weight:700;color:var(--warn)', 'حساب بنكك يتغيّر من ' + v.change_from + ' إلى ' + (v.bankak_account || '—') + ' (الرفض يعيد الحساب القديم)'));
         else if (v.change_from) c.appendChild(el('span', 'font-size:12px;font-weight:700;color:var(--warn)', 'تعديل بيانات حساب موثّق (الرفض يعيد البيانات القديمة)'));
         var tbl = el('div', 'display:grid;gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden');
-        [['الاسم الكامل', v.full_name, false], ['رقم الهاتف', v.phone, true], ['حساب بنكك', v.bankak_account || 'لم يُضف بعد', !!v.bankak_account], ['اسم السوق', v.nickname || '—', false], ['المحفظة', v.address, true]].forEach(function (r, i) {
+        [['الاسم الكامل', v.full_name, false], ['رقم الهاتف', v.phone, true], ['اسم السوق', v.nickname || '—', false], ['المحفظة', v.address, true]].forEach(function (r, i) {
           var row = el('div', 'display:flex;align-items:center;gap:8px;padding:10px 12px' + (i ? ';border-top:1px solid var(--line)' : ''));
           var col = el('div', 'flex:1;min-width:0;display:grid;gap:2px');
           col.appendChild(el('span', 'font-size:11px;color:var(--mu)', r[0]));
@@ -131,7 +131,7 @@
         c.appendChild(tbl);
         if (v.dups && v.dups.length) {
           var banned = v.dups.some(function (d) { return d.banned; });
-          c.appendChild(el('span', 'font-size:12px;font-weight:700;color:var(--err)', '⚠️ نفس رقم الهاتف أو حساب بنكك مستخدم في ' + v.dups.length + ' محفظة أخرى' + (banned ? '، منها محفظة محظورة' : '') + '. قد يكون شخصاً يفتح حسابات متعددة أو ينتحل هوية غيره: ' + v.dups.map(function (d) { return d.address.slice(0, 6) + '…' + d.address.slice(-4) + (d.banned ? ' (محظورة)' : d.verified ? ' (موثّقة)' : ''); }).join('، ')));
+          c.appendChild(el('span', 'font-size:12px;font-weight:700;color:var(--err)', '⚠️ نفس رقم الهاتف أو الحساب مستخدم في ' + v.dups.length + ' محفظة أخرى' + (banned ? '، منها محفظة محظورة' : '') + '. قد يكون شخصاً يفتح حسابات متعددة أو ينتحل هوية غيره: ' + v.dups.map(function (d) { return d.address.slice(0, 6) + '…' + d.address.slice(-4) + (d.banned ? ' (محظورة)' : d.verified ? ' (موثّقة)' : ''); }).join('، ')));
         }
         if (v.image_url) {
           c.appendChild(el('span', 'font-size:12px;color:var(--mu)', 'صورة الهوية: قارن الاسم فيها بالاسم أعلاه. المس الصورة لتكبيرها'));

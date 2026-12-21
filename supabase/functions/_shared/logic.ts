@@ -677,13 +677,17 @@ export function ownedMethods(profile: { bankak_account?: unknown; pay_methods?: 
 }
 // طرق الإعلان: من المفعّلة فقط. إعلان البيع: من طرق البائع نفسه (يستلم عليها). إعلان الشراء: الطرق التي يدفع بها صاحبه.
 // تطبيق قديم لا يرسل الطرق = بنكك كما كان
+// قرار المالك (21 ديسمبر): لا إعلان (بيع ولا شراء) بدون حساب دفع محفوظ، وكل طريقة في الإعلان لازم يكون صاحبه حافظ حسابه فيها
+// (البائع يستلم عليها، والمشتري يدفع منها ويطابق البائع اسمه ورقمه)
 export function offerPayMethods(req: unknown, side: string, on: string[], owned: string[]): string[] {
-  if (req == null) return ['bankak'];
+  void side;
+  if (!owned.length) throw new Error('PAY_METHOD_NOT_SAVED');
+  if (req == null) { if (!owned.includes('bankak')) throw new Error('PAY_METHOD_NOT_SAVED'); return ['bankak']; }
   if (!Array.isArray(req)) throw new Error('BAD_PAY_METHOD');
   const list = PAY_METHOD_IDS.filter((m) => req.includes(m));
   if (!list.length || list.length !== new Set(req).size) throw new Error(list.length ? 'BAD_PAY_METHOD' : 'NO_PAY_METHOD');
   if (list.some((m) => !on.includes(m))) throw new Error('PAY_METHOD_OFF');
-  if (side === 'sell' && list.some((m) => !owned.includes(m))) throw new Error('PAY_METHOD_NOT_SAVED');
+  if (list.some((m) => !owned.includes(m))) throw new Error('PAY_METHOD_NOT_SAVED');
   return list;
 }
 // طريقة الطلب: من طرق الإعلان المفعّلة. تطبيق قديم لا يرسلها = بنكك إن كان الإعلان يقبله

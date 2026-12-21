@@ -577,8 +577,12 @@ t('طرق الدفع: المفعّلة، المحفوظة، طرق الإعلا�
   assert.deepEqual(L.offerPayMethods(undefined, 'sell', on, ['bankak']), ['bankak']); // تطبيق قديم
   assert.deepEqual(L.offerPayMethods(['bravo', 'bankak'], 'sell', on, ['bankak', 'bravo']), ['bankak', 'bravo']);
   assert.throws(() => L.offerPayMethods(['bravo'], 'sell', on, ['bankak']), /PAY_METHOD_NOT_SAVED/);
-  assert.deepEqual(L.offerPayMethods(['bravo'], 'buy', on, []), ['bravo']); // المشتري يدفع بها، لا يستلم
-  assert.throws(() => L.offerPayMethods(['fawry'], 'buy', on, []), /PAY_METHOD_OFF/);
+  assert.throws(() => L.offerPayMethods(['bravo'], 'buy', on, []), /PAY_METHOD_NOT_SAVED/); // قرار 21 ديسمبر: إعلان الشراء أيضاً يحتاج حساباً محفوظاً
+  assert.deepEqual(L.offerPayMethods(['bravo'], 'buy', on, ['bravo']), ['bravo']);
+  assert.throws(() => L.offerPayMethods(['bankak', 'bravo'], 'buy', on, ['bravo']), /PAY_METHOD_NOT_SAVED/);
+  assert.throws(() => L.offerPayMethods(undefined, 'sell', on, []), /PAY_METHOD_NOT_SAVED/); // تطبيق قديم بلا حسابات
+  assert.throws(() => L.offerPayMethods(undefined, 'sell', on, ['bravo']), /PAY_METHOD_NOT_SAVED/);
+  assert.throws(() => L.offerPayMethods(['fawry'], 'buy', on, ['fawry']), /PAY_METHOD_OFF/);
   assert.throws(() => L.offerPayMethods([], 'sell', on, ['bankak']), /NO_PAY_METHOD/);
   assert.equal(L.pickPayMethod(undefined, ['bankak', 'bravo'], on), 'bankak');
   assert.equal(L.pickPayMethod('bravo', ['bankak', 'bravo'], on), 'bravo');

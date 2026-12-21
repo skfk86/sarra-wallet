@@ -1438,3 +1438,7 @@ html.drawer-open,html.drawer-open body{overflow:hidden;overscroll-behavior:none}
 #adm-bc-tg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 #adm-bc-tg .chip{height:auto;min-height:40px;padding:6px 8px;line-height:1.35;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
 #adm-bc-tg .adm-tg-n{margin:0}
+.pm-need{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:14px;background:var(--warn-bg);border:1px solid var(--warn-bd);color:var(--warn)}
+.pm-need[hidden]{display:none}
+.pm-need span{font-size:12.5px;line-height:1.7;color:var(--tx2)}
+.pm-need .btn{margin-top:4px;height:44px}

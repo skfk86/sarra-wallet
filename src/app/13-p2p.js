@@ -722,10 +722,13 @@
     vals.max_usdt = vals.amount_usdt; // لا حقل «أكبر صفقة»: الطرف الآخر يأخذ ما بين أقل صفقة والكمية كلها
     // رقم ملتبس مثل «2,5»: نشرح السبب بدل إرسال 0 للخادم فيرفضه برسالة عامة
     if (bad) { $('new-err').textContent = WalletCore.errorText(bad); $('new-err').hidden = false; btn.disabled = false; return; }
+    // لا إعلان بدون حساب دفع محفوظ في كل طريقة مختارة (الخادم يرفضه أيضاً)
+    var own = myOwned(), pms = state.p2p.newPm || [];
+    if (!pms.length || pms.some(function (m) { return own.indexOf(m) < 0; })) { $('new-err').textContent = own.length ? 'اختر طريقة دفع محفوظة عندك، أو أضف حسابك في الطريقة دي أولاً' : 'أضف حساب دفع أولاً (بنكك أو برافو أو أوكاش أو فوري) عشان تقدر تنشر إعلان'; $('new-err').hidden = false; btn.disabled = false; if (!own.length) $('new-pm-need').scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
     try {
       await p2p('offer.create', {
         price_sdg: vals.price_sdg, amount_usdt: vals.amount_usdt, min_usdt: vals.min_usdt, max_usdt: vals.max_usdt,
-        pay_window_min: state.p2p.win, side: state.p2p.newSide, network: state.p2p.newNet, pay_methods: state.p2p.newPm || ['bankak']
+        pay_window_min: state.p2p.win, side: state.p2p.newSide, network: state.p2p.newNet, pay_methods: pms
       });
       state.p2p.cache = {}; toast('تم نشر الإعلان');
       state.p2p.tab = 'mine';
