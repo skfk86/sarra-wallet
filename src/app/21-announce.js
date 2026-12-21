@@ -84,7 +84,18 @@
     var go = function (k) { if (core.isUnlocked()) { if (!$('ann-sheet').classList.contains('show')) annOpen(bcCur, true); } else if (k < 120) setTimeout(function () { go(k + 1); }, 700); };
     setTimeout(function () { go(0); }, 600);
   }
-  function annPushData(n) { var d = n && (n.data || (n.notification && n.notification.data)) || {}; return d.kind === 'bc' ? { id: /^[\w-]{1,32}$/.test(String(d.id || '')) ? String(d.id) : '' } : null; }
+  function annPushData(n) { var d = n && (n.data || (n.notification && n.notification.data)) || {}; var m = (n && n.notification) || n || {}; return d.kind === 'bc' ? { id: /^[\w-]{1,32}$/.test(String(d.id || '')) ? String(d.id) : '', title: String(m.title || ''), body: String(m.body || '') } : null; }
+  // إشعار المشرف وصل والتطبيق مفتوح: أندرويد ما بيعرضو في الشريط (التطبيق في الواجهة)، فنعرضو نحن.
+  // التجربة (test-…): نفس الإشعار في شريط الهاتف عبر إشعار محلي، عشان المشرف يشوف شكلو بالضبط. الرسالة الحقيقية: شريط/نافذة داخل التطبيق.
+  async function annForeground(bc) {
+    if (!/^test-/.test(bc.id)) return annFromPush(bc.id, false);
+    var LN = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.LocalNotifications;
+    try {
+      if (!LN) throw 0;
+      await LN.schedule({ notifications: [{ id: Math.floor(Date.now() / 1000) % 1e9, title: bc.title || 'صُرّة', body: bc.body || '', channelId: 'news', extra: { kind: 'bc', id: bc.id } }] });
+      toast('وصل إشعار التجربة لهاتفك. شوف شريط الإشعارات');
+    } catch (e) { toast('وصل إشعار التجربة: ' + (bc.title || 'صُرّة')); }
+  }
 
   // ===== لوحة المشرف: كتابة الرسالة =====
   var AD = { lv: 'info', show: ['banner'], push: false, tg: 'all', h: 24 };
@@ -92,7 +103,11 @@
   function admPick(groupId, attr, val) {
     document.querySelectorAll('#' + groupId + ' [data-' + attr + ']').forEach(function (x) { var on = x.getAttribute('data-' + attr) === String(val); x.classList.toggle('on', on); if (x.hasAttribute('role')) x.setAttribute('aria-checked', on ? 'true' : 'false'); });
   }
+  // تنبيه داخل اللوحة نفسها (بدل رسالة عائمة): يظهر تحت أزرار الظهور ثواني ويرجع الشرح العادي
+  var admHintT = 0;
+  function admShowHint(t) { var n = $('adm-bc-lv-note'); n.textContent = t; n.classList.add('warn'); clearTimeout(admHintT); admHintT = setTimeout(admShowSync, 3500); }
   function admShowSync() {
+    $('adm-bc-lv-note').classList.remove('warn');
     if (AD.lv === 'critical' && AD.show.indexOf('popup') < 0) AD.show.push('popup');
     document.querySelectorAll('#adm-bc-show [data-show]').forEach(function (x) { var on = AD.show.indexOf(x.dataset.show) >= 0; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on ? 'true' : 'false'); });
     $('adm-bc-lv-note').textContent = AD.lv === 'critical' ? 'العاجل يفتح نافذة لا تُقفل إلا بزر «قرأت وفهمت»، وشريطه ما يختفي قبل القراءة.' : AD.lv === 'important' ? 'المهم يظهر بلون برتقالي لافت.' : 'الشريط يقدر المستخدم يخفيه. النافذة تظهر مرة واحدة عند فتح التطبيق.';
@@ -101,7 +116,7 @@
   document.querySelectorAll('#adm-bc-show [data-show]').forEach(function (b) {
     b.onclick = function () {
       var k = b.dataset.show, i = AD.show.indexOf(k);
-      if (i >= 0) { if (AD.show.length === 1) return toast('اختر طريقة ظهور واحدة على الأقل', true); if (k === 'popup' && AD.lv === 'critical') return toast('العاجل يظهر نافذة دائماً', true); AD.show.splice(i, 1); } else AD.show.push(k);
+      if (i >= 0) { if (AD.show.length === 1) return admShowHint('لازم طريقة ظهور واحدة على الأقل، فاختر التانية أولاً لو داير تغيّر.'); if (k === 'popup' && AD.lv === 'critical') return admShowHint('العاجل بيظهر نافذة دائماً، فالنافذة ما بتتشال.'); AD.show.splice(i, 1); } else AD.show.push(k);
       admShowSync();
     };
   });
@@ -140,10 +155,13 @@
   };
   $('adm-bc-test').onclick = async function () {
     var d = admDraft(); if (!admValid(d)) return;
-    var btn = this; btn.disabled = true;
-    try { var r = await p2p('admin.broadcast.test', { title: d.title, body: d.body, level: d.level }); toast(r.sent ? 'أُرسل الإشعار لهاتفك (' + r.sent + ' جهاز). شوف شريط الإشعارات' : 'تعذّر الإرسال لهاتفك', !r.sent); }
+    // الخادم بيرسل بعد 10 ثواني: تطلع من التطبيق وتشوف الإشعار في الشريط زي ما بيشوفو المستخدمين.
+    // لو فضلت جوه التطبيق، بنعرضو نحن كإشعار محلي (annForeground)، لأن أندرويد ما بيعرضو والتطبيق قدّامك.
+    var btn = this; btn.disabled = true; btn.textContent = 'بيوصل بعد 10 ثواني…';
+    toast('الإشعار بيوصل هاتفك بعد 10 ثواني. اطلع من التطبيق عشان تشوفو زي المستخدمين');
+    try { var r = await p2p('admin.broadcast.test', { title: d.title, body: d.body, level: d.level, delay: 10 }); if (!r.sent) toast('تعذّر الإرسال لهاتفك', true); }
     catch (e) { toast(p2pErr(e), true); }
-    btn.disabled = false;
+    btn.disabled = false; btn.textContent = 'تجربة على هاتفي';
   };
   $('adm-bc-go').onclick = async function () {
     var d = admDraft(); if (!admValid(d)) return;
@@ -169,3 +187,18 @@
     try { await p2p('admin.broadcast', { body: '', text: '' }); toast('حُذفت الرسالة'); admNow(null); bcCheck(true); } catch (e) { toast(p2pErr(e), true); }
   };
   admShowSync();
+
+  // ===== لوحة الأدمن: شريط الأقسام (ينقل للقسم ويضيء القسم الظاهر) =====
+  function admNavMark(k) { document.querySelectorAll('#adm-nav [data-go-sec]').forEach(function (b) { var on = b.dataset.goSec === k; b.classList.toggle('on', on); if (on) { b.setAttribute('aria-current', 'true'); b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } else b.removeAttribute('aria-current'); }); }
+  document.querySelectorAll('#adm-nav [data-go-sec]').forEach(function (b) {
+    b.onclick = function () { var s = $('adm-sec-' + b.dataset.goSec); if (s) { admNavMark(b.dataset.goSec); s.scrollIntoView({ behavior: 'smooth', block: 'start' }); } };
+  });
+  if (window.IntersectionObserver) {
+    var admSeen = {};
+    var admIO = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { admSeen[e.target.dataset.sec] = e.isIntersecting ? e.boundingClientRect.top : null; });
+      var best = null, bt = Infinity; Object.keys(admSeen).forEach(function (k) { var t = admSeen[k]; if (t !== null && t < bt && t > -window.innerHeight) { bt = t; best = k; } });
+      if (best) admNavMark(best);
+    }, { rootMargin: '-60px 0px -55% 0px' });
+    document.querySelectorAll('.adm-sec').forEach(function (s) { admIO.observe(s); });
+  }

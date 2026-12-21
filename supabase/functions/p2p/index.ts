@@ -1094,6 +1094,9 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const { v } = B.build({ ...p, push: false, hours: 6 }, Date.now(), 'test-' + crypto.randomUUID().slice(0, 4));
     const t = await bcTokens('me', me);
     if (!t.tokens.length) throw new Error('NO_DEVICE');
+    // تأخير اختياري (حتى 15 ث) ليقفل المشرف التطبيق: أندرويد ما بيعرض الإشعار في الشريط والتطبيق مفتوح
+    const wait = Math.min(15, Math.max(0, Math.floor(Number(p.delay) || 0)));
+    if (wait) await new Promise((r) => setTimeout(r, wait * 1000));
     return { ...(await bcPush(t.tokens, B.pushText(v.title, v.body), v.level, v.id)), devices: t.tokens.length };
   }
   // طرق الدفع: المشرف يشغّل ويقفل كل طريقة. الطلبات القائمة تكمل بطريقتها

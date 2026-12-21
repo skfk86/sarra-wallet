@@ -49,7 +49,7 @@
       // إشعار P2P (حالة طلب أو رسالة): التطبيق مفتوح ← نحدّث الطلب المفتوح والشارة فوراً؛ ضغط الإشعار ← يفتح الطلب نفسه
       var p2pData = function (n) { var d = n && (n.data || (n.notification && n.notification.data)) || {}; return d.kind === 'p2p' && /^[\w-]{1,64}$/.test(String(d.order || '')) ? d.order : null; };
       await PN.addListener('pushNotificationReceived', function (n) {
-        var bc = annPushData(n); if (bc) return annFromPush(bc.id, false); // رسالة المشرف والتطبيق مفتوح: نحدّث الشريط/النافذة فوراً
+        var bc = annPushData(n); if (bc) return annForeground(bc); // رسالة المشرف والتطبيق مفتوح: نحدّث الشريط/النافذة فوراً
         var oid = p2pData(n);
         if (!oid) { rxHint(n); return rxTick(true); }
         if (state.p2p.orderId === oid && /^order/.test(state.stack[state.stack.length - 1])) refreshOrder('order.get'); else { toast((n && n.title) || 'تحديث على طلب P2P'); pollMyOrders(); }
