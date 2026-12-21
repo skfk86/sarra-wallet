@@ -1442,3 +1442,5 @@ html.drawer-open,html.drawer-open body{overflow:hidden;overscroll-behavior:none}
 .pm-need[hidden]{display:none}
 .pm-need span{font-size:12.5px;line-height:1.7;color:var(--tx2)}
 .pm-need .btn{margin-top:4px;height:44px}
+/* 1.0.22: أي عنصر أعرض من الشاشة ما بيوسّع الصفحة. بدون ده الصفحة بتنزلق جانبياً، وواجهة أندرويد بتصغّر التطبيق كله ليسع العنصر فيظهر أضيق من الشاشة */
+html,body{overflow-x:clip;max-width:100%}
