@@ -49,7 +49,7 @@ async def main():
     await pg.click('#adm-bc-go'); await pg.wait_for_timeout(700); assert st['count']=='ads' and '87 مستخدم (112 جهاز)' in await pg.inner_text('#ask-text'); await pg.click('#ask-yes'); await pg.wait_for_timeout(900)
     p=st['pub']; assert p['push'] is True and p['target']=='ads' and p['hours']==72 and p['show']==['banner','popup'] and p['body']==BODY, p
     assert 'وصل 109 من 112 جهاز' in await pg.inner_text('#adm-bc-now'); print('✓ النشر مع إشعار الهاتف وعدد الأجهزة')
-    await pg.click('#s-p2p-admin [data-back]'); await pg.wait_for_timeout(500); await pg.click('.tab[data-tab=home]'); await pg.wait_for_timeout(400); await pg.click('#refresh'); await pg.wait_for_timeout(4500)
+    await pg.click('#s-p2p-admin [data-back]'); await pg.wait_for_timeout(500); await pg.click('.tab[data-tab=home]'); await pg.wait_for_timeout(4000)  # النشر جلب الرسالة، فالنافذة تفتح وحدها عند الرجوع للرئيسية (وتغطي زر التحديث)
     assert await pg.is_visible('#ann-sheet') and await pg.inner_text('#ann-ok')=='قرأت وفهمت' and not await pg.is_visible('#bc-x'); print('✓ العاجلة تفتح نافذة، وشريطها لا يُخفى قبل القراءة')
     await pg.mouse.click(195,20); await pg.wait_for_timeout(300); assert await pg.is_visible('#ann-sheet'); await pg.click('#ann-ok'); await pg.wait_for_timeout(300)
     assert await pg.is_visible('#bc-x'); await pg.click('#refresh'); await pg.wait_for_timeout(3500); assert not await pg.is_visible('#ann-sheet'); print('✓ بعد «قرأت وفهمت» لا تتكرر')
