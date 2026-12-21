@@ -485,6 +485,31 @@ console.log(`\n${pass} اختبارات P2P نجحت`);
   assert.equal(L.offerOutOfFunds(500_000_000n, '10'), false);
   console.log('✓ إيقاف إعلان البيع تلقائياً عند نفاد الرصيد');
 }
+{
+  // ما يلزم البائع: الكمية + عمولته 0.5%، وهامش OxaPay 2.5% فوقهما خارج العقد
+  assert.equal(L.sellerNeed('5', 50, true), 5_025_000n);
+  assert.equal(L.sellerNeed('5', 50, false), 5_150_625n);
+  assert.equal(L.sellerNeed('5', 0, true), 5_000_000n); // البائع المنفّذ لإعلان شراء: بلا عمولة
+  assert.equal(L.sellerNeed('10', 0, false), L.withEscrowFee('10'));
+  // حد أدنى 10 مع عمولة صاحب الإعلان: 10.05 عبر العقد، و10.30125 عبر OxaPay
+  assert.equal(L.offerOutOfFunds(10_050_000n, '10', 50, true), false);
+  assert.equal(L.offerOutOfFunds(10_049_999n, '10', 50, true), true);
+  assert.equal(L.offerOutOfFunds(10_250_000n, '10', 50, false), true);
+  assert.equal(L.offerOutOfFunds(10_301_250n, '10', 50, false), false);
+  // «بيع الكل» برصيد 5 بالضبط: عبر العقد 4.97 (أقرب سنت ≤ 5/1.005)، وعبر OxaPay 4.85
+  assert.equal(L.maxSellable(5_000_000n, 50, true), '4.97');
+  assert.equal(L.maxSellable(5_000_000n, 50, false), '4.85');
+  assert.equal(L.maxSellable(80_000_000n, 50, false), '77.66');
+  assert.equal(L.maxSellable(0n, 50, true), '0');
+  assert.equal(L.maxSellable(5_000n, 50, true), '0');
+  // الكمية الناتجة تجتاز فحص الإعلان نفسه دائماً، وزيادة سنت لا تجتازه
+  for (const bal of [1_000_000n, 5_000_000n, 7_777_777n, 10_050_000n, 123_456_789n, 999_999_999n]) for (const via of [true, false]) {
+    const m = L.maxSellable(bal, 50, via);
+    assert.ok(L.sellerNeed(m, 50, via) <= bal, `${bal} ${via}`);
+    assert.ok(L.sellerNeed(L.fromMicro(L.toMicro(m) + 10_000n), 50, via) > bal, `${bal} ${via} +1c`);
+  }
+  console.log('✓ حساب رصيد إعلان البيع: الكمية + عمولة صاحب الإعلان + هامش OxaPay خارج العقد، وزر «بيع الكل»');
+}
 
 {
   const now = Date.parse('2026-12-13T12:00:00Z'), h = 3600000;

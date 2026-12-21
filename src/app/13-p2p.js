@@ -676,7 +676,7 @@
       var low = bep ? Number(b.bnb) < Number(b.min_bnb || 0.0003) : Number(b.trx) < 15;
       n.className = 'ni-row ni-bal ' + (low || Number(b.usdt) < (state.p2p.minTrade || 10) ? 'err' : 'ok');
       n.firstChild.textContent = bep
-        ? 'رصيدك على BNB Chain: ' + fmt(b.usdt) + ' USDT · ' + b.bnb + ' BNB · يمكنك عرض حتى ' + sellable(b.usdt) + ' USDT' + (low ? ' — تحتاج ' + (b.min_bnb || '0.0003') + ' BNB على الأقل للرسوم (أقل من 0.2$)' : '')
+        ? 'رصيدك على BNB Chain: ' + fmt(b.usdt) + ' USDT · ' + b.bnb + ' BNB · يمكنك عرض حتى ' + sellable(b) + ' USDT (بعد عمولتك ' + feePct(b) + ')' + (low ? ' — تحتاج ' + (b.min_bnb || '0.0003') + ' BNB على الأقل للرسوم (أقل من 0.2$)' : '')
         : 'رصيدك على TRON: ' + fmt(b.usdt) + ' USDT · ' + fmt(b.trx) + ' TRX' + (low ? ' — تحتاج 15 TRX على الأقل للرسوم' : '');
     } catch (e) { n.className = 'ni-row ni-bal err'; n.firstChild.textContent = p2pErr(e); }
   }
@@ -707,9 +707,14 @@
     if (!(await askConfirm('تغيير حساب بنكك يتطلب مراجعة جديدة لبياناتك، وتتوقف إعلاناتك الحالية حتى يُقبل الطلب. متابعة؟'))) return;
     openVerify(false, true);
   };
-  // نترك 1.5% لرسوم بوابة الضمان التي يدفعها البائع عند الإيداع
-  function sellable(u) { return String(Math.floor(Number(u) / 1.025 * 100) / 100); } // نفس هامش الخادم (ESCROW_FEE_BUFFER_BPS = 2.5%)
-  $('new-all').onclick = function () { if (state.p2p.bal) { var v = sellable(state.p2p.bal.usdt); $('new-amount').value = v; } };
+  // أقصى كمية يمكن عرضها: الخادم يحسبها (max_sell) بنفس فحص الإعلان: الكمية + عمولة صاحب الإعلان + هامش OxaPay 2.5% خارج عقد الضمان.
+  // خادم قديم بلا max_sell: نحسبها بالأحوط (0.5% + 2.5%)
+  function sellable(b) {
+    if (b && b.max_sell != null) return String(Number(b.max_sell));
+    return String(Math.floor(Number(b && b.usdt) / 1.005 / 1.025 * 100) / 100);
+  }
+  function feePct(b) { return String(Number(b && b.sell_fee_bps != null ? b.sell_fee_bps : 50) / 100) + '%'; }
+  $('new-all').onclick = function () { if (state.p2p.bal) { var v = sellable(state.p2p.bal); $('new-amount').value = v; } };
   $('new-go').onclick = async function () {
     var btn = this; $('new-err').hidden = true; btn.disabled = true;
     var bad = null, num = function (id) { if (!$(id).value.trim()) return '0'; try { return WalletCore.fromUnits(WalletCore.toUnitsFloor($(id).value, 6), 6); } catch (e) { bad = bad || e; return '0'; } };
@@ -726,7 +731,13 @@
       state.p2p.tab = 'mine';
       document.querySelectorAll('[data-p2ptab]').forEach(function (x) { x.classList.toggle('on', x.dataset.p2ptab === 'mine'); });
       resetTo('p2p');
-    } catch (e) { $('new-err').textContent = p2pErr(e); $('new-err').hidden = false; }
+    } catch (e) {
+      var em = p2pErr(e);
+      // إعلان بيع أكبر من الرصيد: نذكر أقصى كمية ممكنة بعد العمولة ورسوم الضمان بدل رسالة عامة
+      if (e && e.message === 'INSUFFICIENT_SELLER_USDT' && state.p2p.newSide === 'sell' && state.p2p.bal)
+        em = 'رصيدك من USDT أقل من الكمية المعروضة مع عمولتك ' + feePct(state.p2p.bal) + ' ورسوم الضمان. أقصى ما تقدر تعرضه ' + fmt(sellable(state.p2p.bal)) + ' USDT، اضغط «بيع الكل»';
+      $('new-err').textContent = em; $('new-err').hidden = false;
+    }
     btn.disabled = false;
   };
 

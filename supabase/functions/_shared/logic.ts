@@ -488,6 +488,21 @@ export const ESCROW_FEE_BUFFER_BPS = 250n;
 export function withEscrowFee(amount: string | number): bigint {
   const m = toMicro(amount); return m + m * ESCROW_FEE_BUFFER_BPS / 10000n;
 }
+// ما يلزم في محفظة البائع ليودع صفقة: الكمية + عمولته (sellerFeeBps، صفر للبائع المنفّذ لإعلان شراء)،
+// وفوقهما هامش بوابة OxaPay إن لم يكن الإيداع في عقد الضمان (العقد يحجز الكمية + العمولة بالضبط، والغاز بـ BNB)
+export function sellerNeed(amount: string | number, sellerFeeBps: number, viaContract: boolean): bigint {
+  const base = toMicro(amount) + toMicro(feeFor(amount, sellerFeeBps));
+  return viaContract ? base : base + base * ESCROW_FEE_BUFFER_BPS / 10000n;
+}
+// أكبر كمية يمكن عرضها للبيع من رصيد usdtMicro (مقرّبة لأسفل لأقرب سنت) بحيث sellerNeed <= الرصيد
+export function maxSellable(usdtMicro: bigint, sellerFeeBps: number, viaContract: boolean): string {
+  if (usdtMicro <= 0n) return '0';
+  const buf = viaContract ? 10000n : 10000n + ESCROW_FEE_BUFFER_BPS;
+  let x = usdtMicro * 100000000n / ((10000n + BigInt(sellerFeeBps)) * buf);
+  x -= x % 10000n;
+  while (x > 0n && sellerNeed(fromMicro(x), sellerFeeBps, viaContract) > usdtMicro) x -= 10000n;
+  return fromMicro(x > 0n ? x : 0n);
+}
 
 // ===== شبكة تداول P2P: BNB Smart Chain (BEP20) فقط للصفقات الجديدة =====
 // الطلبات القديمة على TRC20 تُكمل مسارها (تحرير/استرداد) ولا نغيّر آلية تسويتها.
@@ -560,8 +575,8 @@ export function presence(lastSeen: string | null | undefined, now = Date.now()):
 }
 
 // إعلان بيع رصيد صاحبه لا يكفي حتى لأقل صفقة فيه (مع رسوم الضمان): يُوقف تلقائياً ويختفي من السوق
-export function offerOutOfFunds(usdtMicro: bigint, minUsdt: string | number): boolean {
-  return usdtMicro < withEscrowFee(minUsdt);
+export function offerOutOfFunds(usdtMicro: bigint, minUsdt: string | number, sellerFeeBps = 0, viaContract = false): boolean {
+  return usdtMicro < sellerNeed(minUsdt, sellerFeeBps, viaContract);
 }
 export const OUT_OF_FUNDS_REASON = 'نفد رصيد USDT في محفظتك، فأُوقف الإعلان تلقائياً. اشحن محفظتك ثم أنشئ إعلاناً جديداً';
 
