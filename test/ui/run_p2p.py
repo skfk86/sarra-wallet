@@ -276,6 +276,13 @@ async def main():
     esc=await pg.evaluate('''()=>{const E=window.ethers,v=JSON.parse(localStorage.getItem('sarra.vault.v1')),me=v.evmAddress,k=E.id('sarra-order:esc1');
       return {kind:'contract',chain_id:97,contract:'0x'+'11'.repeat(20),token:'0x'+'22'.repeat(20),order_key:k,seller:me,buyer:'0x'+'33'.repeat(20),amount:'11940000000000000000',fee:'60000000000000000',total:'12000000000000000000',pay_window:1500,
         deal_id:E.keccak256(E.AbiCoder.defaultAbiCoder().encode(['bytes32','address'],[k,me]))}}''')
+    # التطبيق يقرأ الصفقة من السلسلة قبل التوقيع: خادم RPC وهمي يرجع صفقة مطابقة بحالة «مدفوعة»
+    def deal_word(v): return format(v,'064x')
+    deal_ret='0x'+''.join([deal_word(int(esc['seller'],16)),deal_word(int(esc['buyer'],16)),deal_word(int(esc['amount'])),deal_word(int(esc['fee'])),deal_word(1766300000),deal_word(1766300100),deal_word(1500),deal_word(2)])
+    async def rpc(route):
+      b=json.loads(route.request.post_data); one=lambda q:{'jsonrpc':'2.0','id':q.get('id'),'result':deal_ret if q.get('method')=='eth_call' else '0x61'}
+      await route.fulfill(status=200,json=[one(q) for q in b] if isinstance(b,list) else one(b))
+    await pg.route(lambda u: u.startswith('https://bsc-testnet-rpc.publicnode.com'), rpc)
     st['orders']['esc1']=dict(st['orders']['sell1'],id='esc1',amount_usdt=12,total_sdg=32400,fee_usdt=0.06,status='awaiting_deposit',deposit_amount=12,escrow=esc,created_at='2026-10-24T09:30:00Z')
     async def open_esc():  # إعادة فتح «طلباتي» لتحميل القائمة من جديد ثم فتح طلب العقد
       for _ in range(3):
