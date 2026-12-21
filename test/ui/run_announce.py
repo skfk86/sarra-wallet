@@ -7,7 +7,8 @@ st={'bc':None,'me':None}
 async def handler(route):
   b=json.loads(route.request.post_data or '{}')
   if 'action' in b: a,p=b['action'],b
-  else: m=json.loads(b['message']); a,p=m['action'],m['params']; st['me']=m['address']
+  elif 'message' in b: m=json.loads(b['message']); a,p=m['action'],m['params']; st['me']=m['address']
+  else: return await route.fulfill(status=200,json={})  # طلبات دوال أخرى بلا action ولا رسالة موقّعة (مثل السوق وتسجيل الإشعارات)
   ok=lambda d: route.fulfill(status=200,json=d)
   if a=='broadcast.get': return await ok({'broadcast':st['bc']})
   if a=='me': return await ok({'profile':{'address':st['me'],'nickname':'مشرف','verify_status':'approved'},'is_admin':True,'fee_bps':50,'min_trade':10,'rate':{'sdg_per_usdt':2700,'band_pct':3},'range':{'min':2619,'max':2781}})
