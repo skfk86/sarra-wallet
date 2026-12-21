@@ -73,7 +73,7 @@
     };
     // العاجل لا يُقفل بالضغط خارجه: لا بد من الزر
     $('ann-sheet').onclick = function (e) { if (e.target === this && !crit) $('ann-ok').click(); };
-    $('ann-sheet').dataset.crit = crit && !preview ? '1' : '';
+    $('ann-sheet').dataset.crit = crit ? '1' : ''; // العاجل (والمعاينة بتاعتو) ما يتقفل بزر الرجوع، زي ما بيشوفو المستخدم
     $('ann-sheet').classList.add('show');
     setTimeout(function () { $('ann-ok').focus({ preventScroll: true }); }, 60);
   }
@@ -112,19 +112,37 @@
     document.querySelectorAll('#adm-bc-show [data-show]').forEach(function (x) { var on = AD.show.indexOf(x.dataset.show) >= 0; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on ? 'true' : 'false'); });
     $('adm-bc-lv-note').textContent = AD.lv === 'critical' ? 'العاجل يفتح نافذة لا تُقفل إلا بزر «قرأت وفهمت»، وشريطه ما يختفي قبل القراءة.' : AD.lv === 'important' ? 'المهم يظهر بلون برتقالي لافت.' : 'الشريط يقدر المستخدم يخفيه. النافذة تظهر مرة واحدة عند فتح التطبيق.';
   }
-  document.querySelectorAll('#adm-bc-lv [data-lv]').forEach(function (b) { b.onclick = function () { AD.lv = b.dataset.lv; admPick('adm-bc-lv', 'lv', AD.lv); admShowSync(); }; });
+  document.querySelectorAll('#adm-bc-lv [data-lv]').forEach(function (b) { b.onclick = function () { AD.lv = b.dataset.lv; admPick('adm-bc-lv', 'lv', AD.lv); admShowSync(); admPv(); }; });
   document.querySelectorAll('#adm-bc-show [data-show]').forEach(function (b) {
     b.onclick = function () {
       var k = b.dataset.show, i = AD.show.indexOf(k);
       if (i >= 0) { if (AD.show.length === 1) return admShowHint('لازم طريقة ظهور واحدة على الأقل، فاختر التانية أولاً لو داير تغيّر.'); if (k === 'popup' && AD.lv === 'critical') return admShowHint('العاجل بيظهر نافذة دائماً، فالنافذة ما بتتشال.'); AD.show.splice(i, 1); } else AD.show.push(k);
-      admShowSync();
+      admShowSync(); admPv();
     };
   });
-  document.querySelectorAll('#adm-bc-tg [data-tg]').forEach(function (b) { b.onclick = function () { AD.tg = b.dataset.tg; admPick('adm-bc-tg', 'tg', AD.tg); }; });
+  document.querySelectorAll('#adm-bc-tg [data-tg]').forEach(function (b) { b.onclick = function () { AD.tg = b.dataset.tg; admPick('adm-bc-tg', 'tg', AD.tg); admTgNote(); }; });
   document.querySelectorAll('[data-bch]').forEach(function (b) { b.onclick = function () { AD.h = Number(b.dataset.bch); admPick('adm-bc-h', 'bch', AD.h); }; });
-  $('adm-bc-push').onclick = function () { AD.push = !AD.push; this.setAttribute('aria-checked', AD.push ? 'true' : 'false'); $('adm-bc-push-opts').hidden = !AD.push; };
-  function admCount() { var n = $('adm-bc-text').value.length; $('adm-bc-count').textContent = n + ' / 3000'; $('adm-bc-count').classList.toggle('near', n > 2700); }
+  $('adm-bc-push').onclick = function () { AD.push = !AD.push; this.setAttribute('aria-checked', AD.push ? 'true' : 'false'); $('adm-bc-push-opts').hidden = !AD.push; if (AD.push) admTgCounts(); else $('adm-bc-tg-note').hidden = true; };
+  function admCount() { var n = $('adm-bc-text').value.length; $('adm-bc-count').textContent = n + ' / 3000'; $('adm-bc-count').classList.toggle('near', n > 2700); admPv(); }
   $('adm-bc-text').addEventListener('input', admCount);
+  $('adm-bc-title').addEventListener('input', function () { admPv(); });
+  // معاينة حية للشريط كما سيظهر في الرئيسية (تظهر لو الشريط من طرق الظهور، أو الرسالة عاجلة)
+  function admPv() {
+    var d = admDraft(), n = AL.annNormalize({ id: 'pv', title: d.title, body: d.body, level: d.level, show: d.show });
+    var on = !!n && n.body.length >= 1 && (d.show.indexOf('banner') >= 0 || d.level === 'critical');
+    $('adm-bc-pvbox').hidden = !on; if (!on) return;
+    $('adm-bc-pv').setAttribute('data-level', n.level); $('adm-pv-tag').textContent = AL.ANN_LEVELS[n.level].tag;
+    $('adm-pv-title').hidden = !n.title; $('adm-pv-title').textContent = n.title;
+    $('adm-pv-text').textContent = AL.annPreview(n, n.title ? 110 : 160); $('adm-pv-more').hidden = !AL.annIsLong(n);
+  }
+  // عدد من سيصلهم إشعار الهاتف لكل فئة (يظهر جنب كل اختيار قبل الإرسال)
+  var admTgN = {};
+  async function admTgCounts() {
+    ['all', 'verified', 'ads'].forEach(async function (k) {
+      try { var c = await p2p('admin.broadcast.count', { target: k }); admTgN[k] = c; var e = document.querySelector('[data-tgn="' + k + '"]'); if (e) e.textContent = '(' + c.devices + ')'; admTgNote(); } catch (e) {}
+    });
+  }
+  function admTgNote() { var c = admTgN[AD.tg], n = $('adm-bc-tg-note'); if (!AD.push || !c) return; n.hidden = false; n.textContent = 'الإشعار بيصل ' + c.users + ' مستخدم على ' + c.devices + ' جهاز (' + TG_NAME[AD.tg] + '). الرقم بين القوسين = عدد الأجهزة.'; }
   // أزرار التنسيق: تلف المحدد بـ ** أو تضيف بادئة لأول السطر
   document.querySelectorAll('.adm-fmt').forEach(function (b) {
     b.onclick = function () {
@@ -157,10 +175,21 @@
     var d = admDraft(); if (!admValid(d)) return;
     // الخادم بيرسل بعد 10 ثواني: تطلع من التطبيق وتشوف الإشعار في الشريط زي ما بيشوفو المستخدمين.
     // لو فضلت جوه التطبيق، بنعرضو نحن كإشعار محلي (annForeground)، لأن أندرويد ما بيعرضو والتطبيق قدّامك.
-    var btn = this; btn.disabled = true; btn.textContent = 'بيوصل بعد 10 ثواني…';
+    var btn = this; btn.disabled = true; btn.textContent = 'بنجهّز هاتفك…';
+    // أولاً: نسجّل رمز هذا الجهاز من جديد، عشان التجربة تمشي لجهازك الحالي ما لرمز قديم
+    var reg = await pushRefresh();
+    if (!reg && PN) { btn.disabled = false; btn.textContent = 'تجربة على هاتفي'; return toast('تعذّر تجهيز هاتفك للإشعارات. اتأكد إن إشعارات صُرّة شغالة في الهاتف وإنك متصل بالإنترنت، وجرّب تاني', true); }
+    btn.textContent = 'بيوصل بعد 10 ثواني…';
     toast('الإشعار بيوصل هاتفك بعد 10 ثواني. اطلع من التطبيق عشان تشوفو زي المستخدمين');
-    try { var r = await p2p('admin.broadcast.test', { title: d.title, body: d.body, level: d.level, delay: 10 }); if (!r.sent) toast('تعذّر الإرسال لهاتفك', true); }
-    catch (e) { toast(p2pErr(e), true); }
+    try {
+      var r = await p2p('admin.broadcast.test', { title: d.title, body: d.body, level: d.level, delay: 10 });
+      // نتيجة Firebase الحقيقية لكل جهاز مسجّل باسمك
+      var m = 'Firebase استلم الإشعار لـ ' + r.sent + ' من ' + r.devices + ' جهاز';
+      if (r.gone) m += '، و' + r.gone + ' جهاز قديم اتشال';
+      if (r.failed) m += '، وتعذّر ' + r.failed;
+      toast(r.sent ? m : 'Firebase ما قبل الإشعار لأي جهاز. افتح التطبيق مرة تانية وجرّب', !r.sent);
+      $('adm-bc-tg-note').hidden = false; $('adm-bc-tg-note').textContent = 'آخر تجربة: ' + m + '.';
+    } catch (e) { toast(p2pErr(e), true); }
     btn.disabled = false; btn.textContent = 'تجربة على هاتفي';
   };
   $('adm-bc-go').onclick = async function () {
@@ -189,7 +218,7 @@
   admShowSync();
 
   // ===== لوحة الأدمن: شريط الأقسام (ينقل للقسم ويضيء القسم الظاهر) =====
-  function admNavMark(k) { document.querySelectorAll('#adm-nav [data-go-sec]').forEach(function (b) { var on = b.dataset.goSec === k; b.classList.toggle('on', on); if (on) { b.setAttribute('aria-current', 'true'); b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } else b.removeAttribute('aria-current'); }); }
+  function admNavMark(k) { document.querySelectorAll('#adm-nav [data-go-sec]').forEach(function (b) { var on = b.dataset.goSec === k; b.classList.toggle('on', on); if (on) { b.setAttribute('aria-current', 'true'); } else b.removeAttribute('aria-current'); }); }
   document.querySelectorAll('#adm-nav [data-go-sec]').forEach(function (b) {
     b.onclick = function () { var s = $('adm-sec-' + b.dataset.goSec); if (s) { admNavMark(b.dataset.goSec); s.scrollIntoView({ behavior: 'smooth', block: 'start' }); } };
   });
@@ -199,6 +228,6 @@
       es.forEach(function (e) { admSeen[e.target.dataset.sec] = e.isIntersecting ? e.boundingClientRect.top : null; });
       var best = null, bt = Infinity; Object.keys(admSeen).forEach(function (k) { var t = admSeen[k]; if (t !== null && t < bt && t > -window.innerHeight) { bt = t; best = k; } });
       if (best) admNavMark(best);
-    }, { rootMargin: '-60px 0px -55% 0px' });
+    }, { rootMargin: '-110px 0px -55% 0px' });
     document.querySelectorAll('.adm-sec').forEach(function (s) { admIO.observe(s); });
   }

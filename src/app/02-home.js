@@ -36,13 +36,16 @@
     try {
       await PN.addListener('registration', async function (t) {
         var tok = t && t.value; if (!tok) return;
-        try { if (localStorage.getItem(pushKey()) === tok) { state.pushOn = true; return; } } catch (e) {}
+        // نفس الرمز لا يُعاد إرساله في كل فتح، لكن يُجدَّد مرة في اليوم (أو عند الطلب: تجربة إشعار المشرف)،
+        // لأن الخادم قد يحذف رمزاً من عنده (جهاز قديم، تنظيف) فيبقى الجهاز بلا إشعارات للأبد.
+        var force = state.pushForce; state.pushForce = 0;
+        try { var at = Number(localStorage.getItem(pushKey() + '.at')) || 0; if (!force && localStorage.getItem(pushKey()) === tok && Date.now() - at < 86400000) { state.pushOn = true; return pushDone(true); } } catch (e) {}
         try {
           var evm = Object.keys(EVM).length ? await core.evmAddress() : null;
           await p2p('push.register', evm ? { token: tok, evm: evm } : { token: tok });
-          try { localStorage.setItem(pushKey(), tok); } catch (e) {}
-          state.pushOn = true;
-        } catch (e) { /* يُعاد التسجيل عند الفتح التالي */ }
+          try { localStorage.setItem(pushKey(), tok); localStorage.setItem(pushKey() + '.at', String(Date.now())); } catch (e) {}
+          state.pushOn = true; pushDone(true);
+        } catch (e) { pushDone(false); /* يُعاد التسجيل عند الفتح التالي */ }
       });
       await PN.addListener('registrationError', function () { state.pushOn = false; });
       // وصل إشعار والتطبيق مفتوح: لا يظهر في الشريط (presentationOptions فارغة)، فنفحص فوراً ونعرض نافذة الاستلام
@@ -64,6 +67,19 @@
       if (PN.createChannel) await PN.createChannel({ id: 'tx2', name: 'المعاملات', description: 'استلام وخصم', importance: 5, visibility: 1, sound: 'coin.wav', vibration: true, lights: true, lightColor: '#16A37A' }).catch(function () {});
       await pushAsk();
     } catch (e) {}
+  }
+  // تسجيل هذا الجهاز من جديد الآن (قبل تجربة إشعار المشرف): يرجع true لو الخادم استلم رمز الجهاز الحالي
+  var pushWait = [];
+  function pushDone(ok) { var w = pushWait; pushWait = []; w.forEach(function (f) { f(ok); }); }
+  async function pushRefresh() {
+    if (!PN) return false;
+    if (!state.pushInit) await pushInit();
+    try { var pm = await PN.checkPermissions(); if (pm.receive !== 'granted') return false; } catch (e) { return false; }
+    return new Promise(function (res) {
+      var done = false, fin = function (v) { if (!done) { done = true; res(v); } };
+      pushWait.push(fin); setTimeout(function () { fin(false); }, 6000);
+      state.pushForce = 1; PN.register().catch(function () { fin(false); });
+    });
   }
   // الإذن والتسجيل وحدهما (المستمعون مرة واحدة في pushInit): يُستدعى أيضاً من زر «تفعيل» في الإعدادات
   async function pushAsk() {
