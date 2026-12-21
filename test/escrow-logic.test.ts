@@ -69,3 +69,74 @@ assert.ok(E.withinMaxDeal('10', 10n * 10n ** 18n));
 assert.ok(!E.withinMaxDeal('10.05', 10n * 10n ** 18n), 'الكمية + عمولة البائع فوق السقف');
 assert.ok(!E.withinMaxDeal('5', null), 'تعذّر قراءة السقف = لا عقد');
 console.log('✓ لا يُستخدم العقد إلا إن كان الإيداع داخل سقف العقد');
+
+// ===== تدقيق 2026-12-21: إصلاحات بدون عقد جديد =====
+{
+  const now = 1_800_000_000;
+  const open = { seller: seller.address, buyer: buyer.address, amount: 1n, fee: 0n, openedAt: now - 3600, paidAt: 0, payWindow: 1500, state: E.STATE.Open };
+  const paid = { ...open, state: E.STATE.Paid, paidAt: now - 90000 };
+  const S = (role: string, action: string, status: string, d: any, st: E.Stored) => E.planFor(role, action, status, d, now, '0xnew', st);
+  // (1) المشتري وقّع «دفعت» ولم يصل السلسلة: لا استرداد للبائع ولا للمشرف رغم انتهاء المهلة
+  assert.throws(() => S('seller', 'cancel', 'funded', open, { paid: '0xpaid' }), /BUYER_MARKED_PAID/);
+  assert.throws(() => S('admin', 'admin_refund', 'funded', open, { paid: '0xpaid' }), /BUYER_MARKED_PAID/);
+  assert.throws(() => S('admin', 'admin_refund', 'refund_failed', open, { paid: '0xpaid' }), /BUYER_MARKED_PAID/);
+  assert.equal((S('seller', 'cancel', 'funded', open, {}) as any).fn, 'refundExpired');
+  // (2) تحرير/إلغاء فشل والصفقة لسه Open: المشرف يعيد الإرسال بتوقيع صاحب القرار المحفوظ، لا بحكم
+  const r = S('admin', 'admin_release', 'release_failed', open, { release: '0xrel' }) as any;
+  assert.equal(r.fn, 'releaseBySig'); assert.equal(r.sig, '0xrel'); assert.equal(r.signer, 'seller');
+  const c = S('admin', 'admin_refund', 'refund_failed', open, { cancel: '0xcan' }) as any;
+  assert.equal(c.fn, 'cancelBySig'); assert.equal(c.sig, '0xcan'); assert.equal(c.signer, 'buyer');
+  assert.equal((S('admin', 'admin_release', 'release_failed', paid, { release: '0xrel' }) as any).fn, 'releaseBySig'); // بلا انتظار 24 ساعة: البائع نفسه حرّر
+  assert.throws(() => S('admin', 'admin_release', 'release_failed', open, {}), /ESCROW_NOT_DISPUTED/); // بلا توقيع محفوظ: لا شيء يُرسل للمشتري
+  assert.equal((S('admin', 'admin_release', 'disputed', paid, {}) as any).fn, 'resolveBySig');
+  assert.equal((S('admin', 'admin_release', 'disputed', paid, {}) as any).sig, '0xnew');
+  // (3) إيداع وصل للعقد بعد إلغاء الطلب: المشرف يرجعه للبائع بعد المهلة، وقبلها رسالة واضحة
+  assert.equal((S('admin', 'admin_refund', 'cancelled', open, {}) as any).fn, 'refundExpired');
+  assert.throws(() => S('admin', 'admin_refund', 'cancelled', { ...open, openedAt: now - 60 }, {}), /PAY_WINDOW_OPEN/);
+  assert.throws(() => S('admin', 'admin_refund', 'cancelled', null, {}), /ESCROW_NOT_FUNDED/);
+  assert.throws(() => S('admin', 'admin_refund', 'cancelled', { ...open, state: E.STATE.Released }, {}), /ESCROW_SETTLED/);
+  // أعمدة حفظ التواقيع
+  assert.equal(E.sigColumn('markPaidBySig'), 'escrow_paid_sig'); assert.equal(E.sigColumn('releaseBySig'), 'escrow_release_sig');
+  assert.equal(E.sigColumn('cancelBySig'), 'escrow_cancel_sig'); assert.equal(E.sigColumn('resolveBySig'), null); assert.equal(E.sigColumn('refundExpired'), null);
+  assert.deepEqual(E.storedOf({ escrow_paid_sig: '0x1' }), { paid: '0x1', release: null, cancel: null });
+}
+console.log('✓ «دفعت» الموقّع يمنع الاسترداد، والتحرير/الإلغاء الفاشل يُعاد بالتوقيع المحفوظ، والإيداع بعد الإلغاء يرجع للبائع');
+{
+  // مهلة الدفع: من وقت السلسلة لا من وقت معرفتنا بالإيداع
+  const nowMs = 1_800_000_000_000, nowS = nowMs / 1000;
+  assert.equal(E.payDeadlineMs(nowMs, 15, null), nowMs + 15 * 60000);
+  const fresh = { openedAt: nowS - 30, payWindow: E.payWindowFor(15) }; // عرفنا بعد 30 ثانية: مهلتنا كاملة
+  assert.equal(E.payDeadlineMs(nowMs, 15, fresh), (fresh.openedAt + fresh.payWindow - 600) * 1000); // = 14.5 دقيقة: الهامش محفوظ
+  assert.ok(nowMs + 15 * 60000 - E.payDeadlineMs(nowMs, 15, fresh) === 30000);
+  const late = { openedAt: nowS - 12 * 60, payWindow: E.payWindowFor(15) }; // عرفنا بعد 12 دقيقة: المهلة تنتهي قبل مهلة العقد بـ10 دقائق
+  assert.equal(E.payDeadlineMs(nowMs, 15, late), (late.openedAt + late.payWindow - 600) * 1000);
+  assert.ok(E.payDeadlineMs(nowMs, 15, late) < nowMs + 15 * 60000);
+}
+console.log('✓ مهلة الدفع في التطبيق لا تتجاوز مهلة العقد على السلسلة ناقص 10 دقائق');
+{
+  const now = 1_800_000_000_000, D = 86400000;
+  assert.equal(E.autoRestrictUntil(0, now, null), null);
+  assert.equal(Date.parse(E.autoRestrictUntil(1, now, null)!), now + 7 * D);
+  assert.equal(Date.parse(E.autoRestrictUntil(2, now, null)!), now + 30 * D);
+  assert.equal(Date.parse(E.autoRestrictUntil(5, now, null)!), now + 365 * D);
+  const longer = new Date(now + 400 * D).toISOString();
+  assert.equal(E.autoRestrictUntil(1, now, longer), longer); // لا يقصّر تقييداً أطول وضعه المشرف
+}
+console.log('✓ خسارة نزاع = تقييد تلقائي 7 أيام ثم 30 ثم سنة');
+{
+  const Z = '0x0000000000000000000000000000000000000000';
+  const base: E.AdminSnap = { owner: '0x6645EBD5213c6BB31820a27322109C8ad9fC5336', pendingOwner: '0x5a0C319319B5e82124bf0AC20697c1f5450f512b', arbiter: '0x5a0C319319B5e82124bf0AC20697c1f5450f512b',
+    pendingArbiter: Z, pendingArbiterAt: '0', feeRecipient: '0x5a0C319319B5e82124bf0AC20697c1f5450f512b', maxDeal: '10000000000000000000', paused: false };
+  assert.equal(E.adminAlerts(base, { ...base }).length, 0);
+  assert.equal(E.adminAlerts(base, { ...base, owner: base.owner.toLowerCase() }).length, 0); // حالة الأحرف ليست تغييراً
+  const a = E.adminAlerts(base, { ...base, pendingArbiter: '0x' + '9'.repeat(40), pendingArbiterAt: '1800000000' });
+  assert.equal(a.length, 1); assert.match(a[0], /مشرف جديد/);
+  assert.match(E.adminAlerts(base, { ...base, feeRecipient: '0x' + '8'.repeat(40) })[0], /عنوان رسوم/);
+  assert.match(E.adminAlerts(base, { ...base, paused: true })[0], /اتوقف/);
+  assert.match(E.adminAlerts(base, { ...base, owner: base.pendingOwner, pendingOwner: Z })[0], /انتقلت ملكية/);
+  // أول تشغيل: لا تنبيه إلا لو في اقتراح مشرف أو ملكية معلّق
+  assert.equal(E.adminAlerts(null, { ...base, pendingOwner: Z }).length, 0);
+  assert.equal(E.adminAlerts(null, { ...base, pendingOwner: Z, pendingArbiter: '0x' + '9'.repeat(40), pendingArbiterAt: '1' }).length, 1);
+  assert.match(E.adminAlerts(null, base)[0], /عرض ملكية/);
+}
+console.log('✓ مراقب العقد ينبّه على أي تغيير في المالك أو المشرف أو الرسوم أو الإيقاف');
