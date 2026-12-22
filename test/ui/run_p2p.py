@@ -220,7 +220,7 @@ async def main():
     assert await vis('ord-bank') and '12345678' in await pg.inner_text('#ord-bacct'); step('ظهور حساب بنكك بعد الحجز')
     assert '135000' in await pg.inner_text('#ord-bamt'); step('زر نسخ المبلغ بالجنيه')
     assert await vis('ord-timer') and ':' in await pg.inner_text('#ord-timer-val'); step('عداد مهلة الدفع')
-    assert await pg.locator('#ord-steps span.on').count()==2; step('مؤشر الخطوات (الضمان ← الدفع)')
+    assert await pg.locator('#ord-steps span.on').count()==1 and await pg.locator('#ord-steps span.cur').count()==1; step('مؤشر الخطوات: الإيداع تم، والدفع هو الخطوة الحالية')
     if len(sys.argv)>2: await pg.wait_for_timeout(400); await pg.screenshot(path=sys.argv[2]+'/p2p-funded.png', full_page=True)
     await pg.click('#ord-chat-card'); await pg.wait_for_timeout(400); assert await vis('s-order-chat'); step('المحادثة في شاشة منفصلة')
     await pg.evaluate("document.documentElement.style.setProperty('--safe-area-inset-top','44px')"); await pg.wait_for_timeout(200); await pg.screenshot(path='/tmp/claude-0/-home-user-sarra-wallet/84c4ba16-f172-50f9-b1e1-02186b48a093/scratchpad/chat.png'); hb=await pg.evaluate("(()=>{const r=document.querySelector('#s-order-chat .icon-btn').getBoundingClientRect();return r.top})()"); assert hb>=44, hb; step('رأس المحادثة تحت شريط الحالة والنتوء'); await pg.evaluate("document.documentElement.style.removeProperty('--safe-area-inset-top')")
@@ -373,7 +373,7 @@ async def main():
     for k,v in [('new-price','2700'),('new-amount','50'),('new-min','10')]: await pg.fill('#'+k,v)
     await pg.click('#new-go'); await pg.wait_for_timeout(1000)
     assert st['mine'][-1]['side']=='buy' and 'إعلان شراء' in await pg.inner_text('#p2p-list'); step('نشر إعلان شراء وظهوره في "إعلاناتي"')
-    assert st['last_offer']['max_usdt']==st['last_offer']['amount_usdt']=='50' and await pg.locator('#new-max').count()==0, st['last_offer']; step('لا حقل «أكبر صفقة»: الحد الأعلى = الكمية كلها')
+    assert st['last_offer']['max_usdt']==st['last_offer']['amount_usdt']=='50' and await pg.locator('#new-max').count()==1, st['last_offer']; step('«أكبر صفقة» اختياري: فاضي = الكمية كلها')
     # إعلاناتي: المتوقفة لا تختلط بالنشطة (فلتر + شارة حالة + ترتيب)، وإعلان TRON القديم مميَّز بأنه لا يظهر في السوق
     st['mine'].insert(0,{'id':'x1','network':'BEP20','side':'sell','price_sdg':12000,'available_usdt':0,'min_usdt':10,'max_usdt':10,'active':False,'created_at':'2026-11-01T00:00:00Z','stop_reason':'لم تظهر منذ فترة طويلة'})
     st['mine'].insert(0,{'id':'x2','network':'TRC20','side':'buy','price_sdg':9000,'available_usdt':300,'min_usdt':20,'max_usdt':300,'active':False,'created_at':'2026-10-01T00:00:00Z'})

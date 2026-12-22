@@ -39,12 +39,12 @@
         // نفس الرمز لا يُعاد إرساله في كل فتح، لكن يُجدَّد مرة في اليوم (أو عند الطلب: تجربة إشعار المشرف)،
         // لأن الخادم قد يحذف رمزاً من عنده (جهاز قديم، تنظيف) فيبقى الجهاز بلا إشعارات للأبد.
         var force = state.pushForce; state.pushForce = 0;
-        try { var at = Number(localStorage.getItem(pushKey() + '.at')) || 0; if (!force && localStorage.getItem(pushKey()) === tok && Date.now() - at < 86400000) { state.pushOn = true; return pushDone(true); } } catch (e) {}
+        try { var at = Number(localStorage.getItem(pushKey() + '.at')) || 0; if (!force && state.lhAddr && localStorage.getItem(pushKey()) === tok && Date.now() - at < 86400000) { state.pushOn = true; state.pushAddr = state.lhAddr; return pushDone(true); } } catch (e) {}
         try {
           var evm = Object.keys(EVM).length ? await core.evmAddress() : null;
           await p2p('push.register', evm ? { token: tok, evm: evm } : { token: tok });
           try { localStorage.setItem(pushKey(), tok); localStorage.setItem(pushKey() + '.at', String(Date.now())); } catch (e) {}
-          state.pushOn = true; pushDone(true);
+          state.pushOn = true; state.pushAddr = state.lhAddr; pushDone(true);
         } catch (e) { pushDone(false); /* يُعاد التسجيل عند الفتح التالي */ }
       });
       await PN.addListener('registrationError', function () { state.pushOn = false; });
@@ -81,6 +81,16 @@
       state.pushForce = 1; PN.register().catch(function () { fin(false); });
     });
   }
+  // 1.0.23: الإشعارات ما كانت تصل لمحفظة: التسجيل يتم مرة واحدة لكل تشغيل للتطبيق، فلو فشل (شبكة، قفل، عنوان المحفظة لسه ما جاهز)
+  // أو اتغيّرت المحفظة، يفضل الجهاز بلا إشعارات حتى يُقفل التطبيق نهائياً ويُفتح. هنا نتأكد عند كل فتح أو رجوع للتطبيق (مرة كل 5 دقائق على الأكثر)
+  async function pushSync() {
+    if (!PN || !P2P_URL || !state.pushInit || !core.isUnlocked() || !state.lhAddr) return;
+    if (state.pushOn && state.pushAddr === state.lhAddr) return;
+    if (Date.now() - (state.pushSyncAt || 0) < 300000) return; state.pushSyncAt = Date.now();
+    try { var pm = await PN.checkPermissions(); if (pm.receive !== 'granted') return; } catch (e) { return; }
+    state.pushForce = 1; PN.register().catch(function () {});
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(pushSync, 1500); });
   // الإذن والتسجيل وحدهما (المستمعون مرة واحدة في pushInit): يُستدعى أيضاً من زر «تفعيل» في الإعدادات
   async function pushAsk() {
     if (!PN) return;
@@ -91,6 +101,7 @@
   async function loadHome(force) {
     if (!state.rxFirst) { state.rxFirst = 1; setTimeout(pushInit, 1500); setTimeout(vaultRestore, 2500); setTimeout(function () { lnReady().catch(function () {}); rxTick(true); }, 3000); setTimeout(function () { mcLowCheck().catch(function () {}); }, 6000); } // بعد تحميل الرصيد: لا نزاحم طلبات الفتح
     if (!state.lhAddr) { try { state.lhAddr = await core.getAddress(); } catch (e) {} }
+    setTimeout(pushSync, 4000);
     setTimeout(function () { bcCheck(force === true); }, 2000);
     if (!state.balances || !state.evmBal) loadBalCache();
     $('net-label').textContent = Object.keys(EVM).length ? 'محفظتك الرقمية' : netName();

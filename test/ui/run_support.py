@@ -32,7 +32,7 @@ async def main():
     await pg.select_option('#sup-topic','p2p'); await pg.fill('#sup-body','الصفقة متوقفة منذ ساعة'); await pg.click('#sup-send'); await pg.wait_for_timeout(1200)
     assert T and T[0]['topic']=='p2p' and 'متوقفة' in await pg.inner_text('#sup-list'); print('✓ التذكرة تُرسل موقّعة وتظهر في "تذاكري"')
     await pg.click('#s-support [data-back]'); await pg.click('#menu-btn'); await pg.wait_for_timeout(400); await pg.click('[data-menu=privacy]'); await pg.wait_for_timeout(400)
-    t=await pg.inner_text('#s-privacy'); assert 'كلمات الاسترجاع' in t and 'OxaPay' in t; print('✓ سياسة الخصوصية داخل التطبيق')
+    t=await pg.inner_text('#s-privacy'); assert 'كلمات الاسترجاع' in t and 'عقد الضمان على BNB Chain' in t and 'OxaPay' not in t; print('✓ سياسة الخصوصية داخل التطبيق')
     await pg.click('#del-data'); await pg.wait_for_timeout(300); await pg.click('#ask-yes'); await pg.wait_for_timeout(500)
     if await pg.locator('#keypad').is_visible(): await pin('123456')
     await pg.wait_for_timeout(1000); assert DEL==[1]; print('✓ حذف البيانات من الخوادم بعد تأكيد ورمز القفل')

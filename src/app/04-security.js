@@ -205,6 +205,8 @@
     go.setAttribute('aria-checked', k === 'on' ? 'true' : 'false');
     $('notif-test').hidden = k !== 'on';
     go.dataset.k = k;
+    // الإذن موجود لكن الجهاز ما مسجّل لمحفظتك عند الخادم: نسجّله الآن ونحدّث السطر
+    if (k === 'on' && !state.pushOn && !state.pushTrying) { state.pushTrying = 1; pushRefresh().then(function (ok) { state.pushTrying = 0; if (ok) notifRow(); else st.textContent = 'ما قدرنا نربط هذا الجهاز بمحفظتك. تأكد من الإنترنت وارجع للصفحة دي'; }); }
   }
   $('notif-go').onclick = async function () {
     var k = this.dataset.k, P = window.Capacitor && Capacitor.Plugins, LNs = P && P.LocalNotifications;

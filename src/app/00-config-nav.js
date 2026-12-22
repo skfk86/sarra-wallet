@@ -145,11 +145,14 @@
     if (name === 'trade') loadTrade();
     if (name === 'pair') loadPair();
   }
+  // شاشة بلا شاشة تحتها (فُتحت من إشعار مثلاً): الرجوع يذهب لأصلها الطبيعي بدل أن لا يفعل شيئاً
+  var BACK_HOME = { order: 'p2p', 'order-chat': 'p2p', 'p2p-orders': 'p2p', 'p2p-buy': 'p2p', 'p2p-new': 'p2p', 'p2p-trader': 'p2p', 'p2p-admin': 'p2p', 'p2p-verify': 'p2p', pair: 'trade' };
   function back() {
     if (state.stack[state.stack.length - 1] === 'pin' && state.unlockWait) { var w = state.unlockWait; state.unlockWait = null; state.unlockCancelAt = Date.now(); w.reject(new Error('CANCELLED')); }
-    state.stack.pop();
+    var cur = state.stack.pop();
     var prev = state.stack[state.stack.length - 1];
     if (prev) show(prev, false);
+    else if (cur && cur !== 'home' && core.isUnlocked()) { if (BACK_HOME[cur]) { state.stack = ['home']; show(BACK_HOME[cur]); } else resetTo('home'); }
   }
   function resetTo(name) { state.stack = []; show(name); }
 
@@ -180,6 +183,8 @@
       var cur = state.stack[state.stack.length - 1];
       if ($('drawer').classList.contains('show')) { openDrawer(false); return; }
       if (!$('scanner').hidden) { stopScan(); return; }
+      if (!$('rcpt-zoom').hidden) { $('rcpt-zoom').click(); return; }
+      if ($('rcpt-view').classList.contains('show')) { $('rcpt-close').click(); return; }
       if ($('sheet').classList.contains('show')) { $('sheet').classList.remove('show'); return; }
       if ($('wipe-sheet').classList.contains('show')) { $('wipe-sheet').classList.remove('show'); return; }
       if ($('od-sheet').classList.contains('show')) { $('od-sheet').classList.remove('show'); return; }

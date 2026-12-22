@@ -393,6 +393,7 @@
     </div>
   </div>
 
+  <button type="button" class="p2p-notif" id="p2p-notif" hidden><span class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span><span class="t"><b>فعّل الإشعارات</b><small>عشان يوصلك الطلب الجديد ورسائل المحادثة والتطبيق مقفول</small></span><span class="go">تفعيل</span></button>
   <div class="p2p-active" id="p2p-active" hidden aria-live="polite"></div>
 
   <div class="side-tog" role="tablist" aria-label="نوع الصفقة">
@@ -518,12 +519,13 @@
   <div class="card new-info" id="new-info">
     <div class="ni-row ni-net" role="note" id="new-net-note"><img src="assets/coins/bnb.png" alt=""><span><b>شبكة التداول: BNB Smart Chain (BEP20)</b><small>تداول USDT في سوق P2P يتم على هذه الشبكة فقط، ورسومها بالسنتات.</small></span></div>
     <div class="ni-row ni-bal" id="new-bal" aria-live="polite"><span>جارٍ فحص رصيدك…</span></div>
-    <div class="ni-row ni-tip" id="new-sellnote"><span id="new-sellnote-t">عند كل صفقة تودع الكمية + رسوم بوابة الضمان (بـ USDT، يظهر المبلغ الدقيق قبل الإيداع)، وتحتاج قليلاً من BNB لرسوم الشبكة. لذلك يعرض التطبيق أقصى كمية يمكنك بيعها فعلاً.</span></div>
+    <div class="ni-row ni-tip" id="new-sellnote"><span id="new-sellnote-t">عند كل صفقة تودع الكمية + عمولتك 0.5% في عقد الضمان على BNB Chain، وتحتاج قليلاً من BNB (أقل من سنت) لغاز الإيداع. لذلك يعرض التطبيق أقصى كمية يمكنك بيعها فعلاً.</span></div>
     <div class="ni-row ni-tip" id="new-buynote" hidden><span>البائع يحجز USDT في الضمان أولاً، ثم تحوّل له بالجنيه بالطريقة اللي اخترتها وتستلم USDT في محفظتك على الشبكة التي اخترتها. لا يلزمك رصيد الآن.</span></div>
   </div>
   <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
     <div style="display:flex;flex-direction:column;gap:6px"><label class="lbl" for="new-amount">الكمية المعروضة</label><div class="field"><input id="new-amount" inputmode="decimal" placeholder="USDT" dir="ltr"><button type="button" class="chip" id="new-all" style="height:30px;padding:0 10px;flex-shrink:0">بيع الكل</button></div></div>
     <div style="display:flex;flex-direction:column;gap:6px"><label class="lbl" for="new-min">أقل صفقة</label><div class="field"><input id="new-min" inputmode="decimal" placeholder="USDT" dir="ltr"></div></div>
+    <div style="display:flex;flex-direction:column;gap:6px"><label class="lbl" for="new-max">أكبر صفقة (اختياري)</label><div class="field"><input id="new-max" inputmode="decimal" placeholder="USDT" dir="ltr"></div><small class="muted" id="new-cap" style="font-size:11.5px" hidden></small></div>
   </div>
   <div class="card pm-pick" id="new-payee-card">
     <div class="row between"><b style="font-size:14px" id="new-pm-t">طرق الدفع</b><button type="button" class="pm-link" id="new-pm-manage">حساباتي ‹</button></div>
@@ -737,6 +739,10 @@
     <div class="row between"><h2 style="font-size:16px">عقد الضمان</h2><span class="muted" style="font-size:12px">BNB Chain</span></div>
     <dl class="kv" style="margin:0" id="adm-esc-kv"></dl>
     <button class="btn btn-primary" id="adm-esc-accept" hidden>قبول ملكية العقد</button>
+    <div id="adm-esc-cap" hidden>
+      <div class="row" style="gap:8px;align-items:center"><div class="field" style="flex:1;min-width:0"><input id="adm-esc-cap-amt" inputmode="decimal" placeholder="1000" aria-label="سقف الصفقة الجديد بـ USDT" style="direction:ltr"><span class="muted">USDT</span></div><button class="btn btn-primary" id="adm-esc-cap-go" style="flex:none;width:auto;padding:0 16px">تغيير سقف الصفقة</button></div>
+      <small class="muted" style="font-size:11.5px;line-height:1.7">السقف بيشمل الكمية + العمولة. أي صفقة أكبر منه بترفض برسالة واضحة. التغيير معاملة من محفظتك دي (رسومها BNB أقل من سنت)، والخادم بيقرأ السقف الجديد خلال 10 دقائق.</small>
+    </div>
     <div id="adm-relay" hidden>
       <div style="display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:10px">
         <div class="row between"><b style="font-size:14px">المُمرِّر (غاز الصفقات)</b><span id="adm-relay-st" style="font-size:12px"></span></div>
@@ -784,18 +790,24 @@
     <p id="ord-hero-d"></p>
   </div>
   <div class="dsp" id="ord-dsp" hidden aria-live="polite">
+    <div class="dsp-top"><span class="dsp-badge"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v18M7 21h10M5 7h14"/><path d="m5 7-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/></svg>نزاع مفتوح</span><span id="dsp-age"></span></div>
     <div class="dsp-head"><div class="dsp-m" id="dsp-m"></div><div class="dsp-say"><b id="dsp-title">النزاع قيد المراجعة</b><p id="dsp-say"></p></div></div>
-    <div class="dsp-meta"><span id="dsp-age"></span><span id="dsp-amt" class="ltr"></span></div>
+    <div class="dsp-meta"><span>قيمة الصفقة</span><b id="dsp-amt" class="ltr"></b></div>
     <blockquote class="dsp-reason" id="dsp-reason" hidden></blockquote>
+    <div class="dsp-sec-t">الأدلة المرفوعة</div>
     <div class="dsp-ev">
-      <div class="dsp-col" id="dsp-buyer"><span class="dsp-who">المشتري</span><b class="dsp-n"></b><span class="dsp-st"></span></div>
-      <div class="dsp-col" id="dsp-seller"><span class="dsp-who">البائع</span><b class="dsp-n"></b><span class="dsp-st"></span></div>
+      <div class="dsp-col" id="dsp-buyer"><span class="dsp-who">المشتري</span><b class="dsp-n"></b><i class="dsp-bar"><i></i></i><span class="dsp-st"></span></div>
+      <div class="dsp-col" id="dsp-seller"><span class="dsp-who">البائع</span><b class="dsp-n"></b><i class="dsp-bar"><i></i></i><span class="dsp-st"></span></div>
     </div>
+    <div class="dsp-sec-t">الخطوات</div>
+    <ol class="dsp-flow" id="dsp-flow"></ol>
     <ul class="dsp-tips" id="dsp-tips"></ul>
     <div class="dsp-btns" id="dsp-btns"></div>
   </div>
-  <div class="steps3" id="ord-steps" aria-hidden="true"><span>1 الضمان</span><span>2 الدفع</span><span>3 الاستلام</span></div>
-  <div class="card ord-win" id="ord-win" hidden><span class="muted" style="font-size:13px">وصلت إلى محفظتك</span><b class="w-amt" id="ord-win-amt"></b><span class="muted" style="font-size:12px" id="ord-win-s"></span><button type="button" class="btn btn-primary" id="ord-win-go" style="width:100%;margin-top:6px">عرض المحفظة</button></div>
+  <div class="otrk" id="ord-steps" aria-hidden="true"><span><i></i>الإيداع</span><span><i></i>الدفع</span><span><i></i>التحرير</span><span><i></i>تمّت</span></div>
+  <div class="dep-card" id="ord-dep" hidden aria-live="polite"></div>
+  <div class="card ord-win" id="ord-win" hidden><span class="w-l" id="ord-win-l">وصلت إلى محفظتك</span><b class="w-amt" id="ord-win-amt"></b><span class="w-s" id="ord-win-s"></span><div class="w-btns"><button type="button" class="btn btn-primary" id="ord-win-go">عرض المحفظة</button><button type="button" class="btn btn-ghost" id="ord-win-back">الرجوع للسوق</button></div></div>
+  <div class="rate-card" id="ord-rate" hidden></div>
   <!-- تصميم (بعد 1.0.14): بيانات حساب البائع أول شي تحت حالة الطلب، لأنها ما يحتاجه المشتري وقت التحويل (كانت تحت جدول المعلومات) -->
   <div class="bn-sec" id="ord-bank" hidden>
     <h3>طريقة الدفع</h3>
@@ -826,7 +838,9 @@
   <div class="chat-safe"><svg class="i" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg><span>لا تحرّر USDT قبل أن ترى المبلغ في تطبيق بنكك. لا تتواصل خارج التطبيق ولا تشارك رموز أو كلمات محفظتك.</span></div>
   <div class="chat-wrap"><div class="chat-list" id="ord-chat" aria-live="polite"></div>
     <button type="button" class="chat-down" id="oc-down" hidden aria-label="رسائل جديدة"><span id="oc-down-n">1</span><svg class="i" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></div>
+  <div class="chat-typing" id="oc-typing" hidden aria-live="polite"><span class="tdots"><i></i><i></i><i></i></span><span id="oc-typing-t"></span></div>
   <div class="chat-quick" id="oc-quick" hidden></div>
+  <div class="chat-reply" id="oc-reply" hidden><svg class="i" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><span class="cr-t"><b id="oc-reply-who"></b><small id="oc-reply-body"></small></span><button type="button" class="icon-btn flat" id="oc-reply-x" aria-label="إلغاء الرد"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
   <div class="chat-input" id="ord-msg-row">
     <button type="button" class="chat-att" id="oc-attach" aria-label="رفع إيصال" hidden><svg class="i" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
     <div class="chat-box"><textarea id="ord-msg" rows="1" dir="auto" placeholder="اكتب رسالة…" autocomplete="off" maxlength="1000"></textarea><span class="chat-count" id="oc-count" hidden></span></div>
@@ -850,12 +864,15 @@
 </div>
 <input type="file" id="rcpt-file" accept="image/*" hidden>
 <div class="sheet-bg" id="rcpt-view" role="dialog" aria-modal="true" aria-label="إيصالات الدفع">
-  <div class="sheet" style="max-height:88vh;overflow:auto;display:flex;flex-direction:column;gap:12px">
-    <div class="row between"><b style="font-size:17px">إيصالات تحويل بنكك</b><button type="button" class="icon-btn flat" id="rcpt-close" aria-label="إغلاق">✕</button></div>
-    <p class="muted" style="font-size:12px;line-height:1.7;margin:0">تأكد من الإيصال داخل تطبيق بنكك نفسه قبل التحرير. الصور يمكن تزويرها، والمبلغ الذي وصل لحسابك هو المرجع.</p>
-    <div id="rcpt-list" style="display:flex;flex-direction:column;gap:10px"></div>
+  <div class="sheet rcpt-sheet">
+    <div class="rcpt-hd"><span class="rcpt-hi" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M5 2v20l3-2 2 2 2-2 2 2 2-2 3 2V2l-3 2-2-2-2 2-2-2-2 2z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg></span>
+      <div class="rcpt-tt"><b id="rcpt-title">إيصالات الدفع</b><small id="rcpt-sub"></small></div>
+      <button type="button" class="icon-btn flat" id="rcpt-close" aria-label="إغلاق"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+    <div class="rcpt-warn" id="rcpt-warn"><svg class="i" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span id="rcpt-warn-t">تأكد من وصول المبلغ في تطبيق البنك نفسه قبل التحرير. الصور ممكن تتزوّر، والمبلغ الوصل حسابك هو المرجع.</span></div>
+    <div id="rcpt-list" class="rcpt-list"></div>
   </div>
 </div>
+<div class="rcpt-zoom" id="rcpt-zoom" hidden role="dialog" aria-label="عرض الإيصال"><img id="rcpt-zoom-img" alt="الإيصال"><span>اضغط للإغلاق</span></div>
 <div class="sheet-bg" id="coins-sheet" role="dialog" aria-modal="true" aria-labelledby="coins-t">
   <div class="sheet" style="gap:12px;max-height:88vh;overflow:auto">
     <b id="coins-t" style="font-size:18px">العملات والشبكات المدعومة</b>
@@ -1019,7 +1036,7 @@
     <b>إن فعّلت بوابة الدفع للتجار</b>
     <p class="muted" style="margin:0">نحفظ اسم متجرك وعناوين الاستلام ورابط الإشعار وبصمة مشفّرة لمفتاحك (لا المفتاح نفسه)، والفواتير. الفواتير التجريبية تُحذف بعد 3 دقائق من انتهائها.</p>
     <b>خدمات خارجية</b>
-    <p class="muted" style="margin:0">Firebase (توصيل الإشعارات: رمز جهازك وعنوانك العام فقط)، OxaPay (ضمان صفقات P2P)، LI.FI (النقل بين الشبكات)، CoinGecko وBinance (الأسعار والشموع، بلا بياناتك)، Moralis وEtherscan وNodeReal (سجل المعاملات، ترى عنوانك العام فقط)، TronGrid وخوادم الشبكات العامة. لا إعلانات ولا تتبع.</p>
+    <p class="muted" style="margin:0">Firebase (توصيل الإشعارات: رمز جهازك وعنوانك العام فقط)، عقد الضمان على BNB Chain (حجز USDT صفقات P2P)، LI.FI (النقل بين الشبكات)، CoinGecko وBinance (الأسعار والشموع، بلا بياناتك)، Moralis وEtherscan وNodeReal (سجل المعاملات، ترى عنوانك العام فقط)، TronGrid وخوادم الشبكات العامة. لا إعلانات ولا تتبع.</p>
     <b>الشروط والمخاطر</b>
     <p class="muted" style="margin:0">صُرّة محفظة غير احتجازية: أنت وحدك تملك مفاتيحك، والمعاملة بعد إرسالها لا يمكن إلغاؤها، فتأكد من العنوان والشبكة. أسعار العملات مثل BTC وETH ترتفع وتنخفض، فقد تبيع بأقل مما اشتريت، أما USDT فقيمته ثابتة تقريباً عند دولار واحد. التحليل في شاشة التداول معلومة مساعدة وليس نصيحة مالية. العمولات معروضة قبل كل عملية وفي «عن التطبيق». التفاصيل الكاملة في الشروط المنشورة مع سياسة الخصوصية.</p>
     <b>حذف بياناتك</b>

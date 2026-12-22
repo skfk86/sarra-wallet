@@ -1222,8 +1222,10 @@
       },
       // إيداع البائع: موافقة على المبلغ بالضبط ثم فتح الصفقة في العقد (معاملتان، الغاز من BNB البائع)
       // o: الطلب كما يظهر للبائع. الإيداع لا يتجاوز المبلغ المعروض عليه، والرسوم تحت سقف العقد (2%)
-      escrowDeposit: async function (esc, o) {
-        var ethers = E(), x = this.escrowChain(esc), c = x.c; this.escrowCheckDeal(esc, false, o && o.id);
+      // onStep (اختياري): يُبلَّغ بالمرحلة الحالية لتعرضها الشاشة فوراً: check → approve → open → done
+      escrowDeposit: async function (esc, o, onStep) {
+        var step = function (k) { try { if (onStep) onStep(k); } catch (e) {} };
+        var ethers = E(), x = this.escrowChain(esc), c = x.c; this.escrowCheckDeal(esc, false, o && o.id); step('check');
         var amount = BigInt(esc.amount), fee = BigInt(esc.fee), total = amount + fee, me = session.evm.address;
         if (amount <= 0n || total !== BigInt(esc.total)) throw new Error('BAD_ESCROW');
         if (!o || total !== ethers.parseUnits(String(o.deposit_amount), 18)) throw new Error('BAD_ESCROW');
@@ -1237,8 +1239,10 @@
           return { b: b, a: a };
         });
         if (have.b < total) throw new Error('INSUFFICIENT_TOKEN');
-        if (have.a < total) await evmExec(c, { to: x.token, value: 0n, data: erc.encodeFunctionData('approve', [esc.contract, total]) }, true);
+        if (have.a < total) { step('approve'); await evmExec(c, { to: x.token, value: 0n, data: erc.encodeFunctionData('approve', [esc.contract, total]) }, true); }
+        step('open');
         var hash = await evmExec(c, { to: esc.contract, value: 0n, data: esIf.encodeFunctionData('open', [esc.order_key, esc.buyer, amount, fee, win]) }, true);
+        step('done');
         return { txid: hash, url: c.explorer + '/tx/' + hash };
       },
       // تواقيع بلا غاز يمرّرها الخادم للعقد، ولا تصلح إلا لهذه الصفقة على هذا العقد وهذه الشبكة:
@@ -1293,6 +1297,17 @@
         var i = new ethers.Interface(['function acceptOwnership()']);
         var hash = await evmExec(EVM_CHAINS.bsc, { to: ESCROW_PINNED[56], value: 0n, data: i.encodeFunctionData('acceptOwnership') }, true);
         return { txid: hash, url: EVM_CHAINS.bsc.explorer + '/tx/' + hash };
+      },
+      // تغيير سقف الصفقة في عقد الضمان (المالك فقط، يوقّعه من محفظته؛ الخادم لا يملك المفتاح).
+      // السقف بـ USDT ويشمل الكمية + العمولة. حد أعلى 100000 حماية من خطأ كتابة
+      escrowSetMaxDeal: async function (amountStr) {
+        var ethers = E(); if (!session || !session.evm) throw new Error('LOCKED');
+        var units = toUnitsFloor(String(amountStr || '').trim(), 18);
+        if (units <= 0n || units > 100000n * 10n ** 18n) throw new Error('INVALID_AMOUNT');
+        var info = await this.escrowOwnerInfo(); if (!info.iAmOwner) throw new Error('NOT_OWNER');
+        var i = new ethers.Interface(['function setMaxDeal(uint256 m)']);
+        var hash = await evmExec(EVM_CHAINS.bsc, { to: ESCROW_PINNED[56], value: 0n, data: i.encodeFunctionData('setMaxDeal', [units]) }, true);
+        return { txid: hash, url: EVM_CHAINS.bsc.explorer + '/tx/' + hash, maxDeal: ethers.formatUnits(units, 18) };
       },
       bridgeEnabled: function () { return this.evmEnabled() && opts.bridge !== false; },
       // toSym اختياري: عند تساويه مع الشبكة نفسها يصبح تبديلاً داخل الشبكة (مثل USDT ↔ BNB على BNB Chain)
