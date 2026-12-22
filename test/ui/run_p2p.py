@@ -243,6 +243,8 @@ async def main():
     assert await pg.locator('#oc-quick .qrep').count()>=2; step('ردود سريعة حسب الدور والمرحلة')
     await pg.set_input_files('#oc-img-file',files=[{'name':'p.png','mimeType':'image/png','buffer':png(1600,1200)}]); await pg.wait_for_timeout(2000)
     assert st.get('img_ok') and await pg.locator('#ord-chat .msg.me .msg-img img').count()>=1, st.get('img_ok'); step('صورة في المحادثة: تُضغط JPEG (حتى 300 كيلوبايت) مع بصمتها، وتظهر في الفقاعة')
+    us=await pg.evaluate("(()=>{const u=e=>e?getComputedStyle(e).userSelect||getComputedStyle(e).webkitUserSelect:null;return [u(document.querySelector('#ord-chat .bubble')),u(document.querySelector('#ord-msg-row button')),u(document.querySelector('#ord-msg-row input,#ord-msg-row textarea')),u(document.body)]})()")
+    assert us[0]=='text' and us[1]=='none' and us[2]=='text' and us[3]=='none', us; step('التحديد: نص رسائل الدردشة وخانة الكتابة قابلة للنسخ، والأزرار وبقية الواجهة لا')
     if len(sys.argv)>2: await pg.wait_for_timeout(300); await pg.screenshot(path=sys.argv[2]+'/p2p-chat.png')
     await pg.click('#oc-order'); await pg.wait_for_timeout(400); assert await vis('s-order') and await pg.is_hidden('#ord-cc-n'); step('العودة لتفاصيل الطلب، ولا شارة غير مقروء بعد القراءة')
     await pg.click('#ord-actions button:has-text("حوّلت المبلغ عبر بنكك")'); await pg.wait_for_timeout(300)
