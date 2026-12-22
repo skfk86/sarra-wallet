@@ -38,7 +38,12 @@ Deno.serve(async (req) => {
         db.from('orders').select('id').eq('status', 'released').lt('updated_at', done).limit(1000)]);
       const ids = [...(old || []), ...(ok || [])].map((o) => o.id);
       for (let i = 0; i < ids.length; i += 100) {
-        const { data: rec } = await db.from('order_receipts').select('path').in('order_id', ids.slice(i, i + 100));
+        const part = ids.slice(i, i + 100);
+        const [{ data: rec }, { data: im }] = await Promise.all([
+          db.from('order_receipts').select('path').in('order_id', part),
+          db.from('messages').select('image_path').in('order_id', part).not('image_path', 'is', null)]); // صور المحادثة (1.0.24): تُحذف قبل أن يحذف sarra_purge رسائلها
+        const imgs = (im || []).map((r) => r.image_path as string);
+        if (imgs.length) { const { error } = await db.storage.from('receipts').remove(imgs); if (error) throw error; files += imgs.length; }
         const paths = (rec || []).map((r) => r.path);
         if (!paths.length) continue;
         const { error } = await db.storage.from('receipts').remove(paths); if (error) throw error;

@@ -198,6 +198,7 @@ export function defaultNickname(address: string): string {
 export const LIMITS: Record<string, [number, number]> = {
   req: [60, 60],              // 60 طلباً في الدقيقة لكل محفظة
   typing: [40, 60],           // مؤشر «بيكتب…»: إشارة كل 3 ثوانٍ تقريباً أثناء الكتابة
+  chat_image: [10, 600], // صور المحادثة: 10 كل 10 دقائق
   push: [20, 86400],          // تسجيل رمز إشعار: 20 مرة في اليوم
   vault: [300, 86400],        // حفظ نسخة السجل المشفّرة: 300 مرة في اليوم
   offer_create: [5, 86400],   // 5 إعلانات في اليوم
@@ -373,6 +374,25 @@ export function validateReceipt(dataUrl: string): { mime: string; bytes: Uint8Ar
   if (!MAGIC[m[1]](bytes)) throw new Error('BAD_RECEIPT_TYPE');
   return { mime: m[1], bytes };
 }
+// صورة في محادثة الصفقة (1.0.24): يضغطها التطبيق لحوالي 200 كيلوبايت. JPEG أو WebP فقط، والنوع من البايتات نفسها
+export const CHAT_IMAGE_MAX = 307200;   // 300 كيلوبايت: هامش فوق هدف التطبيق
+export const CHAT_IMAGES_PER_ORDER = 20; // لكل طرف في الصفقة
+export function validateChatImage(dataUrl: string): { mime: string; bytes: Uint8Array } {
+  const m = String(dataUrl || '').match(/^data:(image\/(?:jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) throw new Error('BAD_IMAGE');
+  if (m[2].length > Math.ceil(CHAT_IMAGE_MAX / 3) * 4 + 4) throw new Error('IMAGE_TOO_LARGE');
+  const bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0));
+  if (bytes.length < 1000) throw new Error('BAD_IMAGE');
+  if (bytes.length > CHAT_IMAGE_MAX) throw new Error('IMAGE_TOO_LARGE');
+  if (!MAGIC[m[1]](bytes)) throw new Error('BAD_IMAGE');
+  return { mime: m[1], bytes };
+}
+// من يرسل صورة: طرفا الصفقة والمشرف، والمحادثة مفتوحة (المشرف حتى بعد الإغلاق، كالرسائل)
+export function canSendChatImage(order: Order, role: string | null): boolean {
+  if (role === 'admin') return true;
+  if (role !== 'buyer' && role !== 'seller') return false;
+  return !['cancelled', 'released', 'refunded'].includes(order.status);
+}
 // المشتري: إيصال تحويل بنكك أثناء الصفقة والنزاع. البائع: دليل (كشف حساب) في النزاع فقط
 export function canUploadReceipt(order: Order, role: string | null): boolean {
   if (role === 'buyer') return ['funded', 'paid', 'disputed'].includes(order.status);
@@ -402,7 +422,7 @@ export function normalizeSarraId(v: unknown): number {
 }
 
 // ===== ضمان BEP20 =====
-export const SELLER_MIN_BNB_WEI = 300000000000000n; // 0.0003 BNB تكفي عدة إيداعات
+export const SELLER_MIN_BNB_WEI = 50000000000000n; // 0.00005 BNB: إيداعين أو تلاتة (approve + open ≈ 0.00001–0.00002 BNB للإيداع)
 export function fromWei(w: bigint): string { return (Number(w / 1000000000000n) / 1e6).toString(); }
 export function checkSellerFundsBep(usdtMicro: bigint, bnbWei: bigint, needUsdt: string | number) {
   if (usdtMicro < toMicro(needUsdt)) throw new Error('INSUFFICIENT_SELLER_USDT');
@@ -518,7 +538,7 @@ export function isTradableOffer(o: { network?: string | null }): boolean {
 
 // ===== ملخص أرباح العمولة (لوحة الأدمن) =====
 // rows: صفقات مكتملة {amount_usdt, fee_usdt, seller_fee_usdt, network, updated_at}. الحساب بالميكرو (6 خانات) بلا أخطاء كسور
-export function earningsSummary(rows: any[], netFee: (n: string) => string | number, now: number) {
+export function earningsSummary(rows: any[], netFee: (n: string, row?: any) => string | number, now: number) {
   const win: Record<string, number> = { today: 0, d7: 7, d30: 30, all: -1 };
   const startToday = new Date(now); startToday.setUTCHours(0, 0, 0, 0);
   const out: Record<string, { trades: number; volume: string; commission: string; net_fees: string }> = {};
@@ -527,7 +547,7 @@ export function earningsSummary(rows: any[], netFee: (n: string) => string | num
     let n = 0, vol = 0n, com = 0n, nf = 0n;
     for (const r of rows) {
       const t = Date.parse(r.updated_at); if (!(t >= since)) continue;
-      const fee = toMicro(r.fee_usdt || 0), net = toMicro(netFee(r.network || 'TRC20'));
+      const fee = toMicro(r.fee_usdt || 0), net = toMicro(netFee(r.network || 'TRC20', r));
       n++; vol += toMicro(r.amount_usdt || 0);
       const c = fee - net; com += (c > 0n ? c : 0n) + toMicro(String(r.seller_fee_usdt || 0)); nf += fee - (c > 0n ? c : 0n);
     }

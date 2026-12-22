@@ -1,6 +1,6 @@
 // خادم سوق P2P لصُرّة
 // - الهوية: توقيع المحفظة (TRON signMessageV2) على كل طلب، بدون حسابات ولا كلمات مرور
-// - الضمان: OxaPay (البائع يودع في عنوان خاص بالطلب، ونحرّر للمشتري أو نعيد للبائع عبر Payout)
+// - الضمان: عقد ذكي على BNB Chain (SarraEscrow). أدوات OxaPay الباقية للطلبات القديمة قبل 1.0.23 فقط
 // - كل تغيير حالة ذرّي: UPDATE مشروط بالحالة الحالية، فلا يمكن التحرير مرتين
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { TronWeb } from 'npm:tronweb@6.0.4';
@@ -937,7 +937,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     return { orders: list.map((o) => ({ ...publicOrder(o, null, me), buyer_profile: profs[o.buyer], seller_profile: profs[o.seller] })) };
   }
 
-  if (action === 'order.get' || action === 'order.action' || action === 'message.send' || action === 'order.refresh' || action === 'receipt.upload' || action === 'receipt.list' || action === 'order.rate' || action === 'chat.typing') {
+  if (action === 'order.get' || action === 'order.action' || action === 'message.send' || action === 'order.refresh' || action === 'receipt.upload' || action === 'receipt.list' || action === 'order.rate' || action === 'chat.typing' || action === 'message.image') {
     const { data: o0 } = await db.from('orders').select('*').eq('id', p.id).maybeSingle();
     if (!o0) throw new Error('NOT_FOUND');
     const role = L.roleOf(o0 as L.Order, me, ADMINS);
@@ -1062,6 +1062,32 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       await audit(o.id, me, 'receipt_upload', { size: r.bytes.length, mime: r.mime, sha256: hash.slice(0, 16) });
       await db.from('messages').insert({ order_id: o.id, sender: me, body: role === 'seller' ? '📎 رفع البائع دليلاً (كشف حساب بنكك)' : '📎 رفع المشتري إيصال تحويل بنكك' });
     }
+    // صورة في المحادثة (1.0.24): مخزن خاص (receipts) تحت مجلد الطلب، ولا يصلها إلا طرفا الصفقة والمشرف عبر روابط مؤقتة
+    if (action === 'message.image') {
+      if (!L.canSendChatImage(o as L.Order, role)) throw new Error('ORDER_CLOSED');
+      const img = L.validateChatImage(attachment);
+      if (await sha256Hex(attachment) !== String(p.sha256)) throw new Error('BAD_IMAGE');
+      const { count } = await db.from('messages').select('id', { count: 'exact', head: true }).eq('order_id', o.id).eq('sender', me).not('image_path', 'is', null);
+      if ((count || 0) >= L.CHAT_IMAGES_PER_ORDER) throw new Error('MAX_CHAT_IMAGES');
+      await limit(me, 'chat_image');
+      let replyTo: number | null = null;
+      if (p.reply_to != null) {
+        const rid = Number(p.reply_to);
+        if (!Number.isSafeInteger(rid) || rid <= 0) throw new Error('BAD_REPLY');
+        const { data: rm } = await db.from('messages').select('id').eq('id', rid).eq('order_id', o.id).maybeSingle();
+        if (!rm) throw new Error('BAD_REPLY');
+        replyTo = rid;
+      }
+      const path = o.id + '/chat-' + Date.now() + '-' + crypto.randomUUID().slice(0, 8) + (img.mime === 'image/webp' ? '.webp' : '.jpg');
+      const { error: upErr } = await db.storage.from('receipts').upload(path, img.bytes, { contentType: img.mime, upsert: false });
+      if (upErr) throw new Error('UPLOAD_FAILED');
+      const row: Record<string, unknown> = { order_id: o.id, sender: me, body: '📷 صورة', image_path: path };
+      if (replyTo) row.reply_to = replyTo;
+      const { error: insErr } = await db.from('messages').insert(row);
+      if (insErr) { await db.storage.from('receipts').remove([path]); throw new Error('DB_ERROR'); }
+      await db.from('chat_typing').delete().eq('order_id', o.id).eq('who', me);
+      await audit(o.id, me, 'chat_image', { size: img.bytes.length, mime: img.mime });
+    }
     if (action === 'receipt.list') {
       if (!L.canViewReceipts(role)) throw new Error('NOT_ALLOWED');
       const { data: rs0 } = await db.from('order_receipts').select('id,path,mime,size_bytes,created_at,uploader').eq('order_id', o.id).order('id');
@@ -1105,8 +1131,16 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
 
     const { data: offer } = await db.from('offers').select('bankak_name,bankak_account').eq('id', o.offer_id).single();
     // أحدث 200 رسالة (لا أقدمها): في نزاع طويل كانت الرسائل الجديدة تختفي بعد الرسالة رقم 200
-    const { data: msgsDesc } = await db.from('messages').select('id,sender,body,created_at,reply_to').eq('order_id', o.id).order('id', { ascending: false }).limit(200);
-    const msgs = (msgsDesc || []).slice().reverse();
+    const { data: msgsDesc } = await db.from('messages').select('id,sender,body,created_at,reply_to,image_path').eq('order_id', o.id).order('id', { ascending: false }).limit(200);
+    const msgs0 = (msgsDesc || []).slice().reverse();
+    // الصور: رابط مؤقت (10 دقائق) لطرفي الصفقة والمشرف فقط (role محقق أعلاه)، ومسار التخزين لا يخرج للتطبيق
+    const imgPaths = msgs0.filter((m) => m.image_path).map((m) => m.image_path as string);
+    const imgUrl: Record<string, string> = {};
+    if (imgPaths.length) {
+      const { data: su } = await db.storage.from('receipts').createSignedUrls(imgPaths, 600);
+      for (const x of su || []) if (x.path && x.signedUrl) imgUrl[x.path] = x.signedUrl;
+    }
+    const msgs = msgs0.map(({ image_path, ...m }) => image_path ? { ...m, img: imgUrl[image_path] || null } : m);
     // رسائل النظام تُعرَّف بالخادم: المرسل هو المشتري ونصها يبدأ بالبادئة (والمستخدم لا يستطيع كتابتها بعد cleanChatBody)
     const profs = await profilesMap([o.buyer, o.seller]);
     // عدد الأدلة لكل طرف (receipts = ما يراه هذا المستخدم، للتوافق مع النسخ السابقة من التطبيق)
@@ -1390,11 +1424,11 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
   throw new Error('UNKNOWN_ACTION');
 }
 
-// أرباح العمولة من الصفقات المكتملة: العمولة = fee_usdt − رسوم الشبكة (التي تغطي تكلفة الدفع من OxaPay)
-// تبقى العمولة في رصيد حساب التاجر في OxaPay (المحرَّر للمشتري = المبلغ − fee_usdt)
+// أرباح العمولة من الصفقات المكتملة. صفقات العقد: لا رسوم شبكة بـ USDT، فالعمولة = fee_usdt + seller_fee_usdt كاملة
+// وتصل لعنوان الرسوم في العقد. الطلبات القديمة عبر OxaPay: العمولة = fee_usdt − رسوم الشبكة
 async function earnings() {
-  const { data } = await db.from('orders').select('amount_usdt,fee_usdt,seller_fee_usdt,network,updated_at').eq('status', 'released').order('updated_at', { ascending: false }).limit(10000);
-  return L.earningsSummary(data || [], (n: string) => netFeeOf(n), Date.now());
+  const { data } = await db.from('orders').select('amount_usdt,fee_usdt,seller_fee_usdt,network,escrow_kind,updated_at').eq('status', 'released').order('updated_at', { ascending: false }).limit(10000);
+  return L.earningsSummary(data || [], (n: string, r?: any) => r && r.escrow_kind === 'contract' ? '0' : netFeeOf(n), Date.now());
 }
 
 // ملخص بوابة الدفع (أدمن فقط، داخل admin.stats المحمي): أرقام مجمّعة من pay_admin_stats (ترحيل 026).

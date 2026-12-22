@@ -371,18 +371,22 @@ dl.kv dd{margin:0;font-size:14px;font-weight:600;text-align:left;min-width:0;ove
 .tr-c b{font-size:15.5px;font-weight:800}.tr-c img{width:38px;height:38px}
 .tr-spk{display:block;height:30px}.tr-spk svg{width:100%;height:100%;display:block;overflow:visible}
 .tr-empty{padding:28px 16px;text-align:center;color:var(--mu);font-size:13px}
-.pr-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
-#pr-price{font-size:30px;letter-spacing:-.5px;text-align:right;line-height:1.1}
+.pr-top{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
+#pr-price{font-size:34px;letter-spacing:-.5px;text-align:right;line-height:1.1}
 #pr-price.up{color:var(--up)}#pr-price.dn{color:var(--dn)}
 .pr-chg{font-size:13px;font-weight:700;padding:3px 8px;border-radius:8px;direction:ltr;background:var(--s2)}
 .pr-chg.up{color:var(--up);background:rgba(22,163,122,.12)}.pr-chg.dn{color:var(--dn);background:rgba(229,72,77,.12)}
-.pr-stats{display:flex;flex-direction:column;gap:3px;margin:0;flex-shrink:0}.pr-stats div{display:flex;justify-content:space-between;gap:10px;font-size:11px}.pr-stats dt{color:var(--mu)}.pr-stats dd{margin:0;font-weight:600}
-.pr-chart{padding:10px 8px 8px;display:flex;flex-direction:column;gap:6px}
+/* إحصاءات 24 ساعة: ثلاث خانات متساوية تحت السعر بدل عمود ضيق بجانبه */
+.pr-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:-4px 0 0}.pr-stats div{background:var(--s1);border:1px solid var(--line);border-radius:12px;padding:6px 10px;display:flex;flex-direction:column;gap:1px;min-width:0}.pr-stats dt{color:var(--mu);font-size:10.5px}.pr-stats dd{margin:0;font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+/* الشارت بعرض الشاشة كاملاً (يتجاوز هامش الشاشة 20px) وأطول */
+.pr-chart{padding:10px 0 6px;margin:0 -20px;border-radius:0;border-left:0;border-right:0;display:flex;flex-direction:column;gap:6px}
+.pr-chart>.pr-tf,.pr-chart>.pr-tools{margin:0 12px}.pr-chart>.pr-leg{padding:0 14px}
 .pr-tf{display:flex;gap:4px;background:var(--s2);border-radius:10px;padding:3px}
 .pr-tf button{flex:1;height:30px;border:0;border-radius:8px;background:none;color:var(--mu);font:inherit;font-size:12px;font-weight:700;cursor:pointer}
 .pr-tf button.on{background:var(--s1);color:var(--tx);box-shadow:0 1px 3px rgba(0,0,0,.12)}
-.pr-ohlc{font-size:11px;color:var(--mu);min-height:16px;display:flex;gap:8px;flex-wrap:wrap;padding:0 4px}.pr-ohlc b{color:var(--tx);font-weight:600}
-.pr-cv-wrap{position:relative;height:340px;touch-action:pan-y;border-radius:10px;overflow:hidden}
+/* قراءة الشمعة (OHLC) عائمة أعلى الشارت بدل سطر مستقل، فيكسب الشارت ارتفاعه */
+.pr-ohlc{position:absolute;top:4px;left:8px;right:72px;z-index:3;pointer-events:none;font-size:10.5px;color:var(--mu);min-height:14px;display:flex;gap:3px 8px;flex-wrap:wrap;text-shadow:0 0 3px var(--s1),0 0 3px var(--s1)}.pr-ohlc b{color:var(--tx);font-weight:600}
+.pr-cv-wrap{position:relative;height:clamp(360px,62vh,600px);touch-action:pan-y;overflow:hidden}
 #pr-cv{width:100%;height:100%;display:block}
 #pr-cv a[href*="tradingview"]{opacity:.55;transform:scale(.8);transform-origin:left bottom}
 .pr-load{position:absolute;inset:0;z-index:4;background:var(--s1);display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--mu)}
@@ -847,7 +851,7 @@ button.tr-fav{background:none;border:0;padding:0;font:inherit}
 .pr-tbtn.on{color:var(--tx);border-color:var(--tx)}
 .pr-tbtn .i{width:16px;height:16px}
 .pr-chart.fs{position:fixed;inset:0;z-index:70;border-radius:0;margin:0;padding:calc(max(env(safe-area-inset-top), var(--safe-area-inset-top, 0px)) + 8px) 8px calc(max(env(safe-area-inset-bottom), var(--safe-area-inset-bottom, 0px)) + 8px)}
-.pr-chart.fs .pr-cv-wrap{flex:1;height:auto}
+.pr-chart.fs .pr-cv-wrap{flex:1;height:auto!important}
 body.chart-fs .pr-bar{display:none}
 .pr-hl{position:absolute;inset:0;pointer-events:none;z-index:3;overflow:hidden}
 .pr-hlm{position:absolute;display:flex;align-items:center;transform:translateY(-50%);font-size:10px;font-weight:700;color:var(--tx);white-space:nowrap}
@@ -1249,8 +1253,7 @@ html.drawer-open,html.drawer-open body{overflow:hidden;overscroll-behavior:none}
 /* ===== التداول (ديسمبر 2026): لمسات على 360px ===== */
 .tr-row{transition:background-color .15s}
 /* السعر الكبير في شاشة الزوج يصغر قليلاً على الشاشات الضيقة بدل أن يزاحم إحصاءات 24 ساعة */
-.pr-top>div:first-child{min-width:0}
-#pr-price{font-size:clamp(22px,8vw,30px);overflow-wrap:anywhere}
+#pr-price{font-size:clamp(24px,9vw,34px);overflow-wrap:anywhere;max-width:100%}
 
 /* ===== التداول: الجزء العلوي (ديسمبر 2026) =====
    الرأس بعنوان وسطر ثقة، وبطاقة المراكز بنفس تدرّج بطاقة الرصيد في الرئيسية، والبحث والفرز كتلة واحدة بلون التحديد الأخضر */
@@ -1612,3 +1615,25 @@ html,body{overflow-x:clip;max-width:100%}
 .tdots i:nth-child(2){animation-delay:.15s}.tdots i:nth-child(3){animation-delay:.3s}
 @keyframes tdot{0%,60%,100%{opacity:.35;transform:none}30%{opacity:1;transform:translateY(-3px)}}
 @media (prefers-reduced-motion:reduce){.tdots i,.chat-reply,.chat-typing{animation:none}}
+/* ===== صور المحادثة (1.0.24) ===== */
+.bubble.has-img{padding:4px 4px 5px}
+.bubble.has-img .msg-meta{padding:0 8px}
+.bubble.has-img .msg-q{margin:2px 0 4px;width:auto}
+.msg-img{position:relative;width:min(240px,62vw);min-height:120px;max-height:320px;border-radius:14px;overflow:hidden;background:var(--s2);cursor:zoom-in;display:grid;place-items:center}
+.msg-img img{display:block;width:100%;height:auto;max-height:320px;object-fit:cover;opacity:0;transition:opacity .25s}
+.msg-img.ok img{opacity:1}
+.msg-img:not(.ok):not(.gone)::before{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.35) 50%,transparent 80%);background-size:200% 100%;animation:imgShim 1.2s infinite linear}
+.msg-img.gone{cursor:default;min-height:64px}
+.msg-img.gone img{display:none}
+.msg-img > span{font-size:12.5px;color:var(--mu);padding:12px}
+.msg-img-up{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.28)}
+.msg-img-up i{width:30px;height:30px;border-radius:50%;border:3px solid rgba(255,255,255,.4);border-top-color:#fff;animation:btnspin .8s linear infinite}
+@keyframes imgShim{from{background-position:200% 0}to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.msg-img::before,.msg-img-up i{animation:none}}
+/* التحديد والنسخ: مقفول في الأزرار والعناوين والقوائم والبطاقات حتى لا يحس التطبيق كصفحة ويب،
+   ومفتوح فقط فيما يحتاج النسخ: العناوين والمعرّفات والمبالغ والقيم (ltr/mono/dd) ورسائل الدردشة وخانات الإدخال.
+   :where() بلا وزن، فقاعدة الأزرار بعدها تغلبها (زر داخل فقاعة أو قيمة داخل زر يبقى غير قابل للتحديد) */
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+:where(.ltr,.mono,code,bdi,dd,.bubble,#addr,#mc-addrs,#mc-key){-webkit-user-select:text;user-select:text}
+button,button *,[role=tab],[role=button],.btn,.chip,.tab,.key,.pr-ohlc,.pr-ax,.pr-hl{-webkit-user-select:none;user-select:none}
+input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}

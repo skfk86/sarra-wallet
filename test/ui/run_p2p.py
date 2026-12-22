@@ -53,7 +53,7 @@ async def handler(route):
     st['kyc']=p; st['profile'].update({'verify_status':'pending','full_name':p['full_name'],'bankak_account':'••••'+p['bankak_account'][-4:]}); return await ok({'ok':True})
   if a=='admin.verify.list': return await ok({'pending':[{'address':ME,'nickname':'x','full_name':st['kyc']['full_name'],'phone':st['kyc']['phone'],'bankak_account':st['kyc']['bankak_account'],'image_url':None,'dups':[{'address':'T'+'Z'*33,'banned':True,'verified':False}]}] if st['profile']['verify_status']=='pending' else []})
   if a=='admin.verify.decide': st['profile']['verify_status']='approved' if p['approve'] else 'rejected'; return await ok({'ok':True})
-  if a=='balance.check': st['bal_net']=p.get('network'); return await ok({**st['bal'],'network':p.get('network'),'bnb':'0.01','min_bnb':'0.0003'})
+  if a=='balance.check': st['bal_net']=p.get('network'); return await ok({**st['bal'],'network':p.get('network'),'bnb':'0.01','min_bnb':'0.00005'})
   if a=='admin.offers': return await ok({'range':{'min':11640,'max':12360},'offers':[o for o in [{'id':'of1','side':'sell','nickname':'سامي','price_sdg':12000,'available_usdt':'50','min_usdt':'5','max_usdt':'50','network':'BEP20','hidden':None},{'id':'of2','side':'sell','nickname':'قديم','price_sdg':10000,'available_usdt':'20','min_usdt':'5','max_usdt':'20','network':'BEP20','hidden':'PRICE_OUT_OF_RANGE','last_seen':None}] if o['id'] not in st.setdefault('stopped',[])]})
   if a=='admin.offer.stop': st.setdefault('stopped',[]).append(p['id']); st['stop_reason']=p.get('reason'); return await ok({'ok':True})
   if a=='admin.user.find': st['uq']=p['q']; return await ok({'users':[{'address':BUYER2,'nickname':'علي','verify_status':'approved','trades_completed':7,'banned':False}]})
@@ -104,6 +104,11 @@ async def handler(route):
     if t[1]=='disputed': o['dispute_reason']=p.get('reason')
     if p['action']=='release': st['last_sig']=p.get('sig')
   if a=='receipt.upload': o['receipts']=o.get('receipts',0)+1; st['msgs'].setdefault(o['id'],[]).append({'id':99,'sender':ME,'body':'📎 رفع المشتري إيصال تحويل بنكك','created_at':__import__('datetime').datetime.utcnow().isoformat()+'Z'})
+  if a=='message.image':
+    import hashlib,base64 as _b
+    att=b.get('attachment',''); raw=_b.b64decode(att.split(',',1)[1]) if att.startswith('data:image/jpeg;base64,') else b''
+    st['img_ok']=bool(raw) and raw[:3]==b'\xff\xd8\xff' and len(raw)<=307200 and hashlib.sha256(att.encode()).hexdigest()==p['sha256'] and 'attachment' not in b.get('message','')
+    st['msgs'].setdefault(o['id'],[]).append({'id':len(st['msgs'].get(o['id'],[]))+1,'sender':ME,'body':'📷 صورة','img':att,'created_at':__import__('datetime').datetime.utcnow().isoformat()+'Z'})
   if a=='message.send': st['msgs'].setdefault(o['id'],[]).append({'id':len(st['msgs'].get(o['id'],[]))+1,'sender':ME,'body':p['body'],'created_at':__import__('datetime').datetime.utcnow().isoformat()+'Z'})
   return await ok(view(o))
 
@@ -205,7 +210,8 @@ async def main():
     assert await pg.input_value('#buy-amt')=='50', await pg.input_value('#buy-amt'); step('«135,000» جنيه تُقرأ مئة وخمسة وثلاثين ألفاً = 50 USDT (لا 135 جنيهاً)')
     await pg.click('[data-unit=usdt]')
     await pg.fill('#buy-amt','50')
-    assert '135,000' in await pg.inner_text('#buy-total'); bf=await pg.inner_text('#buy-fee'); assert bf.strip().startswith('0.3') and 'بلا عمولة عليك' in bf and 'رسوم الشبكة' in bf, bf; assert '49.7' in await pg.inner_text('#buy-recv'); step('الشراء من إعلان بيع بلا عمولة (على صاحب الإعلان): 0.3 USDT رسوم شبكة BNB فقط وما يستلمه المشتري')
+    assert '135,000' in await pg.inner_text('#buy-total'); bf=await pg.inner_text('#buy-fee'); assert bf.strip().startswith('0') and 'بلا عمولة عليك' in bf and 'رسوم الشبكة' not in bf, bf; assert '50 USDT' in await pg.inner_text('#buy-recv'); step('الشراء من إعلان بيع عبر العقد: بلا عمولة ولا رسوم شبكة بـ USDT، والمشتري يستلم الكمية كاملة')
+    gt=await pg.inner_text('#buy-offer'); assert 'رسوم الشبكة' not in gt and 'عمولتك' in gt, gt[:300]; step('تفاصيل الإعلان: «عمولتك: بلا» بدل «رسوم الشبكة 0.3»')
     await no_overflow('الشراء')
     await pg.click('#buy-go'); await pg.wait_for_timeout(1200)
     assert not await vis('nick-sheet'); step('الشراء مباشرة بدون طلب الاسم')
@@ -236,6 +242,10 @@ async def main():
     assert await pg.locator('.msg-warn').count()>=2 and 'مختلف عن حساب الطلب' in t and 'خارج التطبيق' in t, t; step('تحذير تلقائي: رقم حساب مختلف ودعوة لواتساب')
     assert await pg.locator('.chat-sys').count()==0 or all(['البائع' not in x for x in []]); assert await pg.locator('.msg.them:has-text("رفع المشتري إيصال")').count()==1; step('رسالة من البائع تنتحل رسالة النظام تُعرض كرسالة عادية منه')
     assert await pg.locator('#oc-quick .qrep').count()>=2; step('ردود سريعة حسب الدور والمرحلة')
+    await pg.set_input_files('#oc-img-file',files=[{'name':'p.png','mimeType':'image/png','buffer':png(1600,1200)}]); await pg.wait_for_timeout(2000)
+    assert st.get('img_ok') and await pg.locator('#ord-chat .msg.me .msg-img img').count()>=1, st.get('img_ok'); step('صورة في المحادثة: تُضغط JPEG (حتى 300 كيلوبايت) مع بصمتها، وتظهر في الفقاعة')
+    us=await pg.evaluate("(()=>{const u=e=>e?getComputedStyle(e).userSelect||getComputedStyle(e).webkitUserSelect:null;return [u(document.querySelector('#ord-chat .bubble')),u(document.querySelector('#ord-msg-row button')),u(document.querySelector('#ord-msg-row input,#ord-msg-row textarea')),u(document.body)]})()")
+    assert us[0]=='text' and us[1]=='none' and us[2]=='text' and us[3]=='none', us; step('التحديد: نص رسائل الدردشة وخانة الكتابة قابلة للنسخ، والأزرار وبقية الواجهة لا')
     if len(sys.argv)>2: await pg.wait_for_timeout(300); await pg.screenshot(path=sys.argv[2]+'/p2p-chat.png')
     await pg.click('#oc-order'); await pg.wait_for_timeout(400); assert await vis('s-order') and await pg.is_hidden('#ord-cc-n'); step('العودة لتفاصيل الطلب، ولا شارة غير مقروء بعد القراءة')
     await pg.click('#ord-actions button:has-text("حوّلت المبلغ عبر بنكك")'); await pg.wait_for_timeout(300)

@@ -43,7 +43,7 @@ async def main():
     assert 'بائع_سريع' in await pg.inner_text('#p2p-list'); print('✓ السوق يُحمَّل من قاعدة البيانات مباشرة')
     assert 'offers.list' not in calls['edge'], calls; print('✓ بدون استدعاء Edge Function للسوق')
     await pg.click('#p2p-list button:text-is("شراء")'); await pg.fill('#buy-amt','50')
-    bf=await pg.inner_text('#buy-fee'); assert bf.strip().startswith('1') and 'بلا عمولة عليك' in bf and '+ 1 رسوم الشبكة' in bf, bf; print('✓ رسوم الشبكة تأتي من بيانات حسابك، والشراء من إعلان بيع بلا عمولة')
+    bf=await pg.inner_text('#buy-fee'); assert bf.strip().startswith('0') and 'بلا عمولة عليك' in bf and 'رسوم الشبكة' not in bf, bf; print('✓ الشراء من إعلان بيع عبر العقد: بلا عمولة ولا رسوم شبكة بـ USDT')
     await pg.click('#s-p2p-buy [data-back]'); await pg.wait_for_timeout(1500); om0=calls['edge'].count('orders.mine')
     assert om0<=1, calls; print('✓ شريط الطلبات النشطة: جلب واحد عند فتح السوق فقط لأن الوارد المجاني أفاد بطلبات مفتوحة')
     await pg.wait_for_timeout(9000)

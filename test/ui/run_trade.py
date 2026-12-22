@@ -105,6 +105,12 @@ async def main():
     assert len(bx)==2 and all(a>=0 and b>=0 for a,b in bx), bx; print('✓ رقما الأعلى والأدنى داخل حدود الشارت (لا قصّ عند الحواف)')
     ax=await pg.evaluate("[document.querySelectorAll('#pr-ax .g').length, !!document.querySelector('#pr-ax .now'), getComputedStyle(document.querySelector('#pr-cv canvas')).width, document.getElementById('pr-cv').clientWidth]")
     assert ax[0]>=3 and ax[1], ax; print('✓ أسعار المحور تطفو فوق الشارت، ووسم السعر الحالي ظاهر', ax)
+    fit=await pg.evaluate("(()=>{const w=document.querySelector('#s-pair .pr-cv-wrap').getBoundingClientRect(),b=document.querySelector('.pr-bar').getBoundingClientRect(),o=document.getElementById('pr-ohlc');return [w.left,w.right,w.height,w.bottom,b.top,innerWidth,o.parentNode.className,document.documentElement.scrollWidth]})()")
+    assert fit[0]<=0.5 and abs(fit[1]-fit[5])<=0.5 and fit[7]==fit[5], fit  # الشارت بعرض الشاشة كاملاً بلا تمرير أفقي
+    assert fit[2]>=340 and fit[3]<=fit[4]+1 and fit[4]-fit[3]<=24, fit  # ويمتد حتى شريط الشراء/البيع
+    assert fit[6]=='pr-cv-wrap', fit; print('✓ الشارت بعرض الشاشة ويملأها حتى شريط الشراء والبيع', int(fit[2]))
+    us=await pg.evaluate("(()=>{const u=s=>{const e=document.querySelector(s);return e?getComputedStyle(e).userSelect:null};return [u('body'),u('#pr-tf button'),u('#s-pair .pr-stats dt'),u('#pr-hi'),u('#pr-price'),u('#pr-ohlc'),u('.tabbar .tab')]})()")
+    assert us==['none','none','none','text','text','none',us[6]] and us[6] in ('none',None), us; print('✓ التحديد مقفول في الأزرار والعناوين، ومفتوح في القيم (أعلى 24س والسعر)')
     await pg.click('#pr-ct [data-ct=line]'); await pg.wait_for_timeout(300)
     assert await pg.evaluate("__core.tr().mode()")=='line'; assert await pg.is_hidden('#pr-leg'); await pg.click('#pr-ma'); await pg.wait_for_timeout(200); assert await pg.is_visible('#pr-leg'); print('✓ عرض الخط، والمتوسطات مخفية افتراضياً وتظهر بزر MA')
     await pg.click('#pr-fs'); await pg.wait_for_timeout(300); b2=await pg.locator('#pr-cv').bounding_box(); assert b2['height']>500, b2; print('✓ ملء الشاشة', int(b2['height']))

@@ -31,7 +31,7 @@ async def handler(route):
   if a in ('vault.put','push.register','profile.set'): return await ok({'ok':True})
   if a=='vault.get': return await ok({'blob':None})
   if a=='broadcast.get': return await ok({'broadcast':None})
-  if a=='balance.check': return await ok({'usdt':'80','trx':'20','network':'BEP20','bnb':'0.01','min_bnb':'0.0003'})
+  if a=='balance.check': return await ok({'usdt':'80','trx':'20','network':'BEP20','bnb':'0.01','min_bnb':'0.00005'})
   if a=='paymethods.set':
     for x in p['methods']: assert x['m'] in ('bravo','fawry','ocash','mycashi','bank') and x['acct'].isdigit(), x
     st['saved']=p['methods']; st['pm_calls']=st.get('pm_calls',0)+1

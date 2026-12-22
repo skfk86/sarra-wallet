@@ -252,9 +252,9 @@ t('P2P: BNB Smart Chain فقط للإعلانات والصفقات الجديد�
 
 
 t('BEP20 escrow: seller funds and payout targets', () => {
-  L.checkSellerFundsBep(10000000n, 300000000000000n, '10');
-  assert.throws(() => L.checkSellerFundsBep(9999999n, 300000000000000n, '10'), /INSUFFICIENT_SELLER_USDT/);
-  assert.throws(() => L.checkSellerFundsBep(10000000n, 299999999999999n, '10'), /SELLER_NEEDS_BNB/);
+  L.checkSellerFundsBep(10000000n, 50000000000000n, '10');
+  assert.throws(() => L.checkSellerFundsBep(9999999n, 50000000000000n, '10'), /INSUFFICIENT_SELLER_USDT/);
+  assert.throws(() => L.checkSellerFundsBep(10000000n, 49999999999999n, '10'), /SELLER_NEEDS_BNB/);
   const evmB = '0x' + '2'.repeat(40), evmS = '0x' + '1'.repeat(40);
   const o = { network: 'BEP20', buyer: 'TBvJUBXorwBPzqvV38vjDgegj5Eh6g2Tsq', seller: 'TJRabPrwbZy45sbavfcjinPJC18kjpRTv8', buyer_payout: evmB, seller_payout: evmS };
   assert.equal(L.payoutTarget(o, 'release'), evmB);
@@ -384,7 +384,13 @@ t('العمولة على صاحب الإعلان فقط (قرار المالك):
   assert.equal(L.payoutGuard(gi, g, '100.6', '1000'), 'GUARD_OVER_ORDER');
   // الأرباح تشمل عمولة البائع
   const e = L.earningsSummary([{ amount_usdt: '100', fee_usdt: '1', seller_fee_usdt: '0.5', network: 'TRC20', updated_at: new Date(now).toISOString() }], () => '1', now);
-  assert.equal(e.all.commission, '0.5'); assert.equal(e.all.net_fees, '1');
+  assert.equal(e.all.commission, '0.5'); assert.equal(e.all.net_fees, '1');  // صفقات العقد: لا رسوم شبكة بـ USDT، فالعمولة كاملة (fee_usdt + عمولة البائع)
+  const nf2 = (n: string, r?: any) => r && r.escrow_kind === 'contract' ? '0' : '0.3';
+  const e2 = L.earningsSummary([
+    { amount_usdt: '100', fee_usdt: '0', seller_fee_usdt: '0.5', network: 'BEP20', escrow_kind: 'contract', updated_at: new Date(now).toISOString() },
+    { amount_usdt: '100', fee_usdt: '0.5', seller_fee_usdt: '0', network: 'BEP20', escrow_kind: 'contract', updated_at: new Date(now).toISOString() },
+    { amount_usdt: '100', fee_usdt: '0.8', seller_fee_usdt: '0', network: 'BEP20', updated_at: new Date(now).toISOString() }], nf2, now);
+  assert.equal(e2.all.commission, '1.5'); assert.equal(e2.all.net_fees, '0.3');
 });
 t('حارس الدفع: الصفقة الصحيحة تمر كما هي (تحرير وإرجاع)', () => {
   const ord = { id: 'ord-1', amount_usdt: '100', deposit_track_id: 'trk-1' }, info = { status: 'Paid', amount: 100, currency: 'USDT', order_id: 'ord-1', track_id: 'trk-1' };
@@ -596,3 +602,20 @@ t('طرق الدفع: المفعّلة، المحفوظة، طرق الإعلا�
   for (const c of ['BAD_PAY_METHOD', 'BAD_PAY_ACCOUNT', 'NO_PAY_METHOD', 'PAY_METHOD_OFF', 'PAY_METHOD_NOT_SAVED', 'PAY_METHOD_UNAVAILABLE', 'METHOD_IN_USE']) assert.ok(app.includes(c + ':'), c);
 });
 console.log('✓ اختبارات طرق الدفع نجحت');
+t('صور المحادثة: JPEG/WebP فقط بالبايتات، حد 300 كيلوبايت، وللطرفين والمشرف', () => {
+  const b64i = (head: number[], n: number) => Buffer.from(Uint8Array.from({ length: n }, (_, i) => i < head.length ? head[i] : 7)).toString('base64');
+  assert.equal(L.validateChatImage('data:image/jpeg;base64,' + b64i([0xff, 0xd8, 0xff], 200000)).mime, 'image/jpeg');
+  const webp = [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50];
+  assert.equal(L.validateChatImage('data:image/webp;base64,' + b64i(webp, 50000)).mime, 'image/webp');
+  assert.throws(() => L.validateChatImage('data:image/png;base64,' + b64i([0x89, 0x50, 0x4e, 0x47], 50000)), /BAD_IMAGE/);
+  assert.throws(() => L.validateChatImage('data:image/jpeg;base64,' + b64i([0x3c, 0x68, 0x74, 0x6d], 50000)), /BAD_IMAGE/);
+  assert.throws(() => L.validateChatImage('data:image/jpeg;base64,' + b64i([0xff, 0xd8, 0xff], 320000)), /IMAGE_TOO_LARGE/);
+  assert.throws(() => L.validateChatImage('data:image/jpeg;base64,' + b64i([0xff, 0xd8, 0xff], 500)), /BAD_IMAGE/);
+  assert.throws(() => L.validateChatImage(''), /BAD_IMAGE/);
+  for (const st of ['awaiting_deposit', 'funded', 'paid', 'disputed']) { assert.ok(L.canSendChatImage(o(st), 'buyer')); assert.ok(L.canSendChatImage(o(st), 'seller')); }
+  for (const st of ['released', 'refunded', 'cancelled']) { assert.ok(!L.canSendChatImage(o(st), 'buyer')); assert.ok(L.canSendChatImage(o(st), 'admin')); }
+  assert.ok(!L.canSendChatImage(o('funded'), null) && !L.canSendChatImage(o('funded'), 'stranger'));
+  const app = readFileSync(new URL('../src/app/13-p2p.js', import.meta.url), 'utf8');
+  for (const c of ['BAD_IMAGE', 'IMAGE_TOO_LARGE', 'MAX_CHAT_IMAGES', 'UPLOAD_FAILED']) assert.ok(app.includes(c + ':'), c);
+});
+
