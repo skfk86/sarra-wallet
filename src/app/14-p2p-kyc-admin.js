@@ -773,6 +773,9 @@
   }
   function renderTurn(o, role) {
     var t = turnOf(o, role), tn = $('ord-turn'), h = $('ord-hero');
+    // البائع ضغط «إيداع»: الخطوة شغّالة من جهازه، فلا نقول «دورك» بل «جارٍ الإيداع»
+    var dk = role === 'seller' && o.status === 'awaiting_deposit' && ((state.p2p.dep || {})[o.id] || {}).step;
+    if (dk && dk !== 'fail') { h.classList.remove('my-turn'); h.classList.add('their-turn'); tn.hidden = false; tn.className = 'ox-turn other'; tn.innerHTML = '<span class="ox-dots"><i></i><i></i><i></i></span>'; tn.appendChild(el('span', null, dk === 'sent' ? 'بانتظار تأكيد الشبكة' : 'جارٍ الإيداع')); $('ord-status').textContent = dk === 'sent' ? 'أودعت في العقد' : 'جارٍ الإيداع في العقد'; $('ord-hero-d').hidden = true; return; }
     h.classList.toggle('my-turn', t === 'me'); h.classList.toggle('their-turn', t === 'other');
     tn.hidden = !t; if (!t) return;
     tn.className = 'ox-turn ' + t; tn.textContent = '';
@@ -937,7 +940,7 @@
     if (ec && o.escrow_paid_pending) kv(dl, 'تسجيل «حوّلت»', 'محفوظ بتوقيع المشتري، وبيتسجّل في العقد خلال دقائق. البائع ما يقدر يسترد المبلغ في الوقت ده');
     if (ec) kv(dl, 'الضمان', 'عقد ذكي على BNB Chain' + (o.escrow.chain_id === 97 ? ' (الشبكة التجريبية)' : ''));
     var rcN = o.receipts || 0, shownWait = renderWait(o, role, PM, rcN), shownChk = renderCheck(o, role, PM, rcN);
-    renderDep(o, role, ec, sfee); $('ord-hero-d').hidden = (ec && o.status === 'awaiting_deposit' && role === 'buyer') || shownWait || shownChk;
+    renderDep(o, role, ec, sfee); $('ord-hero-d').hidden = (ec && o.status === 'awaiting_deposit' && (role === 'buyer' || (role === 'seller' && ((state.p2p.dep || {})[o.id] || {}).step))) || shownWait || shownChk;
     if (ec && o.status === 'awaiting_deposit') {
       // بطاقة الإيداع (renderDep) تعرض المبلغ والخطوات بدل صفوف الجدول والملاحظات الطويلة
     } else if (o.deposit_address && o.status === 'awaiting_deposit') {
