@@ -577,7 +577,7 @@
     // الوحدة في العنوان والرقم وحده تحته، فتظهر الحدود كاملة على الشاشات الضيقة (كانت تنقطع عند 360)
     var grid = el('div'); grid.className = 'stat-grid buy-stats';
     [[sell ? 'يريد شراء' : 'المتاح', 'USDT', fmt(o.available_usdt)],
-     ['الحدود', 'USDT', fmt(o.min_usdt) + ' – ' + fmt(maxNow)], ['مهلة الدفع', '', o.pay_window_min + ' دقيقة'], ['رسوم الشبكة', 'USDT', String(netFeeOf(o))]].forEach(function (x) {
+     ['الحدود', 'USDT', fmt(o.min_usdt) + ' – ' + fmt(maxNow)], ['مهلة الدفع', '', o.pay_window_min + ' دقيقة'], ['عمولتك', '', 'بلا']].forEach(function (x) {
       var s = el('div'); s.className = 'stat';
       var l = s.appendChild(el('span', null, x[0])); if (x[1]) { var u = el('small', null, x[1]); l.appendChild(u); }
       var v = s.appendChild(el('b', null, x[2])); if (x[1]) v.className = 'num';
@@ -592,7 +592,13 @@
     $('buy-amt').value = prefill ? String(prefill) : ''; $('buy-sdg').value = ''; $('buy-err').hidden = true; calcBuy();
     show('p2p-buy');
   }
-  function netFeeOf(o) { return o && o.network === 'BEP20' ? (state.p2p.netFeeBep != null ? state.p2p.netFeeBep : 0.3) : (state.p2p.netFee || 1); }
+  // رسوم شبكة بـ USDT: صفر لكل صفقات العقد الذكي (الإعلانات والطلبات الجديدة؛ الغاز على المُمرِّر والبائع بـ BNB).
+  // الرقم القديم يبقى للطلبات القديمة عبر OxaPay فقط (طلب له status بلا escrow عقد)
+  function netFeeOf(o) {
+    var old = o && o.status && !(o.escrow && o.escrow.kind === 'contract');
+    if (!old && o && o.network === 'BEP20') return 0;
+    return o && o.network === 'BEP20' ? (state.p2p.netFeeBep != null ? state.p2p.netFeeBep : 0.3) : (state.p2p.netFee || 1);
+  }
   function netLabel(n) { return n === 'BEP20' ? 'BNB Chain' : 'TRON'; }
   function calcBuy() {
     var o = state.p2p.offer; if (!o) return;

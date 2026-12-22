@@ -97,12 +97,12 @@
   }
   // كل النصوص اللي فيها اسم الطريقة في شاشة الطلب (كانت «بنكك» ثابتة)
   function buyPmTexts(o, sell) {
-    var m = pmOf(state.p2p.buyPm), pf = state.p2p.me.profile, nf = Number(state.p2p && state.p2p.netFeeBep) || 0.3;
+    var m = pmOf(state.p2p.buyPm), pf = state.p2p.me.profile;
     $('buy-total-l').textContent = sell ? 'ستستلم عبر ' + m.name : 'ستحوّل عبر ' + m.name;
     if (sell) {
       var ac = acctOf(m.id);
       $('buy-sellnote').firstChild.textContent = (ac ? 'ستستلم على حسابك الموثّق في ' + m.name + ': ' + pf.full_name + ' · ' + ac + '. ' : 'أضف رقمك في ' + m.name + ' أولاً من الأعلى. ') +
-        'ستودع الكمية في الضمان من محفظتك على BNB Smart Chain (تحتاج قليلاً من BNB للرسوم). إن أُلغيت الصفقة بعد إيداعك تُعاد الكمية بعد خصم رسوم الشبكة (' + nf + ' USDT).';
+        'ستودع الكمية في العقد الذكي من محفظتك على BNB Chain (تحتاج قليلاً من BNB للغاز، أقل من سنتين). إن أُلغيت الصفقة بعد إيداعك ترجع ليك كاملة.';
     } else {
       $('buy-sellnote').firstChild.textContent = 'سيرى البائع اسمك الموثّق: ' + pf.full_name + '. حوّل من حسابك في ' + m.name + ' بنفس هذا الاسم، وإلا لن يحرّر البائع.' +
         (isNewTrader(pf.trades_completed) ? ' حسابك جديد: أقصى صفقة ' + newBuyerMax() + ' USDT حتى تكمل 3 صفقات.' : '');

@@ -308,7 +308,7 @@
     $('adm-earn-com').textContent = x ? fmtExact(x.commission) : '—';
     $('adm-earn-sub').textContent = x ? 'من ' + x.trades + ' صفقة مكتملة' : 'يتطلب نشر آخر تحديث لدالة p2p';
     var dl = $('adm-earn-kv'); dl.textContent = '';
-    if (x) { kvRow(dl, 'حجم التداول', fmtExact(x.volume) + ' USDT'); kvRow(dl, 'رسوم الشبكة المحصّلة', fmtExact(x.net_fees) + ' USDT'); kvRow(dl, 'أين هي؟', el('span', 'direction:rtl;unicode-bidi:isolate', 'رصيد حسابك في OxaPay')); }
+    if (x) { kvRow(dl, 'حجم التداول', fmtExact(x.volume) + ' USDT'); if (Number(x.net_fees) > 0) kvRow(dl, 'رسوم الشبكة (صفقات قديمة)', fmtExact(x.net_fees) + ' USDT'); kvRow(dl, 'أين هي؟', el('span', 'direction:rtl;unicode-bidi:isolate', 'عنوان الرسوم في عقد الضمان على BNB Chain')); }
     var ob = $('adm-earn-other'); ob.textContent = '';
     function src(title, text, url, label) {
       var r = el('div'); r.className = 'earn-src'; var d = el('div'); d.appendChild(el('b', null, title)); d.appendChild(el('small', null, text)); r.appendChild(d);
@@ -822,7 +822,10 @@
     kv(dl, 'طريقة الدفع', PM.name);
     kv(dl, 'يستلم المشتري', fmt(o.buyer_receives, 6) + ' USDT', true);
     var sfee = Number(o.seller_fee_usdt) || 0; // عمولة البائع صاحب إعلان البيع، تُضاف فوق الكمية في الإيداع
-    kv(dl, sfee ? 'رسوم الشبكة على المشتري' : 'العمولة ورسوم الشبكة', fmt(o.fee_usdt, 6) + ' USDT', true);
+    var ecFee = !!(o.escrow && o.escrow.kind === 'contract');
+    // العقد: لا رسوم شبكة بـ USDT، فـ fee_usdt = عمولة المشتري صاحب إعلان الشراء فقط (صفر في إعلان البيع)
+    if (!ecFee) kv(dl, sfee ? 'رسوم الشبكة على المشتري' : 'العمولة ورسوم الشبكة', fmt(o.fee_usdt, 6) + ' USDT', true);
+    else if (Number(o.fee_usdt) > 0) kv(dl, 'عمولة المشتري صاحب الإعلان', fmt(o.fee_usdt, 6) + ' USDT', true);
     if (sfee) kv(dl, 'عمولة البائع صاحب الإعلان', fmt(sfee, 6) + ' USDT', true);
     kv(dl, 'الكمية', fmt(o.amount_usdt, 6) + ' USDT', true);
     kv(dl, 'رقم الطلب', String(o.id).slice(0, 8).toUpperCase());
@@ -957,15 +960,17 @@
         if (unk && !(await askConfirm('هل فتحت OxaPay ← Payouts وتأكدت بنفسك أنه لا توجد أي دفعة بالوصف «Sarra P2P … ' + o.id + '»؟ إن لم تتأكد فاضغط إلغاء.'))) return;
         doAction(act, warnTxt + q, true, unk ? { confirmed_unpaid: true } : null);
       };
-      if (s === 'releasing' || s === 'refunding') kv(dl, 'تنبيه', 'الصفقة عالقة في منتصف الدفع منذ أكثر من 10 دقائق. راجع OxaPay ← Payouts: إن وُجدت الدفعة فلا تفعل شيئاً وأبلغ المطوّر لتحديث الحالة.');
+      if (!ec) kv(dl, 'الضمان', 'طلب قديم عبر OxaPay (قبل 1.0.23)');
+      if (!ec && (s === 'releasing' || s === 'refunding')) kv(dl, 'تنبيه', 'الصفقة عالقة في منتصف الدفع منذ أكثر من 10 دقائق. راجع OxaPay ← Payouts: إن وُجدت الدفعة فلا تفعل شيئاً وأبلغ المطوّر لتحديث الحالة.');
       if (['disputed', 'release_failed'].indexOf(s) >= 0) actionBtn('حكم: حرّر للمشتري', 'primary', function () { adminDo('admin_release', 'تحرير USDT للمشتري؟'); });
       if (['disputed', 'refund_failed', 'funded'].indexOf(s) >= 0) actionBtn('حكم: أرجع للبائع', 'danger', function () { adminDo('admin_refund', s === 'funded' ? 'المشتري لم يضغط «حوّلت» بعد، لكنه قد يكون حوّل فعلاً. راسله أولاً. إرجاع USDT للبائع؟' : 'إرجاع USDT للبائع؟'); });
       // إيداع وصل بعد إلغاء الطلب ولم يُعَد تلقائياً: الخادم يتأكد من OxaPay ويرفض إن لم يجد إيداعاً
       // عقد: إيداع وصل للعقد بعد إلغاء الطلب. الخادم يقرأ الصفقة من السلسلة ويرجعها للبائع بعد انتهاء مهلتها (لا يحتاج حكماً)
       if (s === 'cancelled' && ec) actionBtn('إيداع وصل للعقد بعد الإلغاء · أرجعه للبائع', 'ghost', function () { doAction('admin_refund', 'سيقرأ الخادم الصفقة من العقد: لو فيها إيداع وانتهت مهلة الدفع، يرجع المبلغ كاملاً للبائع. متابعة؟', true, { confirmed_unpaid: true }); });
-      if (s === 'cancelled' && o.deposit_track_id) actionBtn('إيداع وصل بعد الإلغاء · أرجعه للبائع', 'ghost', function () { adminDo('admin_refund', 'سيتأكد الخادم من OxaPay أن إيداع هذا الطلب وصل، ثم يعيده للبائع بعد خصم رسوم الشبكة. متابعة؟'); });
+      // طلب قديم ملغى: الزر خلال 7 أيام من آخر تحديث فقط (بعدها لا إيداع متأخر متوقع، فلا نعرض أداة OxaPay بلا داعٍ)
+      if (!ec && s === 'cancelled' && o.deposit_track_id && Date.now() - Date.parse(o.updated_at || o.created_at || 0) < 7 * 86400000) actionBtn('إيداع وصل بعد الإلغاء · أرجعه للبائع', 'ghost', function () { adminDo('admin_refund', 'سيتأكد الخادم من OxaPay أن إيداع هذا الطلب وصل، ثم يعيده للبائع بعد خصم رسوم الشبكة. متابعة؟'); });
       // الدفعة موجودة فعلاً في OxaPay لكن الحالة عالقة: تسجيلها منتهية بلا دفع جديد (بدل «أبلغ المطوّر»)
-      var stuck = (s === 'releasing' || s === 'refunding') || (unk && (s === 'release_failed' || s === 'refund_failed'));
+      var stuck = !ec && ((s === 'releasing' || s === 'refunding') || (unk && (s === 'release_failed' || s === 'refund_failed')));
       if (stuck) {
         var rel = s === 'releasing' || s === 'release_failed';
         actionBtn(rel ? 'وجدت الدفعة في OxaPay · سجّلها «حُرّرت»' : 'وجدت الدفعة في OxaPay · سجّلها «أُعيدت»', 'ghost', async function () {
@@ -977,7 +982,7 @@
       }
       if (o.dispute_reason && o.status !== 'disputed') kv(dl, 'سبب النزاع', o.dispute_reason);
       // عناوين التنفيذ اليدوي: ينسخها المشرف لدفعة يدوية من OxaPay عند الحاجة
-      [['عنوان المشتري (للتحرير)', o.buyer_payout || o.buyer], ['عنوان البائع (للإرجاع)', o.seller_payout || o.seller], ['رقم إيداع OxaPay', o.deposit_track_id], ['رقم الدفعة', o.payout_track_id]].forEach(function (x) {
+      [['عنوان المشتري (للتحرير)', o.buyer_payout || o.buyer], ['عنوان البائع (للإرجاع)', o.seller_payout || o.seller], ['رقم إيداع OxaPay (طلب قديم)', ec ? null : o.deposit_track_id], ['رقم الدفعة (طلب قديم)', ec ? null : o.payout_track_id]].forEach(function (x) {
         if (!x[1]) return; var b = el('button', 'border:0;background:none;color:var(--ac);font:inherit;font-weight:700;cursor:pointer;direction:ltr;text-align:left;padding:0', shortAddr(String(x[1])) + ' ⧉');
         b.type = 'button'; b.onclick = function () { copyText(String(x[1])); toast('نُسخ: ' + x[0]); }; kv(dl, x[0], ''); dl.lastChild.lastChild.appendChild(b);
       });

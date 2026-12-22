@@ -384,7 +384,13 @@ t('العمولة على صاحب الإعلان فقط (قرار المالك):
   assert.equal(L.payoutGuard(gi, g, '100.6', '1000'), 'GUARD_OVER_ORDER');
   // الأرباح تشمل عمولة البائع
   const e = L.earningsSummary([{ amount_usdt: '100', fee_usdt: '1', seller_fee_usdt: '0.5', network: 'TRC20', updated_at: new Date(now).toISOString() }], () => '1', now);
-  assert.equal(e.all.commission, '0.5'); assert.equal(e.all.net_fees, '1');
+  assert.equal(e.all.commission, '0.5'); assert.equal(e.all.net_fees, '1');  // صفقات العقد: لا رسوم شبكة بـ USDT، فالعمولة كاملة (fee_usdt + عمولة البائع)
+  const nf2 = (n: string, r?: any) => r && r.escrow_kind === 'contract' ? '0' : '0.3';
+  const e2 = L.earningsSummary([
+    { amount_usdt: '100', fee_usdt: '0', seller_fee_usdt: '0.5', network: 'BEP20', escrow_kind: 'contract', updated_at: new Date(now).toISOString() },
+    { amount_usdt: '100', fee_usdt: '0.5', seller_fee_usdt: '0', network: 'BEP20', escrow_kind: 'contract', updated_at: new Date(now).toISOString() },
+    { amount_usdt: '100', fee_usdt: '0.8', seller_fee_usdt: '0', network: 'BEP20', updated_at: new Date(now).toISOString() }], nf2, now);
+  assert.equal(e2.all.commission, '1.5'); assert.equal(e2.all.net_fees, '0.3');
 });
 t('حارس الدفع: الصفقة الصحيحة تمر كما هي (تحرير وإرجاع)', () => {
   const ord = { id: 'ord-1', amount_usdt: '100', deposit_track_id: 'trk-1' }, info = { status: 'Paid', amount: 100, currency: 'USDT', order_id: 'ord-1', track_id: 'trk-1' };

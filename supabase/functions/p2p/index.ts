@@ -1,6 +1,6 @@
 // خادم سوق P2P لصُرّة
 // - الهوية: توقيع المحفظة (TRON signMessageV2) على كل طلب، بدون حسابات ولا كلمات مرور
-// - الضمان: OxaPay (البائع يودع في عنوان خاص بالطلب، ونحرّر للمشتري أو نعيد للبائع عبر Payout)
+// - الضمان: عقد ذكي على BNB Chain (SarraEscrow). أدوات OxaPay الباقية للطلبات القديمة قبل 1.0.23 فقط
 // - كل تغيير حالة ذرّي: UPDATE مشروط بالحالة الحالية، فلا يمكن التحرير مرتين
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { TronWeb } from 'npm:tronweb@6.0.4';
@@ -1424,11 +1424,11 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
   throw new Error('UNKNOWN_ACTION');
 }
 
-// أرباح العمولة من الصفقات المكتملة: العمولة = fee_usdt − رسوم الشبكة (التي تغطي تكلفة الدفع من OxaPay)
-// تبقى العمولة في رصيد حساب التاجر في OxaPay (المحرَّر للمشتري = المبلغ − fee_usdt)
+// أرباح العمولة من الصفقات المكتملة. صفقات العقد: لا رسوم شبكة بـ USDT، فالعمولة = fee_usdt + seller_fee_usdt كاملة
+// وتصل لعنوان الرسوم في العقد. الطلبات القديمة عبر OxaPay: العمولة = fee_usdt − رسوم الشبكة
 async function earnings() {
-  const { data } = await db.from('orders').select('amount_usdt,fee_usdt,seller_fee_usdt,network,updated_at').eq('status', 'released').order('updated_at', { ascending: false }).limit(10000);
-  return L.earningsSummary(data || [], (n: string) => netFeeOf(n), Date.now());
+  const { data } = await db.from('orders').select('amount_usdt,fee_usdt,seller_fee_usdt,network,escrow_kind,updated_at').eq('status', 'released').order('updated_at', { ascending: false }).limit(10000);
+  return L.earningsSummary(data || [], (n: string, r?: any) => r && r.escrow_kind === 'contract' ? '0' : netFeeOf(n), Date.now());
 }
 
 // ملخص بوابة الدفع (أدمن فقط، داخل admin.stats المحمي): أرقام مجمّعة من pay_admin_stats (ترحيل 026).
