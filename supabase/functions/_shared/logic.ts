@@ -198,6 +198,7 @@ export function defaultNickname(address: string): string {
 export const LIMITS: Record<string, [number, number]> = {
   req: [60, 60],              // 60 طلباً في الدقيقة لكل محفظة
   typing: [40, 60],           // مؤشر «بيكتب…»: إشارة كل 3 ثوانٍ تقريباً أثناء الكتابة
+  chat_image: [10, 600], // صور المحادثة: 10 كل 10 دقائق
   push: [20, 86400],          // تسجيل رمز إشعار: 20 مرة في اليوم
   vault: [300, 86400],        // حفظ نسخة السجل المشفّرة: 300 مرة في اليوم
   offer_create: [5, 86400],   // 5 إعلانات في اليوم
@@ -372,6 +373,25 @@ export function validateReceipt(dataUrl: string): { mime: string; bytes: Uint8Ar
   if (bytes.length > 2097152) throw new Error('RECEIPT_TOO_LARGE');
   if (!MAGIC[m[1]](bytes)) throw new Error('BAD_RECEIPT_TYPE');
   return { mime: m[1], bytes };
+}
+// صورة في محادثة الصفقة (1.0.24): يضغطها التطبيق لحوالي 200 كيلوبايت. JPEG أو WebP فقط، والنوع من البايتات نفسها
+export const CHAT_IMAGE_MAX = 307200;   // 300 كيلوبايت: هامش فوق هدف التطبيق
+export const CHAT_IMAGES_PER_ORDER = 20; // لكل طرف في الصفقة
+export function validateChatImage(dataUrl: string): { mime: string; bytes: Uint8Array } {
+  const m = String(dataUrl || '').match(/^data:(image\/(?:jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) throw new Error('BAD_IMAGE');
+  if (m[2].length > Math.ceil(CHAT_IMAGE_MAX / 3) * 4 + 4) throw new Error('IMAGE_TOO_LARGE');
+  const bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0));
+  if (bytes.length < 1000) throw new Error('BAD_IMAGE');
+  if (bytes.length > CHAT_IMAGE_MAX) throw new Error('IMAGE_TOO_LARGE');
+  if (!MAGIC[m[1]](bytes)) throw new Error('BAD_IMAGE');
+  return { mime: m[1], bytes };
+}
+// من يرسل صورة: طرفا الصفقة والمشرف، والمحادثة مفتوحة (المشرف حتى بعد الإغلاق، كالرسائل)
+export function canSendChatImage(order: Order, role: string | null): boolean {
+  if (role === 'admin') return true;
+  if (role !== 'buyer' && role !== 'seller') return false;
+  return !['cancelled', 'released', 'refunded'].includes(order.status);
 }
 // المشتري: إيصال تحويل بنكك أثناء الصفقة والنزاع. البائع: دليل (كشف حساب) في النزاع فقط
 export function canUploadReceipt(order: Order, role: string | null): boolean {

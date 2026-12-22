@@ -1612,3 +1612,18 @@ html,body{overflow-x:clip;max-width:100%}
 .tdots i:nth-child(2){animation-delay:.15s}.tdots i:nth-child(3){animation-delay:.3s}
 @keyframes tdot{0%,60%,100%{opacity:.35;transform:none}30%{opacity:1;transform:translateY(-3px)}}
 @media (prefers-reduced-motion:reduce){.tdots i,.chat-reply,.chat-typing{animation:none}}
+/* ===== صور المحادثة (1.0.24) ===== */
+.bubble.has-img{padding:4px 4px 5px}
+.bubble.has-img .msg-meta{padding:0 8px}
+.bubble.has-img .msg-q{margin:2px 0 4px;width:auto}
+.msg-img{position:relative;width:min(240px,62vw);min-height:120px;max-height:320px;border-radius:14px;overflow:hidden;background:var(--s2);cursor:zoom-in;display:grid;place-items:center}
+.msg-img img{display:block;width:100%;height:auto;max-height:320px;object-fit:cover;opacity:0;transition:opacity .25s}
+.msg-img.ok img{opacity:1}
+.msg-img:not(.ok):not(.gone)::before{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.35) 50%,transparent 80%);background-size:200% 100%;animation:imgShim 1.2s infinite linear}
+.msg-img.gone{cursor:default;min-height:64px}
+.msg-img.gone img{display:none}
+.msg-img > span{font-size:12.5px;color:var(--mu);padding:12px}
+.msg-img-up{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.28)}
+.msg-img-up i{width:30px;height:30px;border-radius:50%;border:3px solid rgba(255,255,255,.4);border-top-color:#fff;animation:btnspin .8s linear infinite}
+@keyframes imgShim{from{background-position:200% 0}to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.msg-img::before,.msg-img-up i{animation:none}}

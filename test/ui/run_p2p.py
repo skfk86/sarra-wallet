@@ -104,6 +104,11 @@ async def handler(route):
     if t[1]=='disputed': o['dispute_reason']=p.get('reason')
     if p['action']=='release': st['last_sig']=p.get('sig')
   if a=='receipt.upload': o['receipts']=o.get('receipts',0)+1; st['msgs'].setdefault(o['id'],[]).append({'id':99,'sender':ME,'body':'📎 رفع المشتري إيصال تحويل بنكك','created_at':__import__('datetime').datetime.utcnow().isoformat()+'Z'})
+  if a=='message.image':
+    import hashlib,base64 as _b
+    att=b.get('attachment',''); raw=_b.b64decode(att.split(',',1)[1]) if att.startswith('data:image/jpeg;base64,') else b''
+    st['img_ok']=bool(raw) and raw[:3]==b'\xff\xd8\xff' and len(raw)<=307200 and hashlib.sha256(att.encode()).hexdigest()==p['sha256'] and 'attachment' not in b.get('message','')
+    st['msgs'].setdefault(o['id'],[]).append({'id':len(st['msgs'].get(o['id'],[]))+1,'sender':ME,'body':'📷 صورة','img':att,'created_at':__import__('datetime').datetime.utcnow().isoformat()+'Z'})
   if a=='message.send': st['msgs'].setdefault(o['id'],[]).append({'id':len(st['msgs'].get(o['id'],[]))+1,'sender':ME,'body':p['body'],'created_at':__import__('datetime').datetime.utcnow().isoformat()+'Z'})
   return await ok(view(o))
 
@@ -236,6 +241,8 @@ async def main():
     assert await pg.locator('.msg-warn').count()>=2 and 'مختلف عن حساب الطلب' in t and 'خارج التطبيق' in t, t; step('تحذير تلقائي: رقم حساب مختلف ودعوة لواتساب')
     assert await pg.locator('.chat-sys').count()==0 or all(['البائع' not in x for x in []]); assert await pg.locator('.msg.them:has-text("رفع المشتري إيصال")').count()==1; step('رسالة من البائع تنتحل رسالة النظام تُعرض كرسالة عادية منه')
     assert await pg.locator('#oc-quick .qrep').count()>=2; step('ردود سريعة حسب الدور والمرحلة')
+    await pg.set_input_files('#oc-img-file',files=[{'name':'p.png','mimeType':'image/png','buffer':png(1600,1200)}]); await pg.wait_for_timeout(2000)
+    assert st.get('img_ok') and await pg.locator('#ord-chat .msg.me .msg-img img').count()>=1, st.get('img_ok'); step('صورة في المحادثة: تُضغط JPEG (حتى 300 كيلوبايت) مع بصمتها، وتظهر في الفقاعة')
     if len(sys.argv)>2: await pg.wait_for_timeout(300); await pg.screenshot(path=sys.argv[2]+'/p2p-chat.png')
     await pg.click('#oc-order'); await pg.wait_for_timeout(400); assert await vis('s-order') and await pg.is_hidden('#ord-cc-n'); step('العودة لتفاصيل الطلب، ولا شارة غير مقروء بعد القراءة')
     await pg.click('#ord-actions button:has-text("حوّلت المبلغ عبر بنكك")'); await pg.wait_for_timeout(300)

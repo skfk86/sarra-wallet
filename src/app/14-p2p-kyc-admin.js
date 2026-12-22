@@ -1084,7 +1084,20 @@
         q.onclick = function () { var t = chat.querySelector('[data-mid="' + m.reply_to + '"]'); if (t) { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); t.classList.add('flash'); setTimeout(function () { t.classList.remove('flash'); }, 1200); } };
         b.appendChild(q);
       }
-      var tx = el('p'); tx.setAttribute('dir', 'auto'); tx.textContent = m.body; b.appendChild(tx);
+      var isImg = !!(m.img || m.localImg || m.img === null);
+      if (isImg) {
+        // صورة في المحادثة: نحتفظ بأول رابط مؤقت لكل رسالة (10 دقائق) حتى لا تُحمَّل الصورة من جديد مع كل تحديث
+        var src = m.localImg || imgSrc(m);
+        var fig = el('div'); fig.className = 'msg-img' + (src ? '' : ' gone');
+        if (src) {
+          var im = el('img'); im.alt = 'صورة من ' + msgWho(m, o, meAddr); im.loading = 'lazy'; im.decoding = 'async'; im.src = src;
+          im.onload = function () { var near = chat.scrollHeight - chat.scrollTop - chat.clientHeight < im.clientHeight + 160; fig.classList.add('ok'); if (near) chat.scrollTop = chat.scrollHeight; }; im.onerror = function () { fig.classList.add('gone'); };
+          fig.appendChild(im);
+          fig.onclick = function (e) { e.stopPropagation(); if (m.pending) return; $('rcpt-zoom-img').src = src; $('rcpt-zoom').hidden = false; };
+        } else fig.appendChild(el('span', null, 'الصورة غير متاحة'));
+        if (m.pending) { var up = el('span'); up.className = 'msg-img-up'; up.appendChild(el('i')); fig.appendChild(up); }
+        b.appendChild(fig); b.classList.add('has-img');
+      } else { var tx = el('p'); tx.setAttribute('dir', 'auto'); tx.textContent = m.body; b.appendChild(tx); }
       // الضغط على أي رسالة (غير المعلّقة) = رد عليها
       if (m.id && !m.pending && !closedChat(o, role)) b.onclick = function (e) { if (e.target.closest('.msg-q')) return; setReply(m, msgWho(m, o, meAddr)); };
       var meta = el('span'); meta.className = 'msg-meta';
@@ -1093,7 +1106,7 @@
       b.appendChild(meta); row.appendChild(b);
       // رسالة المشرف: زر «رد على المشرف» ظاهر تحتها، فيصل ردّك مرتبطاً بسؤاله
       if (isAdm && !mine && m.id && !closedChat(o, role)) { var rb2 = el('button'); rb2.type = 'button'; rb2.className = 'msg-rep'; rb2.appendChild(oIcon('undo', 13)); rb2.appendChild(el('span', null, 'رد على المشرف')); rb2.onclick = function () { setReply(m, 'المشرف'); }; row.appendChild(rb2); }
-      if (m.failed) { var rt = el('button', null, 'لم تُرسل · اضغط لإعادة المحاولة'); rt.type = 'button'; rt.className = 'msg-retry'; rt.onclick = function () { dropOut(m); sendMsg(m.body); }; row.appendChild(rt); }
+      if (m.failed) { var rt = el('button', null, 'لم تُرسل · اضغط لإعادة المحاولة'); rt.type = 'button'; rt.className = 'msg-retry'; rt.onclick = function () { dropOut(m); if (m.localImg) sendImage(m.localImg); else sendMsg(m.body); }; row.appendChild(rt); }
       var warn = scamNote(m.body, o, !mine && !isAdm);
       if (warn) { var wn = el('div'); wn.className = 'msg-warn'; wn.appendChild(oIcon('alert', 14)); wn.appendChild(el('span', null, warn)); row.appendChild(wn); }
       chat.appendChild(row);
@@ -1127,6 +1140,57 @@
       if (state.p2p.lastOrder) renderChat(state.p2p.lastOrder);
     }
   }
+  // ===== الصور في المحادثة (1.0.24) =====
+  // تُضغط على الجهاز إلى JPEG حوالي 200 كيلوبايت (أقصى بُعد 1280 بكسل)، فتُرسل بسرعة حتى على شبكة ضعيفة
+  var CHAT_IMG_TARGET = 200 * 1024;
+  function compressChatImage(file) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image(), url = URL.createObjectURL(file);
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        var side = 1280, out = null;
+        for (var pass = 0; pass < 4 && !out; pass++) {
+          var s = Math.min(1, side / Math.max(img.width, img.height)), c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.width * s)); c.height = Math.max(1, Math.round(img.height * s));
+          var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+          for (var q = 0.8; q >= 0.45; q -= 0.07) { var d = c.toDataURL('image/jpeg', q); if ((d.length - 23) * 0.75 <= CHAT_IMG_TARGET) { out = d; break; } }
+          side = Math.round(side * 0.75);
+        }
+        out ? resolve(out) : reject(new Error('IMAGE_TOO_LARGE'));
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('BAD_IMAGE')); };
+      img.src = url;
+    });
+  }
+  function imgSrc(m) {
+    var c = state.p2p.imgCache = state.p2p.imgCache || {}, k = String(m.id), x = c[k];
+    if (m.img && (!x || Date.now() - x.at > 540000)) { x = c[k] = { url: m.img, at: Date.now() }; }
+    return x ? x.url : null;
+  }
+  async function sendImage(data) {
+    var id = state.p2p.orderId; if (!id || !data) return;
+    var rp = state.p2p.replyTo && state.p2p.replyTo.order === id ? state.p2p.replyTo.id : null;
+    var m = { order: id, sender: state.p2p.me && state.p2p.me.profile && state.p2p.me.profile.address, body: '📷 صورة', localImg: data, created_at: new Date().toISOString(), pending: true, reply_to: rp };
+    setReply(null);
+    state.p2p.outbox = (state.p2p.outbox || []).concat([m]);
+    if (state.p2p.lastOrder) renderChat(state.p2p.lastOrder);
+    setTimeout(function () { var ch = $('ord-chat'); ch.scrollTop = ch.scrollHeight; }, 0);
+    try {
+      var prm = { id: id, sha256: await sha256Hex(data) }; if (rp) prm.reply_to = rp;
+      var r = await p2p('message.image', prm, false, data);
+      dropOut(m); if (state.p2p.orderId === id) renderOrder(r);
+    } catch (e) {
+      m.pending = false; m.failed = true; toast(p2pErr(e), true);
+      if (state.p2p.lastOrder) renderChat(state.p2p.lastOrder);
+    }
+  }
+  $('oc-img').onclick = function () { state.pickingAt = Date.now(); $('oc-img-file').value = ''; $('oc-img-file').click(); };
+  $('oc-img-file').onchange = async function () {
+    var f = this.files && this.files[0]; if (!f) return;
+    if (!/^image\//.test(f.type)) return toast('اختر صورة', true);
+    if (f.size > 25 * 1048576) return toast('الصورة كبيرة جداً', true);
+    try { sendImage(await compressChatImage(f)); } catch (e) { toast(p2pErr(e), true); }
+  };
   function openChat() { setReply(null); $('oc-typing').hidden = true; show('order-chat'); $('ord-chat').dataset.count = '0'; $('ord-chat').textContent = ''; if (state.p2p.lastOrder) renderChat(state.p2p.lastOrder); msgSize(); }
   $('ord-chat-open').onclick = openChat; $('ord-chat-card').onclick = openChat;
   $('oc-order').onclick = function () { state.stack.pop(); show('order', false); };
