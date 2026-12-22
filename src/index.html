@@ -1231,16 +1231,14 @@
     <div style="display:flex;flex-direction:column;min-width:0"><b class="ltr" id="pr-pair" style="font-size:17px;text-align:right">BTC/USDT</b><small class="muted" id="pr-name" style="font-size:12px"></small></div>
   </div>
   <div class="pr-top">
-    <div style="display:flex;flex-direction:column;gap:4px;min-width:0">
-      <b class="ltr" id="pr-price">—</b>
-      <div class="row" style="gap:8px"><span class="pr-chg" id="pr-chg">—</span><span class="muted" style="font-size:12px">تغيّر 24 ساعة</span></div>
-    </div>
-    <dl class="pr-stats">
-      <div><dt>أعلى 24س</dt><dd class="ltr" id="pr-hi">—</dd></div>
-      <div><dt>أدنى 24س</dt><dd class="ltr" id="pr-lo">—</dd></div>
-      <div><dt>حجم 24س</dt><dd class="ltr" id="pr-vol">—</dd></div>
-    </dl>
+    <b class="ltr" id="pr-price">—</b>
+    <div class="row" style="gap:8px"><span class="pr-chg" id="pr-chg">—</span><span class="muted" style="font-size:12px">تغيّر 24 ساعة</span></div>
   </div>
+  <dl class="pr-stats">
+    <div><dt>أعلى 24س</dt><dd class="ltr" id="pr-hi">—</dd></div>
+    <div><dt>أدنى 24س</dt><dd class="ltr" id="pr-lo">—</dd></div>
+    <div><dt>حجم 24س</dt><dd class="ltr" id="pr-vol">—</dd></div>
+  </dl>
   <div class="pr-chart card">
     <div class="pr-tf" id="pr-tf" role="tablist">
       <button type="button" data-tf="1m">1د</button><button type="button" data-tf="5m">5د</button><button type="button" data-tf="15m">15د</button><button type="button" data-tf="30m">30د</button><button type="button" data-tf="1h" class="on">1س</button><button type="button" data-tf="4h">4س</button><button type="button" data-tf="1d">يوم</button><button type="button" data-tf="1w">أسبوع</button>
@@ -1251,8 +1249,7 @@
       <span class="grow"></span>
       <button type="button" class="pr-tbtn" id="pr-fs" aria-label="ملء الشاشة" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
     </div>
-    <div class="pr-ohlc ltr" id="pr-ohlc"></div>
-    <div class="pr-cv-wrap"><div id="pr-cv" role="img" aria-label="رسم الشموع اليابانية"></div><div class="pr-hl ltr" id="pr-hl" aria-hidden="true"></div><div class="pr-ax ltr" id="pr-ax" aria-hidden="true"></div><div class="pr-load" id="pr-load">جارٍ تحميل الشموع…</div></div>
+    <div class="pr-cv-wrap"><div class="pr-ohlc ltr" id="pr-ohlc"></div><div id="pr-cv" role="img" aria-label="رسم الشموع اليابانية"></div><div class="pr-hl ltr" id="pr-hl" aria-hidden="true"></div><div class="pr-ax ltr" id="pr-ax" aria-hidden="true"></div><div class="pr-load" id="pr-load">جارٍ تحميل الشموع…</div></div>
     <div class="pr-leg ltr" id="pr-leg" hidden><span><i style="background:#f0b90b"></i>MA7</span><span><i style="background:#8b5cf6"></i>MA25</span><span><i style="background:#3b82f6"></i>MA99</span></div>
   </div>
   <div class="card pp" id="pr-pos">

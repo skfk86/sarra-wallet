@@ -120,6 +120,17 @@
   $('pr-ma').onclick = function () { LCP.ma = !LCP.ma; lcSave(); lcMode(); };
   // ملء الشاشة: الشارت وحده بكامل الهاتف (والرجوع يغلقه)
   $('pr-fs').onclick = function () { var c = document.querySelector('.pr-chart'), on = !c.classList.contains('fs'); c.classList.toggle('fs', on); document.body.classList.toggle('chart-fs', on); this.setAttribute('aria-pressed', on ? 'true' : 'false'); };
+  // ارتفاع الشارت: يملأ ما تبقى من الشاشة حتى شريط الشراء/البيع (بين 340 و640 بكسل)،
+  // فيظهر الشارت كاملاً بمحور الوقت دون تمرير. وضع ملء الشاشة يتولاه CSS.
+  function prFit() {
+    var w = document.querySelector('#s-pair .pr-cv-wrap'), bar = document.querySelector('.pr-bar');
+    if (!w || !w.offsetParent || w.closest('.pr-chart.fs')) return;
+    var top = w.getBoundingClientRect().top + (window.scrollY || 0), b = bar && bar.offsetHeight ? bar.offsetHeight : 80;
+    var foot = w.parentNode.getBoundingClientRect().bottom - w.getBoundingClientRect().bottom;
+    var h = Math.round(Math.max(340, Math.min(640, window.innerHeight - top - b - Math.max(0, foot) - 10)));
+    if (Math.abs(w.offsetHeight - h) > 1) w.style.height = h + 'px';
+  }
+  window.addEventListener('resize', function () { if (state.stack[state.stack.length - 1] === 'pair') prFit(); });
   // خط «سعر التكلفة»: متوسط سعر شرائك إن كان لديك مركز مفتوح في هذه العملة (يُخفى في وضع الإخفاء).
   // يُستدعى من الرسم ومن عرض المركز: الرصيد يُعاد تحميله بعد الصفقة، فلا يبقى الخط مخفياً حتى تحديث السعر التالي
   function lcCost() {
@@ -130,6 +141,7 @@
   var drawQ = false;
   function drawCandles() { if (drawQ) return; drawQ = true; (window.requestAnimationFrame || setTimeout)(function () { drawQ = false; drawNow(); }); }
   function drawNow() {
+    prFit();
     var kl = TR.kl; if (!kl || !kl.length || !lcInit()) return;
     var c = lcColors(), th = JSON.stringify(c);
     if (th !== LC.theme) { LC.theme = th; LC.chart.applyOptions({ layout: { background: { type: 'solid', color: c.bg }, textColor: c.tx }, grid: { horzLines: { color: c.grid } }, crosshair: { vertLine: { labelBackgroundColor: c.fg } } }); }
