@@ -1257,11 +1257,12 @@
     var on = ADM_PAUSE.p2p || ADM_PAUSE.pay; $('adm-pause').classList.toggle('on', on);
   }
   // ===== عقد الضمان: حالة الملكية وقبولها من محفظة الإدارة =====
+  var ESC_MAX = null;
   function shortAddr(a) { return a ? String(a).slice(0, 6) + '…' + String(a).slice(-4) : '—'; }
   async function admEscLoad() {
     var dl = $('adm-esc-kv'), b = $('adm-esc-accept'); if (!dl) return;
     if (!core.escrowOwnerInfo) { $('adm-esc').hidden = true; return; }
-    dl.textContent = ''; b.hidden = true;
+    dl.textContent = ''; b.hidden = true; $('adm-esc-cap').hidden = true;
     try {
       var r = await core.escrowOwnerInfo();
       kv(dl, 'العقد', shortAddr(r.contract));
@@ -1271,6 +1272,7 @@
       kv(dl, 'سقف الصفقة', r.maxDeal + ' USDT');
       kv(dl, 'الحالة', r.paused ? 'موقوف (لا صفقات جديدة)' : 'يعمل');
       b.hidden = !r.canAccept;
+      ESC_MAX = r.maxDeal; $('adm-esc-cap').hidden = !(r.iAmOwner && core.escrowSetMaxDeal);
     } catch (e) { kv(dl, 'الحالة', 'تعذّرت القراءة من الشبكة. حاول لاحقاً'); }
   }
   // المُمرِّر: العنوان والرصيد من الخادم، والشحن من محفظة الأدمن بتوقيعه هو (الخادم لا يملك مفتاحها)
@@ -1301,6 +1303,20 @@
       try { await core.evmSend('bsc', 'BNB', to, amt); toast('أُرسل ' + amt + ' BNB للمُمرِّر'); }
       catch (e) { toast(WalletCore.errorText(e), true); }
       busyBtn(b, false); setTimeout(admRelayLoad, 4000);
+    });
+  };
+  // تغيير سقف الصفقة: للمالك فقط، يوقّعه من محفظته (الخادم لا يملك المفتاح)
+  $('adm-esc-cap-go').onclick = async function () {
+    var b = this; if (!core.escrowSetMaxDeal) return;
+    var amt = String($('adm-esc-cap-amt').value || '').trim(), n = Number(amt);
+    if (!/^\d+(\.\d{1,6})?$/.test(amt) || !(n >= 1) || n > 100000) { toast('اكتب سقفاً بين 1 و 100000 USDT', true); return; }
+    if (ESC_MAX != null && n === Number(ESC_MAX)) { toast('السقف الحالي ' + amt + ' USDT أصلاً'); return; }
+    if (!(await askConfirm('تغيّر سقف الصفقة في عقد الضمان من ' + (ESC_MAX != null ? ESC_MAX : '—') + ' إلى ' + amt + ' USDT (يشمل الكمية + العمولة).\n\nمعاملة من محفظتك هذه على BNB Chain، رسومها BNB أقل من سنت. الصفقات المفتوحة ما بتتأثر.', false, 'غيّر السقف', 'رجوع'))) return;
+    authorize('تغيير سقف الصفقة إلى ' + amt + ' USDT', async function () {
+      busyBtn(b, true, 'جارٍ التغيير…');
+      try { var r = await core.escrowSetMaxDeal(amt); toast('صار السقف ' + r.maxDeal + ' USDT. التطبيق بيعتمده خلال 10 دقائق'); $('adm-esc-cap-amt').value = ''; if (r && r.url) console.log('setMaxDeal', r.url); }
+      catch (e) { toast(e && e.message === 'NOT_OWNER' ? 'هذه المحفظة ليست مالكة العقد' : WalletCore.errorText(e), true); }
+      busyBtn(b, false); setTimeout(admEscLoad, 4000);
     });
   };
   $('adm-esc-accept').onclick = function () {

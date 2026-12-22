@@ -10,7 +10,7 @@
     NO_PROFILE: 'اختر اسمك في السوق أولاً', BANNED: 'هذا الحساب موقوف في السوق', MARKET_PAUSED: 'سوق P2P متوقف مؤقتاً للصيانة. صفقاتك القائمة تكمل عادياً، ويمكنك الإفراج والإلغاء والمحادثة.',
     OFFER_UNAVAILABLE: 'الإعلان لم يعد متاحاً', NETWORK_NOT_SUPPORTED: 'تداول P2P متاح على شبكة BNB Smart Chain فقط', OWN_OFFER: 'لا يمكنك الشراء من إعلانك',
     BUYER_CANCEL_LIMIT: 'ألغيت طلبات كثيرة بعد إيداع البائع، فتوقف فتح طلبات شراء جديدة مؤقتاً (إلغاءان في اليوم أو 4 في الأسبوع)', AMOUNT_UNAVAILABLE: 'الكمية خارج حدود الإعلان أو غير متوفرة', DEPOSIT_ARRIVED: 'وصل إيداع البائع، فلا يمكن إلغاء الطلب الآن. حدّث الطلب لترى خطوتك التالية', DEPOSIT_PENDING: 'إيداع البائع في الطريق وينتظر تأكيد الشبكة. انتظر دقائق ثم حدّث الطلب', DEPOSIT_CHECK_FAILED: 'تعذّر التأكد من حالة الإيداع الآن. حاول الإلغاء بعد قليل', ALREADY_WAITING: 'لديك طلب على هذا الإعلان بانتظار إيداع البائع. انتظره أو ألغه أولاً', TOO_MANY_OPEN: 'لديك 3 طلبات مفتوحة أو عليها نزاع. أكملها أولاً', OFFER_BUSY: 'هذا الإعلان عليه طلبات بانتظار إيداع البائع. حاول بعد دقائق أو اختر إعلاناً آخر',
-    ESCROW_UNAVAILABLE: 'خدمة الضمان غير متاحة الآن. حاول لاحقاً', INVALID_STATE: 'حالة الطلب تغيّرت. حدّث الصفحة', NO_DEPOSIT: 'لا يوجد إيداع مؤكد لهذا الطلب في OxaPay', PAYOUT_UNKNOWN_CONFIRM: 'المحاولة السابقة مجهولة النتيجة: راجع سجل Payouts في OxaPay أولاً، ثم أكّد أنه لا توجد دفعة', PAYOUT_CONFIRM_REQUIRED: 'أكّد أولاً أنك رأيت الدفعة في OxaPay', STILL_PROCESSING: 'الدفع ما زال جارياً (أقل من 10 دقائق). انتظر ثم راجع OxaPay',
+    ESCROW_UNAVAILABLE: 'خدمة الضمان غير متاحة الآن. حاول لاحقاً', INVALID_STATE: 'حالة الطلب تغيّرت. حدّث الصفحة', NO_DEPOSIT: 'لا يوجد إيداع مؤكد لهذا الطلب', PAYOUT_UNKNOWN_CONFIRM: 'المحاولة السابقة مجهولة النتيجة: راجع سجل Payouts في OxaPay أولاً، ثم أكّد أنه لا توجد دفعة', PAYOUT_CONFIRM_REQUIRED: 'أكّد أولاً أنك رأيت الدفعة في OxaPay', STILL_PROCESSING: 'الدفع ما زال جارياً (أقل من 10 دقائق). انتظر ثم راجع OxaPay',
     PAY_WINDOW_OPEN: 'لا يمكن الإلغاء قبل انتهاء مهلة الدفع', NOT_ALLOWED: 'غير مسموح', NOT_FOUND: 'الطلب غير موجود',
     BAD_REPLY: 'الرسالة التي ترد عليها غير موجودة في هذه المحادثة', 
     OFFER_ADMIN_STOPPED: 'هذا الإعلان أوقفته الإدارة، فلا يمكن تشغيله', OFFER_SOLD_OUT: 'الكمية الباقية أقل من أقل صفقة. أنشئ إعلاناً جديداً', 
@@ -45,8 +45,11 @@
     if (!res.ok) throw new Error('REST_' + res.status);
     return res.json();
   }
+  // حد الأمان في عقد الضمان لأكبر صفقة (بعد عمولة صاحب الإعلان)، من الخادم. null = غير معروف
+  function escCap() { var m = state.p2p && state.p2p.me; var v = m && (m.escrow_max_sell != null ? m.escrow_max_sell : m.escrow_max); return v != null && Number(v) > 0 ? Number(v) : null; }
   function p2pErr(e) {
     var c = e && e.message;
+    if (c === 'ABOVE_ESCROW_MAX') { var cm = escCap(); return 'المبلغ أكبر من حد الأمان في عقد الضمان' + (cm ? ': أكبر صفقة حالياً ' + fmt(cm) + ' USDT' : '') + '. قلّل المبلغ'; }
     if (c === 'MIN_TOO_LOW') return 'أقل صفقة ' + (Number(state.p2p && state.p2p.minTrade) || 10) + ' USDT'; // الحد من الخادم (P2P_MIN_USDT)، لا رقم ثابت
     if (P2P_ERRORS[c]) return P2P_ERRORS[c];
     if (/^RATE_LIMITED/.test(c || '')) return 'محاولات كثيرة. انتظر قليلاً ثم حاول مرة أخرى';
@@ -651,10 +654,9 @@
     } catch (e) {
       var msg = p2pErr(e), sellToBuyer = state.p2p.offer && state.p2p.offer.side === 'buy';
       if (sellToBuyer && e.message === 'INSUFFICIENT_SELLER_USDT') {
-        // الخادم يشترط الكمية + هامش 2.5% لرسوم بوابة الضمان (withEscrowFee)، فنذكر الرقم المطلوب بدل «الكمية كاملة»
-        var need = Math.ceil(Number($('buy-amt').value) * 1.025 * 100) / 100;
-        msg = escrowIsContract() ? 'لإيداع ' + fmt($('buy-amt').value) + ' USDT في العقد الذكي تحتاج في محفظتك على BNB Chain نحو ' + fmt(Math.ceil(Number($('buy-amt').value) * 1.005 * 100) / 100) + ' USDT (الكمية + عمولتك). أضف الفرق ثم حاول مرة أخرى.'
-          : 'لإيداع ' + fmt($('buy-amt').value) + ' USDT في الضمان تحتاج في محفظتك على BNB Chain نحو ' + fmt(need) + ' USDT (الكمية + رسوم بوابة الضمان حتى 2.5%). أضف الفرق ثم حاول مرة أخرى.';
+        // البائع المنفّذ لإعلان شراء يودع الكمية فقط في عقد الضمان (بلا عمولة)
+        var need = Math.ceil(Number($('buy-amt').value) * 100) / 100;
+        msg = 'لإيداع ' + fmt($('buy-amt').value) + ' USDT في العقد الذكي تحتاج في محفظتك على BNB Chain ' + fmt(need) + ' USDT على الأقل (بلا عمولة عليك). أضف الفرق ثم حاول مرة أخرى.';
       }
       if (sellToBuyer && (e.message === 'SELLER_NEEDS_TRX' || e.message === 'SELLER_NEEDS_BNB')) msg = 'لتبيع تحتاج 0.0003 BNB على الأقل في محفظتك على BNB Chain لدفع رسوم الإيداع في الضمان.';
       if (sellToBuyer && e.message === 'SELLER_NEEDS_BNB') msg = 'لتبيع على BNB Chain تحتاج 0.0003 BNB على الأقل (أقل من 0.2$) لرسوم الإيداع.';
@@ -682,7 +684,7 @@
     var mw = state.p2p.me && state.p2p.me.max_window || 60;
     document.querySelectorAll('[data-win]').forEach(function (x) { x.hidden = Number(x.dataset.win) > mw; });
     if (state.p2p.win > mw) { state.p2p.win = 15; document.querySelectorAll('[data-win]').forEach(function (x) { x.classList.toggle('on', x.dataset.win === '15'); }); }
-    var pnOn = document.querySelector('[data-pnet].on'); if (pnOn) pnOn.click(); // نص الإيداع يتبع الشبكة ومسار الضمان (عقد أو بوابة)
+    var pnOn = document.querySelector('[data-pnet].on'); if (pnOn) pnOn.click(); // نص الإيداع يتبع الشبكة
     show('p2p-new');
   };
   $('new-price').oninput = function () {
@@ -707,11 +709,8 @@
     b.onclick = function () {
       state.p2p.newNet = b.dataset.pnet;
       document.querySelectorAll('[data-pnet]').forEach(function (x) { var on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', on ? 'true' : 'false'); });
-      $('new-sellnote-t').textContent = state.p2p.newNet === 'BEP20' && escrowIsContract()
-        ? 'عند كل صفقة تودع الكمية + عمولتك في العقد الذكي على BNB Chain، وتحتاج قليلاً من BNB لرسوم الشبكة (نحو 0.05$). إن أُلغيت صفقة بعد إيداعك ترجع لك كاملة.'
-        : state.p2p.newNet === 'BEP20'
-        ? 'عند كل صفقة تودع الكمية + رسوم بوابة الضمان (بـ USDT، يظهر المبلغ الدقيق قبل الإيداع)، وتحتاج قليلاً من BNB لرسوم الشبكة. إن أُلغيت صفقة بعد إيداعك تُعاد الكمية بعد خصم رسوم الشبكة (' + (Number(state.p2p && state.p2p.netFeeBep) || 0.3) + ' USDT). يعرض التطبيق أقصى كمية يمكنك بيعها فعلاً.'
-        : 'عند كل صفقة تودع الكمية + 1.5% تقريباً رسوم بوابة الضمان (بـ USDT)، وتحتاج 15 TRX على الأقل لرسوم الشبكة. لذلك يعرض التطبيق أقصى كمية يمكنك بيعها فعلاً.';
+      $('new-sellnote-t').textContent = 'عند كل صفقة تودع الكمية + عمولتك في العقد الذكي على BNB Chain، وتحتاج قليلاً من BNB لرسوم الشبكة (نحو 0.05$). إن أُلغيت صفقة بعد إيداعك ترجع لك كاملة.';
+      showCap();
       state.p2p.bal = null; if (state.p2p.newSide === 'sell') loadSellerBalance();
     };
   });
@@ -720,7 +719,7 @@
     document.querySelectorAll('#new-side [data-side]').forEach(function (b) { var on = b.dataset.side === s; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
     var buy = s === 'buy';
     $('new-bal').hidden = buy; $('new-payee-card').hidden = buy && payOn().length < 2; $('new-sellnote').hidden = buy;
-    renderNewPm(); $('new-buynote').hidden = !buy; $('new-all').hidden = buy;
+    renderNewPm(); $('new-buynote').hidden = !buy; $('new-all').hidden = buy; showCap();
     $('new-go').textContent = buy ? 'نشر إعلان الشراء' : 'نشر إعلان البيع';
     if (!buy && !state.p2p.bal) loadSellerBalance();
   }
@@ -731,23 +730,38 @@
     if (!(await askConfirm('تغيير حساب بنكك يتطلب مراجعة جديدة لبياناتك، وتتوقف إعلاناتك الحالية حتى يُقبل الطلب. متابعة؟'))) return;
     openVerify(false, true);
   };
-  // مسار الضمان لصفقات هذه المحفظة كما يقوله الخادم (عقد ذكي أو بوابة): لنصوص الشاشة فقط
+  // كل صفقات P2P الجديدة عبر العقد الذكي على BNB Chain (1.0.23)
   // سبب توقف الإعلان: admin (الإدارة أو الحساب)، funds (نفد الرصيد تلقائياً)، أو none (أوقفه صاحبه أو اكتملت كميته)
   function adStopKind(o) { var r = o && o.stop_reason; return !r ? 'none' : /^نفد رصيد USDT/.test(r) ? 'funds' : 'admin'; }
   function escrowIsContract() { return !!(state.p2p.me && state.p2p.me.escrow === 'contract'); }
-  // أقصى كمية يمكن عرضها: الخادم يحسبها (max_sell) بنفس فحص الإعلان: الكمية + عمولة صاحب الإعلان + هامش OxaPay 2.5% خارج عقد الضمان.
-  // خادم قديم بلا max_sell: نحسبها بالأحوط (0.5% + 2.5%)
+  // أقصى كمية يمكن عرضها: الخادم يحسبها (max_sell): الكمية + عمولة صاحب الإعلان، ولا تتعدى حد عقد الضمان.
+  // خادم قديم بلا max_sell: نحسبها هنا بنفس القاعدة
   function sellable(b) {
     if (b && b.max_sell != null) return String(Number(b.max_sell));
-    return String(Math.floor(Number(b && b.usdt) / 1.005 / 1.025 * 100) / 100);
+    var v = Math.floor(Number(b && b.usdt) / 1.005 * 100) / 100, cap = escCap();
+    return String(cap !== null && cap < v ? cap : v);
+  }
+  // حد العقد لأكبر صفقة: نعرضه تحت حقل «أكبر صفقة» (لإعلان البيع بعد العمولة، ولإعلان الشراء الحد كاملاً)
+  function showCap() {
+    var m = state.p2p.me || {}, buy = state.p2p.newSide === 'buy';
+    var v = buy ? m.escrow_max : (m.escrow_max_sell != null ? m.escrow_max_sell : m.escrow_max);
+    var n = $('new-cap'); if (!n) return;
+    n.hidden = !(v != null && Number(v) > 0);
+    if (!n.hidden) n.textContent = 'حد الأمان في عقد الضمان: أكبر صفقة ' + fmt(v) + ' USDT. اتركه فاضي لتكون أكبر صفقة = الكمية كلها.';
   }
   function feePct(b) { return String(Number(b && b.sell_fee_bps != null ? b.sell_fee_bps : 50) / 100) + '%'; }
   $('new-all').onclick = function () { if (state.p2p.bal) { var v = sellable(state.p2p.bal); $('new-amount').value = v; } };
   $('new-go').onclick = async function () {
     var btn = this; $('new-err').hidden = true; btn.disabled = true;
     var bad = null, num = function (id) { if (!$(id).value.trim()) return '0'; try { return WalletCore.fromUnits(WalletCore.toUnitsFloor($(id).value, 6), 6); } catch (e) { bad = bad || e; return '0'; } };
-    var vals = { price_sdg: num('new-price'), amount_usdt: num('new-amount'), min_usdt: num('new-min')};
-    vals.max_usdt = vals.amount_usdt; // لا حقل «أكبر صفقة»: الطرف الآخر يأخذ ما بين أقل صفقة والكمية كلها
+    var vals = { price_sdg: num('new-price'), amount_usdt: num('new-amount'), min_usdt: num('new-min'), max_usdt: num('new-max')};
+    // «أكبر صفقة» اختياري: فاضي = الكمية كلها، ولا يتعدى الكمية
+    if (Number(vals.max_usdt) <= 0 || Number(vals.max_usdt) > Number(vals.amount_usdt)) vals.max_usdt = vals.amount_usdt;
+    var capV = state.p2p.newSide === 'buy' ? (state.p2p.me || {}).escrow_max : escCap();
+    if (!bad && capV != null && Number(capV) > 0 && Number(vals.max_usdt) > Number(capV)) {
+      $('new-err').textContent = 'أكبر صفقة لا تتعدى حد الأمان في عقد الضمان: ' + fmt(capV) + ' USDT. اكتب «أكبر صفقة» ' + fmt(capV) + ' أو أقل (الكمية الكلية ممكن تكون أكبر).';
+      $('new-err').hidden = false; btn.disabled = false; return;
+    }
     // رقم ملتبس مثل «2,5»: نشرح السبب بدل إرسال 0 للخادم فيرفضه برسالة عامة
     if (bad) { $('new-err').textContent = WalletCore.errorText(bad); $('new-err').hidden = false; btn.disabled = false; return; }
     // لا إعلان بدون حساب دفع محفوظ في كل طريقة مختارة (الخادم يرفضه أيضاً)

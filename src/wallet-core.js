@@ -1298,6 +1298,17 @@
         var hash = await evmExec(EVM_CHAINS.bsc, { to: ESCROW_PINNED[56], value: 0n, data: i.encodeFunctionData('acceptOwnership') }, true);
         return { txid: hash, url: EVM_CHAINS.bsc.explorer + '/tx/' + hash };
       },
+      // تغيير سقف الصفقة في عقد الضمان (المالك فقط، يوقّعه من محفظته؛ الخادم لا يملك المفتاح).
+      // السقف بـ USDT ويشمل الكمية + العمولة. حد أعلى 100000 حماية من خطأ كتابة
+      escrowSetMaxDeal: async function (amountStr) {
+        var ethers = E(); if (!session || !session.evm) throw new Error('LOCKED');
+        var units = toUnitsFloor(String(amountStr || '').trim(), 18);
+        if (units <= 0n || units > 100000n * 10n ** 18n) throw new Error('INVALID_AMOUNT');
+        var info = await this.escrowOwnerInfo(); if (!info.iAmOwner) throw new Error('NOT_OWNER');
+        var i = new ethers.Interface(['function setMaxDeal(uint256 m)']);
+        var hash = await evmExec(EVM_CHAINS.bsc, { to: ESCROW_PINNED[56], value: 0n, data: i.encodeFunctionData('setMaxDeal', [units]) }, true);
+        return { txid: hash, url: EVM_CHAINS.bsc.explorer + '/tx/' + hash, maxDeal: ethers.formatUnits(units, 18) };
+      },
       bridgeEnabled: function () { return this.evmEnabled() && opts.bridge !== false; },
       // toSym اختياري: عند تساويه مع الشبكة نفسها يصبح تبديلاً داخل الشبكة (مثل USDT ↔ BNB على BNB Chain)
       bridgeQuote: async function (fromNet, toNet, sym, amountStr, toSym) {

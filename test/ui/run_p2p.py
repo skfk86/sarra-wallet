@@ -373,7 +373,7 @@ async def main():
     for k,v in [('new-price','2700'),('new-amount','50'),('new-min','10')]: await pg.fill('#'+k,v)
     await pg.click('#new-go'); await pg.wait_for_timeout(1000)
     assert st['mine'][-1]['side']=='buy' and 'إعلان شراء' in await pg.inner_text('#p2p-list'); step('نشر إعلان شراء وظهوره في "إعلاناتي"')
-    assert st['last_offer']['max_usdt']==st['last_offer']['amount_usdt']=='50' and await pg.locator('#new-max').count()==0, st['last_offer']; step('لا حقل «أكبر صفقة»: الحد الأعلى = الكمية كلها')
+    assert st['last_offer']['max_usdt']==st['last_offer']['amount_usdt']=='50' and await pg.locator('#new-max').count()==1, st['last_offer']; step('«أكبر صفقة» اختياري: فاضي = الكمية كلها')
     # إعلاناتي: المتوقفة لا تختلط بالنشطة (فلتر + شارة حالة + ترتيب)، وإعلان TRON القديم مميَّز بأنه لا يظهر في السوق
     st['mine'].insert(0,{'id':'x1','network':'BEP20','side':'sell','price_sdg':12000,'available_usdt':0,'min_usdt':10,'max_usdt':10,'active':False,'created_at':'2026-11-01T00:00:00Z','stop_reason':'لم تظهر منذ فترة طويلة'})
     st['mine'].insert(0,{'id':'x2','network':'TRC20','side':'buy','price_sdg':9000,'available_usdt':300,'min_usdt':20,'max_usdt':300,'active':False,'created_at':'2026-10-01T00:00:00Z'})

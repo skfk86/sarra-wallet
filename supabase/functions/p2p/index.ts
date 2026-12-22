@@ -114,7 +114,6 @@ const PAYOUT_KEY = env('OXAPAY_PAYOUT_KEY');
 const MAX_PAYOUT = env('P2P_MAX_PAYOUT_USDT', L.DEFAULT_MAX_PAYOUT_USDT);
 const TRONGRID_KEY = env('TRONGRID_API_KEY');
 const USDT = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
-const WEBHOOK_URL = env('SUPABASE_URL') + '/functions/v1/oxapay-webhook';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -148,11 +147,7 @@ async function oxapay(path: string, body: unknown, key: string, header: string, 
   }
   return j.data;
 }
-const createDeposit = (orderId: string, amount: string, network: string) => oxapay('/payment/white-label', {
-  amount: Number(amount), currency: 'USDT', pay_currency: 'USDT', network,
-  lifetime: DEPOSIT_LIFETIME, fee_paid_by_payer: 1, callback_url: WEBHOOK_URL,
-  order_id: orderId, description: 'Sarra P2P escrow ' + orderId
-}, MERCHANT_KEY, 'merchant_api_key');
+// 1.0.23: لا إيداعات OxaPay جديدة؛ كل صفقات P2P عبر عقد الضمان على BNB Chain (أدوات OxaPay الباقية للطلبات القديمة فقط)
 const payout = (address: string, amount: string, desc: string, network: string) => oxapay('/payout', {
   address, amount: Number(amount), currency: 'USDT', network, description: desc
 }, PAYOUT_KEY, 'payout_api_key');
@@ -428,17 +423,26 @@ async function sellerFunds(network: string, tronAddr: string, evm: string | null
   const b = await onchainBalances(tronAddr);
   return { usdt: b.usdt, check: (need: string) => L.checkSellerFunds(b.usdt, b.trx, need) };
 }
-// مسار ضمان إعلان البيع قبل معرفة المشتري: العقد فقط إن كان مفعّلاً للجميع (لا قائمة مجرّبين) وإيداع الكمية + العمولة داخل سقفه،
-// وإلا OxaPay (الأحوط: هامش الرسوم 2.5%). فحص الطلب نفسه يعرف المسار الفعلي.
-async function adViaContract(network: string, amount: string | number): Promise<boolean> {
-  if (!ESC.CFG.contract || network !== 'BEP20' || ESC.CFG.testers.length) return false;
-  return EL.withinMaxDeal(L.escrowBase({ amount_usdt: String(amount), seller_fee_usdt: L.feeFor(amount, FEE_BPS) }), await ESC.maxDeal());
+// ضمان P2P بعقد BNB Chain فقط: OxaPay أُزيل للصفقات الجديدة (قرار المالك 22 ديسمبر). لا مسار بديل:
+// العقد غير مُعدّ أو تعذّرت قراءة سقفه = ESCROW_UNAVAILABLE، والإيداع (الكمية + عمولة البائع صاحب الإعلان) فوق السقف = ABOVE_ESCROW_MAX.
+// parties = البائع والمشتري للطلب (قائمة المجرّبين إن وُجدت)، أو null للإعلان (المشتري غير معروف بعد)
+async function escrowCheck(network: string, base: string, parties: string[] | null) {
+  if (!ESC.CFG.contract || network !== 'BEP20') throw new Error('ESCROW_UNAVAILABLE');
+  if (parties && !EL.useContract(ESC.CFG, network, parties)) throw new Error('ESCROW_UNAVAILABLE');
+  const max = await ESC.maxDeal();
+  if (max === null) throw new Error('ESCROW_UNAVAILABLE');
+  if (!EL.withinMaxDeal(base, max)) throw new Error('ABOVE_ESCROW_MAX');
 }
-// أقصى ما يمكن عرضه للبيع من الرصيد، بنفس حساب فحص الإعلان
-async function maxSellFor(network: string, usdtMicro: bigint): Promise<string> {
-  const c = L.maxSellable(usdtMicro, FEE_BPS, true);
-  if (await adViaContract(network, c)) return c;
-  return L.maxSellable(usdtMicro, FEE_BPS, false);
+// أكبر كمية في صفقة واحدة يسمح بها سقف العقد، بعد عمولة صاحب الإعلان (البائع) إن وُجدت. null = تعذّرت القراءة
+async function escrowMaxAmount(sellerFeeBps: number): Promise<string | null> {
+  if (!ESC.CFG.contract) return null;
+  const max = await ESC.maxDeal(); if (max === null) return null;
+  return L.maxSellable(max / 1000000000000n, sellerFeeBps, true); // السقف 18 خانة ← 6 خانات
+}
+// أقصى ما يمكن عرضه للبيع من الرصيد: الكمية + العمولة من الرصيد، ولا تتجاوز سقف العقد
+async function maxSellFor(_network: string, usdtMicro: bigint): Promise<string> {
+  const c = L.maxSellable(usdtMicro, FEE_BPS, true), cap = await escrowMaxAmount(FEE_BPS);
+  return cap !== null && L.toMicro(cap) < L.toMicro(c) ? cap : c;
 }
 // رصيد USDT للبائع على BNB Chain، مخزّن دقيقة واحدة لكل بائع (السوق يُفتح كثيراً). null = تعذّر الفحص
 const fundsCache = new Map<string, { at: number; usdt: bigint }>();
@@ -548,7 +552,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       const empty = new Set<string>();
       await Promise.all(uniq.map(async (o) => {
         const usdt = await sellerUsdtCached(o.seller, evm[o.seller]);
-        if (usdt != null && L.offerOutOfFunds(usdt, o.min_usdt, FEE_BPS, await adViaContract(o.network, o.min_usdt))) empty.add(o.id);
+        if (usdt != null && L.offerOutOfFunds(usdt, o.min_usdt, FEE_BPS, true)) empty.add(o.id);
       }));
       if (empty.size) {
         const stopped = uniq.filter((o) => empty.has(o.id));
@@ -613,8 +617,8 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     pub.phone_masked = L.maskPhone(profile.phone);
     pub.pay_methods = Array.isArray(profile.pay_methods) ? profile.pay_methods : [];
     delete pub.id_doc_path; delete pub.phone; delete pub.prev_kyc;
-    // escrow: مسار الضمان المتوقع لصفقات هذه المحفظة (لنصوص الشاشة فقط؛ الطلب نفسه يحدد المسار الفعلي)
-    return { profile: pub, is_admin: ADMINS.includes(me), escrow: EL.useContract(ESC.CFG, 'BEP20', [me]) ? 'contract' : 'gateway', fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range: L.priceRange(rate), max_offers: L.MAX_ACTIVE_OFFERS, max_window: MAX_WINDOW, max_trade: Number(MAX_PAYOUT), new_buyer_max: Number(L.NEW_BUYER_MAX_USDT), new_buyer_trades: L.NEW_BUYER_TRADES, release_window_min: RELEASE_WINDOW_MIN, pay_on: await getPayOn(), pay_owned: L.ownedMethods(profile), kyc_v2: true };
+    // escrow: كل الصفقات الجديدة عبر العقد الذكي (none = العقد غير مضبوط، فتُرفض الصفقات)
+    return { profile: pub, is_admin: ADMINS.includes(me), escrow: ESC.CFG.contract ? 'contract' : 'none', escrow_max: await escrowMaxAmount(0).catch(() => null), escrow_max_sell: await escrowMaxAmount(FEE_BPS).catch(() => null), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range: L.priceRange(rate), max_offers: L.MAX_ACTIVE_OFFERS, max_window: MAX_WINDOW, max_trade: Number(MAX_PAYOUT), new_buyer_max: Number(L.NEW_BUYER_MAX_USDT), new_buyer_trades: L.NEW_BUYER_TRADES, release_window_min: RELEASE_WINDOW_MIN, pay_on: await getPayOn(), pay_owned: L.ownedMethods(profile), kyc_v2: true };
   }
 
   // طرق الدفع المحفوظة (زي بايننس): تُحفظ مرة وتُختار لكل إعلان. بنكك من التوثيق، والاسم دائماً الاسم الموثّق
@@ -765,12 +769,15 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     // إعلان البيع: لا يمكن عرض مبلغ غير موجود في المحفظة فعلاً
     const network = L.requireP2pNetwork(p.network);
     if (!L.isEvmAddr(profile.evm_address)) throw new Error('EVM_REQUIRED');
+    // أكبر صفقة من الإعلان يجب أن تسعها حدود عقد الضمان (البائع في إعلان البيع يودع الكمية + عمولته، والمنفّذ لإعلان شراء الكمية فقط)
+    const biggest = Number(v.max_usdt) < Number(v.available_usdt) ? v.max_usdt : v.available_usdt;
+    await escrowCheck(network, L.escrowBase({ amount_usdt: biggest, seller_fee_usdt: v.side === 'sell' ? L.feeFor(biggest, FEE_BPS) : '0' }), null);
     if (v.side === 'sell') {
       const f = await sellerFunds(network, me, profile.evm_address);
       const { data: mine } = await db.from('offers').select('available_usdt').eq('seller', me).eq('side', 'sell').eq('network', network).eq('active', true);
       const committed = (mine || []).reduce((s, o) => s + L.toMicro(String(o.available_usdt)), 0n);
-      // الكمية + عمولة صاحب الإعلان (0.5%) + هامش OxaPay إن لم يكن المسار عبر العقد: نفس فحص الطلب، فلا يُقبل إعلان تفشل صفقته الكاملة
-      if (f.usdt - committed < L.sellerNeed(v.available_usdt, FEE_BPS, await adViaContract(network, v.available_usdt))) throw new Error('INSUFFICIENT_SELLER_USDT');
+      // الكمية + عمولة صاحب الإعلان (0.5%): نفس فحص الطلب، فلا يُقبل إعلان تفشل صفقته الكاملة
+      if (f.usdt - committed < L.sellerNeed(v.available_usdt, FEE_BPS, true)) throw new Error('INSUFFICIENT_SELLER_USDT');
       f.check('0');
     }
     // إعلان واحد نشط لكل نوع (بيع/شراء): التكرار يملأ السوق بنفس الشخص
@@ -809,12 +816,13 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     if (!L.isTradableOffer(f) || Number(f.available_usdt) < Number(f.min_usdt) || Number(f.available_usdt) < MIN_TRADE) throw new Error('OFFER_SOLD_OUT');
     L.checkPrice(f.price_sdg, await getRate());
     if (f.side === 'buy' && L.newBuyerLimitHit(profile.trades_completed, f.max_usdt)) throw new Error('NEW_ACCOUNT_MAX');
+    await escrowCheck(f.network, L.escrowBase({ amount_usdt: String(Math.min(Number(f.max_usdt), Number(f.available_usdt))), seller_fee_usdt: f.side === 'sell' ? L.feeFor(Math.min(Number(f.max_usdt), Number(f.available_usdt)), FEE_BPS) : '0' }), null);
     if (f.side === 'sell') {
       if (!L.isEvmAddr(profile.evm_address)) throw new Error('EVM_REQUIRED');
       const fu = await sellerFunds(f.network, me, profile.evm_address);
       const { data: mine } = await db.from('offers').select('available_usdt').eq('seller', me).eq('side', 'sell').eq('network', f.network).eq('active', true);
       const committed = (mine || []).reduce((s, o) => s + L.toMicro(String(o.available_usdt)), 0n);
-      if (fu.usdt - committed < L.sellerNeed(f.available_usdt, FEE_BPS, await adViaContract(f.network, f.available_usdt))) throw new Error('INSUFFICIENT_SELLER_USDT');
+      if (fu.usdt - committed < L.sellerNeed(f.available_usdt, FEE_BPS, true)) throw new Error('INSUFFICIENT_SELLER_USDT');
       fu.check('0');
     }
     const { count: same } = await db.from('offers').select('id', { count: 'exact', head: true }).eq('seller', me).eq('side', f.side).eq('network', f.network).eq('active', true);
@@ -875,10 +883,10 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       const d = spf && L.payDetails(payMethod, spf);
       if (d) { payName = d.name; payAccount = d.acct; } else if (payMethod !== 'bankak' || !payAccount) throw new Error('OFFER_UNAVAILABLE');
     }
-    // عقد الضمان: لا رسوم شبكة على الطرفين (الغاز علينا)، فقط رسوم المنصة
-    // والإيداع (الكمية + عمولة البائع صاحب إعلان البيع) داخل سقف العقد؛ غير ذلك أو تعذّر قراءة السقف = OxaPay كما كان
-    const viaContract = EL.useContract(ESC.CFG, network, [seller, buyer])
-      && EL.withinMaxDeal(L.escrowBase({ amount_usdt: amount, seller_fee_usdt: side === 'sell' ? L.feeFor(amount, FEE_BPS) : '0' }), await ESC.maxDeal());
+    // عقد الضمان فقط: لا رسوم شبكة بـ USDT على الطرفين (غاز «دفعت» والتحرير على المُمرِّر)، فقط عمولة المنصة.
+    // الإيداع (الكمية + عمولة البائع صاحب إعلان البيع) داخل سقف العقد، وإلا يُرفض الطلب قبل حجز الكمية
+    await escrowCheck(network, L.escrowBase({ amount_usdt: amount, seller_fee_usdt: side === 'sell' ? L.feeFor(amount, FEE_BPS) : '0' }), [seller, buyer]);
+    const viaContract = true;
     if (side === 'buy') {
       if (profile.verify_status !== 'approved') throw new Error('VERIFY_REQUIRED');
       const d = L.payDetails(payMethod, profile);
@@ -893,7 +901,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       const sb = await sellerFunds(network, offer.seller, sellerEvm ?? null).catch(() => null);
       // البائع صاحب إعلان البيع يودع الكمية + عمولته
       if (sb && sb.usdt < L.sellerNeed(amount, FEE_BPS, viaContract)) {
-        if (L.offerOutOfFunds(sb.usdt, offer.min_usdt, FEE_BPS, await adViaContract(network, offer.min_usdt))) await db.from('offers').update({ active: false }).eq('id', offer.id);
+        if (L.offerOutOfFunds(sb.usdt, offer.min_usdt, FEE_BPS, true)) await db.from('offers').update({ active: false }).eq('id', offer.id);
         throw new Error('SELLER_INSUFFICIENT');
       }
     }
@@ -913,27 +921,11 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       const lim = /TOO_MANY_OPEN|ALREADY_WAITING|OFFER_BUSY/.exec(error.message || '');
       throw new Error(lim ? lim[0] : 'DB_ERROR');
     }
-    if (viaContract) {
-      const expires = new Date(Date.now() + DEPOSIT_LIFETIME * 60000).toISOString();
-      const { data: upd } = await db.from('orders').update({ escrow_kind: 'contract', escrow_pay_window: EL.payWindowFor(offer.pay_window_min), deposit_address: ESC.CFG.contract, deposit_amount: L.escrowBase(order), deposit_expires_at: expires })
-        .eq('id', order.id).select().single();
-      await audit(order.id, me, 'order_create', { amount, escrow: 'contract' });
-      return { order: publicOrder(upd, offer, me) };
-    }
-    try {
-      const d = await createDeposit(order.id, L.escrowBase(order), network);
-      const expires = new Date(d.expired_at ? Number(d.expired_at) * 1000 : Date.now() + DEPOSIT_LIFETIME * 60000).toISOString();
-      const { data: upd } = await db.from('orders').update({
-        deposit_track_id: String(d.track_id), deposit_address: d.address,
-        deposit_amount: d.pay_amount ?? L.escrowBase(order), deposit_expires_at: expires
-      }).eq('id', order.id).select().single();
-      await audit(order.id, me, 'order_create', { amount, track_id: d.track_id });
-      return { order: publicOrder(upd, offer, me) };
-    } catch (e) {
-      await db.from('orders').update({ status: 'cancelled', payout_error: String(e).slice(0, 300) }).eq('id', order.id);
-      await db.rpc('p2p_unreserve_order', { p_order: order.id });
-      throw new Error('ESCROW_UNAVAILABLE');
-    }
+    const expires = new Date(Date.now() + DEPOSIT_LIFETIME * 60000).toISOString();
+    const { data: upd } = await db.from('orders').update({ escrow_kind: 'contract', escrow_pay_window: EL.payWindowFor(offer.pay_window_min), deposit_address: ESC.CFG.contract, deposit_amount: L.escrowBase(order), deposit_expires_at: expires })
+      .eq('id', order.id).select().single();
+    await audit(order.id, me, 'order_create', { amount, escrow: 'contract' });
+    return { order: publicOrder(upd, offer, me) };
   }
 
   if (action === 'orders.mine') {
