@@ -8,6 +8,7 @@
     if (state.recvNet !== want) return;
     if (!a) { $('addr').textContent = '—'; $('qr').textContent = ''; return toast('افتح المحفظة مرة أخرى لتجهيز عنوان هذه الشبكة', true); }
     $('recv-label').textContent = 'عنوان محفظتك على شبكة ' + n.name + (evm ? ' (' + n.short + ')' : '');
+    $('rcv-logo').src = netLogo(n.key); $('rcv-name').textContent = n.name; $('rcv-std').textContent = n.short;
     $('recv-warn').firstChild.innerHTML = '';
     var w = $('recv-warn').firstChild;
     w.textContent = evm
@@ -33,6 +34,7 @@
     catch (e) { toast('تعذّر النسخ', true); }
   }
   $('copy').onclick = function () { copyText($('addr').textContent); rxWatch(); };
+  $('rcv-addr').onclick = function () { copyText($('addr').textContent); rxWatch(); var b = this; b.classList.remove('done'); void b.offsetWidth; b.classList.add('done'); };
   $('share').onclick = async function () {
     var a = $('addr').textContent;
     var n = netOf(state.recvNet);
@@ -62,7 +64,7 @@
     $('send-err').hidden = true;
     renderNetbar($('send-nets'), state.sendNet, function (k) { state.sendNet = k; $('amt').value = ''; renderCoinSeg(); prepareSend(); }, state.coin);
     var n = netOf(state.sendNet), b = state.balances;
-    $('amt-unit').textContent = state.coin;
+    $('amt-unit').textContent = state.coin; $('amt-logo').src = symLogo(state.coin);
     $('to').placeholder = state.sendMode === 'int' ? 'معرّف صُرّة (8 أرقام)' : n.evm ? 'عنوان المحفظة 0x…' : 'عنوان المحفظة T…'; // يطابق النوع المختار
     $('send-net-logo').src = netLogo(n.key); renderRecent(); updUsd();
     $('to-lbl').textContent = n.evm ? 'المستلم على ' + n.name : 'المستلم';

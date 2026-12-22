@@ -601,7 +601,7 @@
     }
 
     // مزوّد EVM لكل خادم عام، ونجرّب الخادم التالي عند الفشل
-    var evmProviders = {};
+    var evmProviders = {}, evmBalErr = {};
     function evmProvider(c, url) {
       var ethers = E(), key = c.id + url;
       if (!evmProviders[key]) evmProviders[key] = new ethers.JsonRpcProvider(url, c.id, { staticNetwork: true, batchMaxCount: 1 });
@@ -622,10 +622,16 @@
     }
     var EVM_REJECT = /insufficient funds|underpriced|below minimum|tip cap|fee too low|max fee per gas less than|nonce too low|nonce too high|execution reverted|CALL_EXCEPTION|exceeds allowance|exceeds balance/i;
     function rawOf(e) { return e ? String(e.shortMessage || e.message || '') + ' ' + String(e.info && e.info.error && e.info.error.message || '') : ''; }
-    async function evmCall(c, fn) {
+    // ms (للقراءة فقط): خادم معلّق لا يرد يُترك بعد مهلة ويُجرَّب التالي، بدل انتظار مهلة ethers الافتراضية (5 دقائق)
+    // التي كانت تُبقي أرصدة الشبكة «—» طويلاً عند أول فتح على اتصال بطيء
+    function withTimeout(pr, ms) {
+      if (!ms) return pr;
+      var t; return Promise.race([pr, new Promise(function (_, rej) { t = setTimeout(function () { rej(new Error('RPC_TIMEOUT')); }, ms); })]).finally(function () { clearTimeout(t); });
+    }
+    async function evmCall(c, fn, ms) {
       var last, named, seen = [];
       for (var i = 0; i < c.rpcs.length; i++) {
-        try { return await fn(evmProvider(c, c.rpcs[i])); }
+        try { return await withTimeout(fn(evmProvider(c, c.rpcs[i])), ms); }
         catch (e) {
           last = e; if (/^[A-Z_]+$/.test((e && e.message) || '')) named = e; // سبب معروف من خادم يُقدَّم على انقطاع خادم آخر
           // نحتفظ بسبب فشل كل خادم (للتشخيص)، باسم النطاق فقط
@@ -1102,7 +1108,8 @@
       },
       isEvmAddress: function (a) { var ethers = E(); return !!ethers && /^0x[0-9a-fA-F]{40}$/.test(String(a || '')) && ethers.isAddress(a); },
       // أرصدة كل الشبكات: { bsc: { native: units, USDT: units, USDC: units } | null, ... }
-      evmBalances: async function () {
+      // onEach(k, رصيد|null): اختياري، يُستدعى فور انتهاء كل شبكة حتى لا تنتظر الشبكات السريعة شبكة بطيئة
+      evmBalances: async function (onEach) {
         var addr = await this.evmAddress(); if (!addr) return null;
         var out = {};
         await Promise.all(Object.keys(EVM_CHAINS).map(async function (k) {
@@ -1129,11 +1136,15 @@
               r.native = BigInt(res[0]);
               c.tokens.forEach(function (t, i) { if (res[i + 1] && res[i + 1] !== '0x') r[t.sym] = BigInt(iface.decodeFunctionResult('balanceOf', res[i + 1])[0]); });
               return r;
-            });
-          } catch (e) { out[k] = null; }
+            }, 9000);
+          } catch (e) { out[k] = null; evmBalErr[k] = String((e && (e.raw || e.message)) || '?').slice(0, 200); }
+          if (onEach) { try { onEach(k, out[k]); } catch (x) {} }
         }));
+        Object.keys(out).forEach(function (k) { if (out[k]) delete evmBalErr[k]; });
         return out;
       },
+      // سبب آخر فشل لقراءة رصيد كل شبكة (أسماء الخوادم وأخطاؤها فقط، بلا عناوين): يُعرض للمستخدم ليصف المشكلة
+      evmBalanceErrors: function () { return Object.assign({}, evmBalErr); },
       // إرسال عملة أصلية أو USDT/USDC على شبكة EVM. نوقّع المعاملة مرة واحدة ثم نبثّها
       // (إعادة بث نفس المعاملة الموقّعة لخادم آخر آمنة: لها نفس الرقم ولا تُنفَّذ مرتين)
       evmSend: async function (chainKey, sym, to, amountStr) {

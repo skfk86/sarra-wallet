@@ -108,17 +108,25 @@
     renderBalances();
     loadPrices();
     // إعادة المحاولة بتباعد متزايد (3، 8، 20، 45 ثانية) عند فشل الجلب كلياً أو جزئياً، خصوصاً عند أول فتح
-    var evmLater = function (n) { if (n >= 4 || state.evmTimer) return; state.evmTimer = setTimeout(function () { state.evmTimer = 0; evmFetch(n + 1); }, [3000, 8000, 20000, 45000][n]); };
-    var evmFetch = function (retry) { retry = retry | 0; if (Object.keys(EVM).length) core.evmBalances().then(function (eb) {
-      if (!eb) return evmLater(retry);
+    // بعد 4 محاولات متقاربة لا نتوقف: محاولة كل دقيقة ما دامت الرئيسية مفتوحة (كان الرصيد لا يعود إلا بإغلاق التطبيق وفتحه)
+    var evmLater = function (n) { if (n >= 4) { state.evmGaveUp = true; renderBalances(); if (!state.evmTimer) state.evmTimer = setTimeout(function () { state.evmTimer = 0; if (state.stack[state.stack.length - 1] === 'home' && !document.hidden) evmFetch(3); else state.evmStale = true; }, 60000); return; } if (state.evmTimer) return; state.evmTimer = setTimeout(function () { state.evmTimer = 0; evmFetch(n + 1); }, [3000, 8000, 20000, 45000][n]); };
+    // كل شبكة تظهر فور وصولها (BNB لا تنتظر Polygon البطيئة)
+    var evmEach = function (k, v) { if (state.evmPend) delete state.evmPend[k]; if (!v) return renderBalances(); var cur = state.evmBal && !state.evmBalCached ? state.evmBal : Object.assign({}, state.evmBal || {}); cur[k] = v; state.evmBal = cur; if (state.evmMiss) state.evmMiss = state.evmMiss.filter(function (x) { return x !== k; }); renderBalances(); };
+    var evmFetch = function (retry) { retry = retry | 0; if (!Object.keys(EVM).length) return;
+      // شبكة بطيئة لا تُبقي المجموع «يُحمَّل» أكثر من 12 ثانية: نعرض ما وصل، والملاحظة تشرح ما تعذّر
+      if (!state.evmFirstDone && !state.evmFirstT) state.evmFirstT = setTimeout(function () { if (!state.evmFirstDone) { state.evmFirstDone = true; renderBalances(); } }, 12000);
+      state.evmPend = {}; Object.keys(EVM).forEach(function (k) { state.evmPend[k] = 1; });
+      core.evmBalances(evmEach).then(function (eb) {
+      state.evmPend = null; state.evmFirstDone = true;
+      if (!eb) { renderBalances(); return evmLater(retry); }
       // شبكة فشلت كل خوادمها: نُبقي آخر رصيد معروف لها بدل مسحه، ونعيد المحاولة مرة بعد قليل
       var miss = Object.keys(EVM).filter(function (k) { return !eb[k]; });
       var old = state.evmBal || {}; miss.forEach(function (k) { if (old[k]) eb[k] = old[k]; });
-      state.evmBal = eb; state.evmBalCached = false; state.evmMiss = miss.filter(function (k) { return !eb[k]; }); renderBalances(); saveBalCache();
+      state.evmBal = eb; state.evmBalCached = false; state.evmGaveUp = false; state.evmMiss = miss.filter(function (k) { return !eb[k]; }); renderBalances(); saveBalCache();
       if (miss.length) evmLater(retry);
-    }).catch(function () { evmLater(retry); }); };
-    state.evmRetry = function () { evmFetch(0); };
-    if (force !== true && state.balances && !state.balances.cached && Date.now() - state.fetchedAt.home < FRESH_MS) { if (!state.evmBal || state.evmBalCached) evmFetch(); return; }
+    }).catch(function () { state.evmPend = null; state.evmFirstDone = true; renderBalances(); evmLater(retry); }); };
+    state.evmRetry = function () { clearTimeout(state.evmTimer); state.evmTimer = 0; evmFetch(0); };
+    if (force !== true && state.balances && !state.balances.cached && Date.now() - state.fetchedAt.home < FRESH_MS) { if (!state.evmBal || state.evmBalCached || (state.evmMiss && state.evmMiss.length)) evmFetch(); return; }
     state.fetchedAt.home = Date.now();
     evmFetch();
     try {
@@ -243,7 +251,10 @@
       mid.appendChild(sub); row.appendChild(mid);
       var sp = state.spark && state.spark[c.cg]; if (sp) row.appendChild(sparkSvg(sp));
       var end = el('div'); end.className = 'cr-end';
-      end.appendChild(el('b', null, state.hidden ? '••••' : r.t == null ? '—' : c.stable ? fmt2(r.t) : fmt(r.t, 6)));
+      // رصيد لم يصل بعد: وميض تحميل بدل «—» الذي يبدو كخطأ. «—» فقط بعد فشل كل المحاولات
+      var ldg = r.t == null && !state.hidden && !state.evmFirstDone && (state.evmPend ? c.nets.some(function (n) { return state.evmPend[n]; }) : !state.evmBal && Object.keys(EVM).length);
+      var bv = end.appendChild(el('b', null, state.hidden ? '••••' : ldg ? '' : r.t == null ? '—' : c.stable ? fmt2(r.t) : fmt(r.t, 6)));
+      if (ldg) { bv.className = 'sk-num'; bv.setAttribute('aria-label', 'جارٍ تحميل الرصيد'); }
       end.appendChild(el('span', null, state.hidden ? '' : r.v == null ? '' : '≈ ' + usd(r.v)));
       row.appendChild(end);
       row.onclick = function () { openCoin(c); };
@@ -388,6 +399,9 @@
       bu.textContent = ''; var dots = el('span'); dots.className = 'bal-dots'; dots.setAttribute('aria-label', 'الرصيد مخفي');
       dots.appendChild(el('span', null, '$')).className = 'bal-cur'; for (var di = 0; di < 6; di++) dots.appendChild(el('i')); bu.appendChild(dots);
     }
+    else if (multi && Object.keys(EVM).length && !state.evmFirstDone && (state.evmPend ? Object.keys(state.evmPend).some(function (k) { return !(state.evmBal && state.evmBal[k]); }) : !state.evmBal)) { // شبكات BNB/Ethereum/Polygon لم تُقرأ بعد: لا نعرض مجموعاً ناقصاً يبدو كخسارة
+      bu.textContent = ''; var sk = el('span', null, '0000.00'); sk.className = 'skeleton'; bu.appendChild(sk);
+    }
     else {
       // الدولارات كبيرة والسنتات أصغر، كما في تطبيقات البنوك
       var val = multi && tot != null ? tot : Number(b.usdt) || 0, sp = usd(val).replace('$', '').split('.');
@@ -395,7 +409,7 @@
       bu.appendChild(el('span', null, '.' + (sp[1] || '00'))).className = 'bal-dec';
     }
     var dch = portfolioChange(), bc = $('bal-chg');
-    bc.hidden = state.hidden || dch == null || !isFinite(dch.pct);
+    bc.hidden = state.hidden || dch == null || !isFinite(dch.pct) || !!bu.querySelector('.skeleton');
     if (!bc.hidden) {
       var up = dch.usd >= 0; bc.className = 'bal-chg ' + (up ? 'up' : 'dn');
       bc.textContent = '';
@@ -406,8 +420,40 @@
       bc.appendChild(el('i', 'font-style:normal;opacity:.8;margin-inline-start:2px', '‹'));
     }
     $('bal-label').textContent = multi ? 'إجمالي الأصول' : 'رصيد الدولار الرقمي';
+    try { drawHeroSpark(bu.querySelector('.skeleton') ? null : tot); } catch (e) {}
+    renderEvmMiss();
     if (tot != null && pfComplete()) pfRecord(tot); // نقطة ناقصة (شبكة لم تُقرأ أو سعر غير متوفر) كانت ستظهر «خسارة» وهمية في الرسم
     renderPerf();
+  }
+  // شبكة تعذّرت قراءتها (كل خوادمها فشلت): نقول ذلك صراحة مع إعادة محاولة، بدل «—» صامتة تبدو كرصيد ضائع
+  function renderEvmMiss() {
+    var box = $('evm-miss'), miss = (state.evmBal && state.evmMiss) || [];
+    if (!miss.length) { box.hidden = true; return; }
+    var names = miss.map(function (k) { return netOf(k).name; }).join(' و');
+    $('evm-miss-t').textContent = 'تعذّر الاتصال بشبكة ' + names + ' الآن، فلا يظهر رصيدك عليها. أموالك سليمة، وسنعيد المحاولة تلقائياً.';
+    var er = {}; try { er = core.evmBalanceErrors ? core.evmBalanceErrors() : {}; } catch (e) {}
+    $('evm-miss-d').textContent = miss.map(function (k) { return er[k] ? netOf(k).name + ': ' + er[k] : ''; }).filter(Boolean).join('\n');
+    box.hidden = false;
+  }
+  $('evm-miss-r').onclick = function () { var b = this; b.disabled = true; setTimeout(function () { b.disabled = false; }, 4000); if (state.evmRetry) state.evmRetry(); };
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden || !core.isUnlocked() || state.stack[state.stack.length - 1] !== 'home') return;
+    if ((state.evmGaveUp || state.evmStale || (state.evmMiss && state.evmMiss.length)) && state.evmRetry) { state.evmStale = false; state.evmRetry(); }
+  });
+  // خط خفيف خلف الرصيد: قيمة المحفظة آخر 24 ساعة من النقاط المحفوظة على الجهاز فقط (لا رسم مخترع إن لم تتوفر نقاط كافية)
+  function drawHeroSpark(tot) {
+    var sv = $('bal-spark'), now = Date.now();
+    var pts = state.hidden || tot == null ? [] : pfAll().filter(function (p) { return p[0] >= now - 864e5; });
+    if (pts.length && now - pts[pts.length - 1][0] > 60000) pts = pts.concat([[now, tot]]);
+    if (pts.length < 3) { sv.setAttribute('hidden', ''); return; }
+    var t0 = pts[0][0], t1 = pts[pts.length - 1][0], lo = Infinity, hi = -Infinity;
+    pts.forEach(function (p) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); });
+    if (hi - lo < hi * 0.004) { var m = (hi + lo) / 2, h = Math.max(hi * 0.004, 0.01); hi = m + h; lo = m - h; }
+    var X = function (t) { return (t - t0) / Math.max(1, t1 - t0) * 300; }, Y = function (v) { return 4 + (hi - v) / (hi - lo) * 30; };
+    var d = pts.map(function (p, i) { return (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1); }).join(' ');
+    sv.innerHTML = '<defs><linearGradient id="hcdg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>' +
+      '<path d="' + d + ' L300 40 L0 40Z" fill="url(#hcdg)"/><path d="' + d + '" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>';
+    sv.removeAttribute('hidden');
   }
   // ===== أداء المحفظة =====
   // نقاط قيمة المحفظة محفوظة على الجهاز (لكل محفظة): نقطة كل 15 دقيقة على الأكثر، تُخفَّف بعد أسبوع لنقطة كل 6 ساعات
