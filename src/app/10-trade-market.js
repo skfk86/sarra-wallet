@@ -218,6 +218,8 @@
     var c = trCoin(TR.sym); if (!c) return;
     $('pr-logo').src = coinImg(c); $('pr-pair').textContent = c.sym + '/USDT'; var pg = REG.peg(c.sym, (c.nets || [])[0]); $('pr-name').textContent = c.name + (pg && pg.always && !/مغلّف/.test(c.name) ? (c.nets.length === 1 ? ' · نسخة ' + (pg.short !== pg.net ? pg.short + ' على ' : 'على ') + pg.net : ' · نسخة مربوطة') : ''); $('pr-pos-sym').textContent = c.sym;
     document.querySelectorAll('#pr-tf button').forEach(function (b) { b.classList.toggle('on', b.dataset.tf === TR.tf); });
+    // شريط الأطر يتمرر أفقياً: نُظهر الإطار المختار في الوسط
+    var tfOn = document.querySelector('#pr-tf button.on'); if (tfOn) setTimeout(function () { var bx = tfOn.parentNode, r = tfOn.getBoundingClientRect(), br = bx.getBoundingClientRect(); bx.scrollLeft += (r.left + r.width / 2) - (br.left + br.width / 2); }, 0);
     trRenderTop(); trRenderPos(); prFit(); loadKlines();
     if (!TR.timer) loadTrade();
   }
@@ -226,8 +228,15 @@
     var prev = Number(pe.dataset.v || 0); pe.textContent = fp(p); pe.dataset.v = p || 0;
     // لون السعر الكبير يتبع تغيّر 24 ساعة (كشارة النسبة بجانبه)، فلا يظهر سعر أحمر بجانب +2.7% أخضر
     pe.className = 'ltr' + (isFinite(t.chg) ? (t.chg >= 0 ? ' up' : ' dn') : '');
-    var ch = $('pr-chg'); ch.textContent = isFinite(t.chg) ? (t.chg > 0 ? '+' : '') + t.chg.toFixed(2) + '%' : '—'; ch.className = 'pr-chg ' + (t.chg >= 0 ? 'up' : t.chg < 0 ? 'dn' : '');
+    var ch = $('pr-chg'); ch.textContent = isFinite(t.chg) ? (t.chg > 0 ? '▲ +' : t.chg < 0 ? '▼ ' : '') + t.chg.toFixed(2) + '%' : '—'; ch.className = 'pr-chg ' + (t.chg >= 0 ? 'up' : t.chg < 0 ? 'dn' : '');
+    // التغيّر بالدولار خلال 24 ساعة، وومضة خفيفة عند كل تغيّر في السعر
+    var dv = isFinite(t.chg) && p ? p - p / (1 + t.chg / 100) : NaN, cv = $('pr-chgv');
+    cv.textContent = isFinite(dv) ? (dv >= 0 ? '+' : '−') + fp(Math.abs(dv)) : ''; cv.className = 'ltr pr-chgv ' + (dv >= 0 ? 'up' : 'dn');
+    if (prev && p && p !== prev) { pe.classList.remove('fl-up', 'fl-dn'); void pe.offsetWidth; pe.classList.add(p > prev ? 'fl-up' : 'fl-dn'); }
     $('pr-hi').textContent = fp(t.hi); $('pr-lo').textContent = fp(t.lo); $('pr-vol').textContent = t.vol ? '$' + fVol(t.vol) : '—';
+    // نطاق 24 ساعة: أين يقف السعر الآن بين الأدنى والأعلى
+    var rgp = t.hi > t.lo && p ? Math.max(0, Math.min(1, (p - t.lo) / (t.hi - t.lo))) : 0.5;
+    $('pr-rg-dot').style.left = (rgp * 100).toFixed(1) + '%'; $('pr-rg-fill').style.width = (rgp * 100).toFixed(1) + '%';
     if (TR.kl && TR.kl.length && p) { // يستمر التحديث حتى أثناء قراءة شمعة بالمؤشر (القراءة تبقى على شمعتها)
       var last = TR.kl[TR.kl.length - 1], ms = tfMs(TR.tf), now = Date.now();
       if (now - last.t < ms) { last.c = p; if (p > last.h) last.h = p; if (p < last.l) last.l = p; }

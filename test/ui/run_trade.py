@@ -109,6 +109,8 @@ async def main():
     assert fit[0]<=0.5 and abs(fit[1]-fit[5])<=0.5 and fit[7]==fit[5], fit  # الشارت بعرض الشاشة كاملاً بلا تمرير أفقي
     assert fit[2]>=340 and fit[3]<=fit[4]+1 and fit[4]-fit[3]<=24, fit  # ويمتد حتى شريط الشراء/البيع
     assert fit[6]=='pr-cv-wrap', fit; print('✓ الشارت بعرض الشاشة ويملأها حتى شريط الشراء والبيع', int(fit[2]))
+    hd=await pg.evaluate("[document.getElementById('pr-chgv').textContent, document.getElementById('pr-rg-dot').style.left, !!document.querySelector('#s-pair .pr-hd .pr-live'), document.querySelector('.pr-ctl #pr-tf')!=null, document.querySelector('.pr-ctl #pr-fs')!=null]")
+    assert any(c.isdigit() for c in hd[0]) and hd[1].endswith('%') and hd[2] and hd[3] and hd[4], hd; print('✓ رأس العملة: التغيّر بالدولار، ونطاق 24 ساعة بنقطة السعر، والأطر والأدوات في سطر واحد')
     us=await pg.evaluate("(()=>{const u=s=>{const e=document.querySelector(s);return e?getComputedStyle(e).userSelect:null};return [u('body'),u('#pr-tf button'),u('#s-pair .pr-stats dt'),u('#pr-hi'),u('#pr-price'),u('#pr-ohlc'),u('.tabbar .tab')]})()")
     assert us==['none','none','none','text','text','none',us[6]] and us[6] in ('none',None), us; print('✓ التحديد مقفول في الأزرار والعناوين، ومفتوح في القيم (أعلى 24س والسعر)')
     await pg.click('#pr-ct [data-ct=line]'); await pg.wait_for_timeout(300)

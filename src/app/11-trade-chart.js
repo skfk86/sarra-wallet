@@ -9,10 +9,11 @@
   // المكتبة تعرض الوقت بتوقيت UTC، فنزيح الطوابع لتوقيت الجهاز
   function lcT(t) { return Math.floor(t / 1000) - new Date(t).getTimezoneOffset() * 60; }
   function lcBar(k) { return { time: lcT(k.t), open: k.o, high: k.h, low: k.l, close: k.c }; }
-  function lcVol(k) { return { time: lcT(k.t), value: k.v || 0, color: k.c >= k.o ? 'rgba(22,163,122,.35)' : 'rgba(229,72,77,.35)' }; }
+  function lcVol(k) { return { time: lcT(k.t), value: k.v || 0, color: k.c >= k.o ? 'rgba(22,163,122,.28)' : 'rgba(229,72,77,.28)' }; }
   function lcColors() {
     var cs = getComputedStyle(document.documentElement), g = function (n, d) { return cs.getPropertyValue(n).trim() || d; };
-    return { bg: g('--s1', '#fff'), tx: g('--mu', '#8b99a8'), grid: g('--div', '#e5e7eb'), fg: g('--tx', '#111') };
+    var dark = document.documentElement.getAttribute('data-theme') !== 'light';
+    return { bg: g('--s1', '#fff'), tx: g('--mu', '#8b99a8'), grid: g('--div', '#e5e7eb'), fg: g('--tx', '#111'), wm: dark ? 'rgba(255,255,255,.05)' : 'rgba(15,23,32,.05)' };
   }
   function lcInit() {
     var box = $('pr-cv'); if (LC.chart || !window.LightweightCharts || !box.offsetWidth) return !!LC.chart;
@@ -20,10 +21,11 @@
     LC.chart = L.createChart(box, {
       autoSize: true,
       layout: { background: { type: 'solid', color: c.bg }, textColor: c.tx, fontSize: 10, fontFamily: 'system-ui,sans-serif', attributionLogo: true },
+      watermark: { visible: true, text: (TR.sym || '') + '/USDT', fontSize: 30, fontStyle: '800', color: c.wm, horzAlign: 'center', vertAlign: 'center' },
       grid: { vertLines: { visible: false }, horzLines: { color: c.grid, style: 2 } },
       rightPriceScale: { visible: false, borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.24 } }, // المحور يُرسم عائماً فوق الشارت (lcAxis) فيأخذ الشارت العرض كاملاً
-      timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 12, barSpacing: 6, minBarSpacing: 1.5, maxBarSpacing: 30 },
-      crosshair: { mode: L.CrosshairMode.Normal, vertLine: { labelBackgroundColor: c.fg }, horzLine: { labelVisible: false } },
+      timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 12, barSpacing: 7, minBarSpacing: 1.5, maxBarSpacing: 30 },
+      crosshair: { mode: L.CrosshairMode.Normal, vertLine: { labelBackgroundColor: c.fg, color: c.tx, width: 1, style: 3 }, horzLine: { labelVisible: false, color: c.tx, width: 1, style: 3 } },
       localization: { priceFormatter: fp, locale: 'ar-u-nu-latn' },
       kineticScroll: { touch: true, mouse: false }
     });
@@ -32,10 +34,10 @@
     // هامش علوي وسفلي يدوي (المحور مخفي فلا تُطبَّق scaleMargins): الشموع فوق منطقة الحجم ولا تلمس الحافة
     var asp = function (orig) { var r = orig(); if (r && r.priceRange) { var lo = r.priceRange.minValue, hi = r.priceRange.maxValue, d = (hi - lo) || hi * 0.01; r.priceRange = { minValue: lo - d * 0.42, maxValue: hi + d * 0.1 }; } return r; };
     LC.vs = LC.chart.addHistogramSeries({ priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
-    LC.chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+    LC.chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
     LC.ma = MA_DEF.map(function (m) { return LC.chart.addLineSeries({ color: m[1], lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceFormat: pf, autoscaleInfoProvider: asp }); });
     LC.cs = LC.chart.addCandlestickSeries({ upColor: UP, downColor: DN, borderVisible: false, wickUpColor: UP, wickDownColor: DN, priceFormat: pf, priceLineStyle: 2, autoscaleInfoProvider: asp });
-    LC.ls = LC.chart.addAreaSeries({ lineColor: '#16A37A', topColor: 'rgba(22,163,122,.28)', bottomColor: 'rgba(22,163,122,0)', lineWidth: 2, priceFormat: pf, priceLineStyle: 2, autoscaleInfoProvider: asp });
+    LC.ls = LC.chart.addAreaSeries({ lineColor: '#16A37A', topColor: 'rgba(22,163,122,.32)', bottomColor: 'rgba(22,163,122,.02)', lineWidth: 2, crosshairMarkerRadius: 5, crosshairMarkerBorderColor: '#fff', crosshairMarkerBackgroundColor: '#16A37A', priceFormat: pf, priceLineStyle: 2, autoscaleInfoProvider: asp });
     lcMode();
     // لمس الشارت: قراءة الشمعة تحت الإصبع (OHLC وتاريخها)؛ الابتعاد يعيد آخر شمعة
     LC.chart.subscribeCrosshairMove(function (p) {
@@ -144,7 +146,7 @@
     prFit();
     var kl = TR.kl; if (!kl || !kl.length || !lcInit()) return;
     var c = lcColors(), th = JSON.stringify(c);
-    if (th !== LC.theme) { LC.theme = th; LC.chart.applyOptions({ layout: { background: { type: 'solid', color: c.bg }, textColor: c.tx }, grid: { horzLines: { color: c.grid } }, crosshair: { vertLine: { labelBackgroundColor: c.fg } } }); }
+    if (th !== LC.theme) { LC.theme = th; LC.chart.applyOptions({ watermark: { color: c.wm }, layout: { background: { type: 'solid', color: c.bg }, textColor: c.tx }, grid: { horzLines: { color: c.grid } }, crosshair: { vertLine: { labelBackgroundColor: c.fg } } }); }
     var key = TR.sym + '|' + TR.tf, ts = LC.chart.timeScale(), grow = kl.length - LC.n;
     if (key === LC.key && kl[0].t === LC.first && (grow === 0 || grow === 1)) {
       // تحديث لحظي: آخر شمعة فقط (أو شمعة جديدة)، دون إعادة رسم الكل
@@ -153,9 +155,10 @@
       var prepend = key === LC.key && LC.n && kl[0].t < LC.first ? kl.length - LC.n : 0, r = prepend ? ts.getVisibleLogicalRange() : null;
       LC.cs.setData(kl.map(lcBar)); LC.vs.setData(kl.map(lcVol)); lcMa(true);
       if (r) ts.setVisibleLogicalRange({ from: r.from + prepend, to: r.to + prepend }); // شموع أقدم أُضيفت في البداية: يبقى المنظر ثابتاً
-      else if (key !== LC.key || !LC.n) ts.setVisibleLogicalRange({ from: kl.length - 60, to: kl.length + 12 }); // زوج أو إطار جديد: آخر 60 شمعة بعرض مريح
+      else if (key !== LC.key || !LC.n) ts.setVisibleLogicalRange({ from: kl.length - 48, to: kl.length + 10 }); // زوج أو إطار جديد: آخر 48 شمعة بعرض مريح
     }
     LC.ls.setData(kl.map(function (k) { return { time: lcT(k.t), value: k.c }; }));
+    if (key !== LC.key) LC.chart.applyOptions({ watermark: { text: TR.sym + '/USDT' } });
     LC.key = key; LC.n = kl.length; LC.first = kl[0].t; lcHiLo();
     lcCost();
     if (TR.hover == null) lcOhlc(null);
