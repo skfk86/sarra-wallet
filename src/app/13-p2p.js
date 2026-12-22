@@ -32,7 +32,7 @@
     VERIFY_REQUIRED: 'وثّق حسابك أولاً. الشراء والبيع ونشر الإعلانات تحتاج حساباً موثّقاً', NEW_ACCOUNT_LIMIT: 'حسابك جديد: أقصى صفقة 20 USDT حتى تكمل 3 صفقات', OWNER_NEW_LIMIT: 'المشتري صاحب هذا الإعلان جديد: أقصى صفقة معه 20 USDT', NEW_ACCOUNT_MAX: 'حسابك جديد: أقصى حد لإعلان الشراء 20 USDT حتى تكمل 3 صفقات', CANNOT_RATE: 'التقييم متاح بعد اكتمال الصفقة ولمدة 14 يوماً', ALREADY_RATED: 'قيّمت هذه الصفقة من قبل', RATING_UNAVAILABLE: 'التقييم غير متاح الآن. حاول لاحقاً', VERIFY_PENDING: 'طلب توثيقك قيد المراجعة', ALREADY_VERIFIED: 'حسابك موثّق',
     BAD_FULL_NAME: 'اكتب اسمك كاملاً كما في الهوية', BAD_PHONE: 'رقم الهاتف غير صحيح (مثل 0912345678)', BAD_ID_IMAGE: 'صورة الهوية غير واضحة أو كبيرة جداً. التقط صورة أخرى',
     UPLOAD_FAILED: 'تعذّر رفع الصورة. حاول مرة أخرى', RATE_LIMITED_VERIFY: 'محاولات توثيق كثيرة اليوم',
-    INSUFFICIENT_SELLER_USDT: 'رصيدك من USDT أقل من الكمية المعروضة (مع إعلاناتك النشطة)', SELLER_NEEDS_TRX: 'تحتاج 15 TRX على الأقل في محفظتك لرسوم الإيداع', SELLER_NEEDS_BNB: 'تحتاج 0.0003 BNB على الأقل (أقل من 0.2$) في محفظتك على BNB Chain لرسوم الإيداع', EVM_REQUIRED: 'حدّث التطبيق وافتح السوق مرة أخرى لتفعيل BNB Chain لحسابك', BAD_PAYOUT_ADDRESS: 'عنوان الاستلام غير صالح',
+    INSUFFICIENT_SELLER_USDT: 'رصيدك من USDT أقل من الكمية المعروضة (مع إعلاناتك النشطة)', SELLER_NEEDS_TRX: 'تحتاج 15 TRX على الأقل في محفظتك لرسوم الإيداع', SELLER_NEEDS_BNB: 'تحتاج 0.00005 BNB على الأقل (أقل من 10 سنت) في محفظتك على BNB Chain لرسوم الإيداع', EVM_REQUIRED: 'حدّث التطبيق وافتح السوق مرة أخرى لتفعيل BNB Chain لحسابك', BAD_PAYOUT_ADDRESS: 'عنوان الاستلام غير صالح',
     SELLER_INSUFFICIENT: 'البائع لم يعد يملك هذه الكمية. اختر إعلاناً آخر', BALANCE_CHECK_FAILED: 'تعذّر فحص الرصيد على الشبكة. حاول بعد قليل',
     RATE_LIMITED_REQ: 'طلبات كثيرة جداً. انتظر دقيقة', RATE_LIMITED_OFFER_CREATE: 'وصلت الحد اليومي للإعلانات (5)',
     RATE_LIMITED_ORDER_CREATE: 'وصلت الحد اليومي للطلبات (10)', RATE_LIMITED_ORDER_CREATE_IP: 'طلبات كثيرة اليوم من نفس الشبكة. حاول لاحقاً', RATE_LIMITED_ORDER_CANCEL: 'إلغاءات كثيرة اليوم. حاول غداً',
@@ -48,6 +48,8 @@
   }
   // حد الأمان في عقد الضمان لأكبر صفقة (بعد عمولة صاحب الإعلان)، من الخادم. null = غير معروف
   function escCap() { var m = state.p2p && state.p2p.me; var v = m && (m.escrow_max_sell != null ? m.escrow_max_sell : m.escrow_max); return v != null && Number(v) > 0 ? Number(v) : null; }
+  // أقل رصيد BNB للبائع (غاز الموافقة + فتح الصفقة)، نفس حد الخادم SELLER_MIN_BNB_WEI؛ الخادم يرسل min_bnb ويُقدَّم عليه
+  var MIN_BNB = '0.00005';
   function p2pErr(e) {
     var c = e && e.message;
     if (c === 'ABOVE_ESCROW_MAX') { var cm = escCap(); return 'المبلغ أكبر من حد الأمان في عقد الضمان' + (cm ? ': أكبر صفقة حالياً ' + fmt(cm) + ' USDT' : '') + '. قلّل المبلغ'; }
@@ -609,10 +611,10 @@
     // البيع لإعلان شراء: أنت البائع، فنتحقق من رصيدك قبل فتح الطلب برسالة موجهة لك
     var mb = state.p2p.myBal;
     if (o.side === 'buy' && mb) {
-      var lowU = v > 0 && mb.usdt < v, lowT = mb.bnb < 0.0003;
+      var lowU = v > 0 && mb.usdt < v, lowT = Number(mb.bnb) < Number(MIN_BNB);
       $('buy-mybal').className = 'note ' + (lowU || lowT ? 'err' : 'ok');
       $('buy-mybal').firstChild.textContent = 'رصيدك على BNB Chain: ' + fmt(mb.usdt) + ' USDT · ' + fmt(mb.bnb, 5) + ' BNB' +
-        (lowU ? ' — لتبيع ' + fmt(v) + ' USDT تحتاجها في محفظتك على BNB Chain أولاً' : lowT ? ' — تحتاج 0.0003 BNB على الأقل لرسوم الإيداع في الضمان' : '');
+        (lowU ? ' — لتبيع ' + fmt(v) + ' USDT تحتاجها في محفظتك على BNB Chain أولاً' : lowT ? ' — تحتاج ' + MIN_BNB + ' BNB على الأقل لرسوم الإيداع في الضمان' : '');
       if (lowU || lowT) ok = false;
     }
     if (!buyPmReady()) ok = false; // البيع بطريقة ما عندك فيها رقم: أضفه أولاً
@@ -659,8 +661,8 @@
         var need = Math.ceil(Number($('buy-amt').value) * 100) / 100;
         msg = 'لإيداع ' + fmt($('buy-amt').value) + ' USDT في العقد الذكي تحتاج في محفظتك على BNB Chain ' + fmt(need) + ' USDT على الأقل (بلا عمولة عليك). أضف الفرق ثم حاول مرة أخرى.';
       }
-      if (sellToBuyer && (e.message === 'SELLER_NEEDS_TRX' || e.message === 'SELLER_NEEDS_BNB')) msg = 'لتبيع تحتاج 0.0003 BNB على الأقل في محفظتك على BNB Chain لدفع رسوم الإيداع في الضمان.';
-      if (sellToBuyer && e.message === 'SELLER_NEEDS_BNB') msg = 'لتبيع على BNB Chain تحتاج 0.0003 BNB على الأقل (أقل من 0.2$) لرسوم الإيداع.';
+      if (sellToBuyer && (e.message === 'SELLER_NEEDS_TRX' || e.message === 'SELLER_NEEDS_BNB')) msg = 'لتبيع تحتاج ' + MIN_BNB + ' BNB على الأقل في محفظتك على BNB Chain لدفع رسوم الإيداع في الضمان.';
+      if (sellToBuyer && e.message === 'SELLER_NEEDS_BNB') msg = 'لتبيع على BNB Chain تحتاج ' + MIN_BNB + ' BNB على الأقل (أقل من 10 سنت) لرسوم الإيداع.';
       $('buy-err').textContent = msg; $('buy-err').hidden = false; btn.disabled = false;
     }
   };
@@ -698,10 +700,10 @@
       var bep = state.p2p.newNet === 'BEP20';
       var b = await p2p('balance.check', { network: state.p2p.newNet });
       state.p2p.bal = b;
-      var low = bep ? Number(b.bnb) < Number(b.min_bnb || 0.0003) : Number(b.trx) < 15;
+      var low = bep ? Number(b.bnb) < Number(b.min_bnb || MIN_BNB) : Number(b.trx) < 15;
       n.className = 'ni-row ni-bal ' + (low || Number(b.usdt) < (state.p2p.minTrade || 10) ? 'err' : 'ok');
       n.firstChild.textContent = bep
-        ? 'رصيدك على BNB Chain: ' + fmt(b.usdt) + ' USDT · ' + b.bnb + ' BNB · يمكنك عرض حتى ' + sellable(b) + ' USDT (بعد عمولتك ' + feePct(b) + ')' + (low ? ' — تحتاج ' + (b.min_bnb || '0.0003') + ' BNB على الأقل للرسوم (أقل من 0.2$)' : '')
+        ? 'رصيدك على BNB Chain: ' + fmt(b.usdt) + ' USDT · ' + b.bnb + ' BNB · يمكنك عرض حتى ' + sellable(b) + ' USDT (بعد عمولتك ' + feePct(b) + ')' + (low ? ' — تحتاج ' + (b.min_bnb || MIN_BNB) + ' BNB على الأقل للرسوم (أقل من 10 سنت)' : '')
         : 'رصيدك على TRON: ' + fmt(b.usdt) + ' USDT · ' + fmt(b.trx) + ' TRX' + (low ? ' — تحتاج 15 TRX على الأقل للرسوم' : '');
     } catch (e) { n.className = 'ni-row ni-bal err'; n.firstChild.textContent = p2pErr(e); }
   }

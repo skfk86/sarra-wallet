@@ -252,9 +252,9 @@ t('P2P: BNB Smart Chain فقط للإعلانات والصفقات الجديد�
 
 
 t('BEP20 escrow: seller funds and payout targets', () => {
-  L.checkSellerFundsBep(10000000n, 300000000000000n, '10');
-  assert.throws(() => L.checkSellerFundsBep(9999999n, 300000000000000n, '10'), /INSUFFICIENT_SELLER_USDT/);
-  assert.throws(() => L.checkSellerFundsBep(10000000n, 299999999999999n, '10'), /SELLER_NEEDS_BNB/);
+  L.checkSellerFundsBep(10000000n, 50000000000000n, '10');
+  assert.throws(() => L.checkSellerFundsBep(9999999n, 50000000000000n, '10'), /INSUFFICIENT_SELLER_USDT/);
+  assert.throws(() => L.checkSellerFundsBep(10000000n, 49999999999999n, '10'), /SELLER_NEEDS_BNB/);
   const evmB = '0x' + '2'.repeat(40), evmS = '0x' + '1'.repeat(40);
   const o = { network: 'BEP20', buyer: 'TBvJUBXorwBPzqvV38vjDgegj5Eh6g2Tsq', seller: 'TJRabPrwbZy45sbavfcjinPJC18kjpRTv8', buyer_payout: evmB, seller_payout: evmS };
   assert.equal(L.payoutTarget(o, 'release'), evmB);

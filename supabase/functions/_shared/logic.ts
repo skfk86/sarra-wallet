@@ -422,7 +422,7 @@ export function normalizeSarraId(v: unknown): number {
 }
 
 // ===== ضمان BEP20 =====
-export const SELLER_MIN_BNB_WEI = 300000000000000n; // 0.0003 BNB تكفي عدة إيداعات
+export const SELLER_MIN_BNB_WEI = 50000000000000n; // 0.00005 BNB: إيداعين أو تلاتة (approve + open ≈ 0.00001–0.00002 BNB للإيداع)
 export function fromWei(w: bigint): string { return (Number(w / 1000000000000n) / 1e6).toString(); }
 export function checkSellerFundsBep(usdtMicro: bigint, bnbWei: bigint, needUsdt: string | number) {
   if (usdtMicro < toMicro(needUsdt)) throw new Error('INSUFFICIENT_SELLER_USDT');
