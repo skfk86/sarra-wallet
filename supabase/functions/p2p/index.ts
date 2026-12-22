@@ -233,7 +233,7 @@ async function settle(order: Record<string, any>, kind: 'release' | 'refund', ac
       }
       await stopIfSoldOut(order.offer_id);
     } else {
-      await db.rpc('p2p_unreserve_order', { p_order: order.id });
+      await db.rpc('p2p_unreserve_order', { p_order: order.id }); await stopIfSoldOut(order.offer_id);
     }
   } catch (e) { console.error('settle: post-payout bookkeeping failed', order.id, String(e)); }
   return done;
@@ -262,7 +262,7 @@ async function settleContract(order: Record<string, any>, kind: 'release' | 'ref
         if (p) await db.from('profiles').update({ trades_completed: p.trades_completed + 1 }).eq('address', a);
       }
       await stopIfSoldOut(order.offer_id);
-    } else await db.rpc('p2p_unreserve_order', { p_order: order.id });
+    } else { await db.rpc('p2p_unreserve_order', { p_order: order.id }); await stopIfSoldOut(order.offer_id); }
   } catch (e) { console.error('settleContract bookkeeping', order.id, String(e)); }
   return done;
 }
@@ -349,7 +349,7 @@ async function expireStale(o: Record<string, any>) {
     const { data } = await db.from('orders').update({ status: 'cancelled' }).eq('id', o.id).eq('status', 'awaiting_deposit').select().maybeSingle();
     // لا نحسب الانتهاء على بائع إعلان بيع: طلب فتحه غيره ولم يودع فيه قد يكون إغراقاً بمحافظ وهمية.
     // في إعلان الشراء البائع هو من فتح الطلب، فعدم إيداعه يُحسب عليه
-    if (data) { await db.rpc('p2p_unreserve_order', { p_order: o.id }); if (o.side === 'buy') await bumpCancel(o.seller); await audit(o.id, null, 'deposit_expired'); o.status = 'cancelled'; }
+    if (data) { await db.rpc('p2p_unreserve_order', { p_order: o.id }); await stopIfSoldOut(o.offer_id); if (o.side === 'buy') await bumpCancel(o.seller); await audit(o.id, null, 'deposit_expired'); o.status = 'cancelled'; }
   }
   return o;
 }
@@ -613,7 +613,8 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     pub.phone_masked = L.maskPhone(profile.phone);
     pub.pay_methods = Array.isArray(profile.pay_methods) ? profile.pay_methods : [];
     delete pub.id_doc_path; delete pub.phone; delete pub.prev_kyc;
-    return { profile: pub, is_admin: ADMINS.includes(me), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range: L.priceRange(rate), max_offers: L.MAX_ACTIVE_OFFERS, max_window: MAX_WINDOW, max_trade: Number(MAX_PAYOUT), new_buyer_max: Number(L.NEW_BUYER_MAX_USDT), new_buyer_trades: L.NEW_BUYER_TRADES, release_window_min: RELEASE_WINDOW_MIN, pay_on: await getPayOn(), pay_owned: L.ownedMethods(profile), kyc_v2: true };
+    // escrow: مسار الضمان المتوقع لصفقات هذه المحفظة (لنصوص الشاشة فقط؛ الطلب نفسه يحدد المسار الفعلي)
+    return { profile: pub, is_admin: ADMINS.includes(me), escrow: EL.useContract(ESC.CFG, 'BEP20', [me]) ? 'contract' : 'gateway', fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range: L.priceRange(rate), max_offers: L.MAX_ACTIVE_OFFERS, max_window: MAX_WINDOW, max_trade: Number(MAX_PAYOUT), new_buyer_max: Number(L.NEW_BUYER_MAX_USDT), new_buyer_trades: L.NEW_BUYER_TRADES, release_window_min: RELEASE_WINDOW_MIN, pay_on: await getPayOn(), pay_owned: L.ownedMethods(profile), kyc_v2: true };
   }
 
   // طرق الدفع المحفوظة (زي بايننس): تُحفظ مرة وتُختار لكل إعلان. بنكك من التوثيق، والاسم دائماً الاسم الموثّق
@@ -796,6 +797,36 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     await db.from('offers').update({ active: false }).eq('id', p.id).eq('seller', me);
     return { ok: true };
   }
+  // تشغيل إعلان أوقفه صاحبه (أو أُوقف لنفاد الرصيد): نفس فحوص الإنشاء، وإعلان أوقفته الإدارة أو أُوقف بسبب الحساب لا يُشغَّل من هنا
+  if (action === 'offer.resume') {
+    if (await paused('p2p')) throw new Error('MARKET_PAUSED');
+    if (isRestricted(profile)) throw new Error('RESTRICTED');
+    if (profile.verify_status !== 'approved') throw new Error('VERIFY_REQUIRED');
+    const { data: f } = await db.from('offers').select('*').eq('id', String(p.id)).eq('seller', me).maybeSingle();
+    if (!f) throw new Error('NOT_FOUND');
+    if (f.active) return { offer: f };
+    if (f.stop_reason && f.stop_reason !== L.OUT_OF_FUNDS_REASON) throw new Error('OFFER_ADMIN_STOPPED');
+    if (!L.isTradableOffer(f) || Number(f.available_usdt) < Number(f.min_usdt) || Number(f.available_usdt) < MIN_TRADE) throw new Error('OFFER_SOLD_OUT');
+    L.checkPrice(f.price_sdg, await getRate());
+    if (f.side === 'buy' && L.newBuyerLimitHit(profile.trades_completed, f.max_usdt)) throw new Error('NEW_ACCOUNT_MAX');
+    if (f.side === 'sell') {
+      if (!L.isEvmAddr(profile.evm_address)) throw new Error('EVM_REQUIRED');
+      const fu = await sellerFunds(f.network, me, profile.evm_address);
+      const { data: mine } = await db.from('offers').select('available_usdt').eq('seller', me).eq('side', 'sell').eq('network', f.network).eq('active', true);
+      const committed = (mine || []).reduce((s, o) => s + L.toMicro(String(o.available_usdt)), 0n);
+      if (fu.usdt - committed < L.sellerNeed(f.available_usdt, FEE_BPS, await adViaContract(f.network, f.available_usdt))) throw new Error('INSUFFICIENT_SELLER_USDT');
+      fu.check('0');
+    }
+    const { count: same } = await db.from('offers').select('id', { count: 'exact', head: true }).eq('seller', me).eq('side', f.side).eq('network', f.network).eq('active', true);
+    if ((same || 0) > 0) throw new Error('DUP_OFFER');
+    const { count } = await db.from('offers').select('id', { count: 'exact', head: true }).eq('seller', me).eq('active', true);
+    if ((count || 0) >= L.MAX_ACTIVE_OFFERS) throw new Error('MAX_OFFERS');
+    await limit(me, 'offer_create');
+    const { data, error } = await db.from('offers').update({ active: true, stop_reason: null }).eq('id', f.id).eq('seller', me).eq('active', false).select().maybeSingle();
+    if (error || !data) throw new Error('DB_ERROR');
+    await audit(null, me, 'offer_resume', { id: f.id });
+    return { offer: data };
+  }
 
   if (action === 'order.create') {
     if (await paused('p2p')) throw new Error('MARKET_PAUSED');
@@ -914,11 +945,18 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     return { orders: list.map((o) => ({ ...publicOrder(o, null, me), buyer_profile: profs[o.buyer], seller_profile: profs[o.seller] })) };
   }
 
-  if (action === 'order.get' || action === 'order.action' || action === 'message.send' || action === 'order.refresh' || action === 'receipt.upload' || action === 'receipt.list' || action === 'order.rate') {
+  if (action === 'order.get' || action === 'order.action' || action === 'message.send' || action === 'order.refresh' || action === 'receipt.upload' || action === 'receipt.list' || action === 'order.rate' || action === 'chat.typing') {
     const { data: o0 } = await db.from('orders').select('*').eq('id', p.id).maybeSingle();
     if (!o0) throw new Error('NOT_FOUND');
     const role = L.roleOf(o0 as L.Order, me, ADMINS);
     if (!role) throw new Error('NOT_FOUND');
+    // مؤشر «بيكتب…»: سطر واحد بآخر وقت، بلا تحميل الطلب كاملاً ولا تغيير حالته
+    if (action === 'chat.typing') {
+      if (['cancelled', 'released', 'refunded'].includes(o0.status) && role !== 'admin') return { ok: true };
+      await limit(me, 'typing');
+      await db.from('chat_typing').upsert({ order_id: o0.id, who: me, at: new Date().toISOString() });
+      return { ok: true };
+    }
     let o = await expireStale(o0);
 
     if (action === 'order.refresh' && o.status === 'awaiting_deposit' && o.escrow_kind === 'contract') {
@@ -988,7 +1026,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       if (!locked) throw new Error('INVALID_STATE');
       await audit(o.id, me, 'action_' + p.action, { from: o.status, to: tr.to, ...(p.confirmed_unpaid === true ? { confirmed_unpaid: true, prev_error: o.payout_error } : {}) });
       if (tr.to === 'cancelled') {
-        await db.rpc('p2p_unreserve_order', { p_order: o.id });
+        await db.rpc('p2p_unreserve_order', { p_order: o.id }); await stopIfSoldOut(o.offer_id);
       }
       // كل إلغاء من طرف (قبل الحجز أو بعده) يُحسب في نسبة الإتمام
       if (role !== 'admin' && p.action === 'cancel') await bumpCancel(me);
@@ -1008,7 +1046,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
         await audit(o.id, me, 'admin_marked_' + tr.to, { prev_status: o.status, prev_error: o.payout_error || null, payout_track_id: String(p.payout_track_id || '').slice(0, 80) || null });
         if (p.payout_track_id) await db.from('orders').update({ payout_track_id: String(p.payout_track_id).slice(0, 80), payout_error: null }).eq('id', o.id);
         if (tr.to === 'released') { for (const a of [o.buyer, o.seller]) { const { data: pr } = await db.from('profiles').select('trades_completed').eq('address', a).single(); if (pr) await db.from('profiles').update({ trades_completed: pr.trades_completed + 1 }).eq('address', a); } await stopIfSoldOut(o.offer_id); }
-        else await db.rpc('p2p_unreserve_order', { p_order: o.id });
+        else { await db.rpc('p2p_unreserve_order', { p_order: o.id }); await stopIfSoldOut(o.offer_id); }
       }
       if (tr.release) locked.status = await settle(locked, 'release', me, ePlan);
       if (tr.refund) locked.status = await settle(locked, 'refund', me, ePlan);
@@ -1060,12 +1098,22 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       const body = L.cleanChatBody(p.body);
       await limit(me, 'message');
       if (['cancelled', 'released', 'refunded'].includes(o.status) && role !== 'admin') throw new Error('ORDER_CLOSED');
-      await db.from('messages').insert({ order_id: o.id, sender: me, body });
+      // الرد على رسالة بعينها (مثل رسالة المشرف): رقمها يجب أن يكون في نفس الطلب
+      let replyTo: number | null = null;
+      if (p.reply_to != null) {
+        const rid = Number(p.reply_to);
+        if (!Number.isSafeInteger(rid) || rid <= 0) throw new Error('BAD_REPLY');
+        const { data: rm } = await db.from('messages').select('id').eq('id', rid).eq('order_id', o.id).maybeSingle();
+        if (!rm) throw new Error('BAD_REPLY');
+        replyTo = rid;
+      }
+      await db.from('messages').insert(replyTo ? { order_id: o.id, sender: me, body, reply_to: replyTo } : { order_id: o.id, sender: me, body });
+      await db.from('chat_typing').delete().eq('order_id', o.id).eq('who', me);
     }
 
     const { data: offer } = await db.from('offers').select('bankak_name,bankak_account').eq('id', o.offer_id).single();
     // أحدث 200 رسالة (لا أقدمها): في نزاع طويل كانت الرسائل الجديدة تختفي بعد الرسالة رقم 200
-    const { data: msgsDesc } = await db.from('messages').select('id,sender,body,created_at').eq('order_id', o.id).order('id', { ascending: false }).limit(200);
+    const { data: msgsDesc } = await db.from('messages').select('id,sender,body,created_at,reply_to').eq('order_id', o.id).order('id', { ascending: false }).limit(200);
     const msgs = (msgsDesc || []).slice().reverse();
     // رسائل النظام تُعرَّف بالخادم: المرسل هو المشتري ونصها يبدأ بالبادئة (والمستخدم لا يستطيع كتابتها بعد cleanChatBody)
     const profs = await profilesMap([o.buyer, o.seller]);

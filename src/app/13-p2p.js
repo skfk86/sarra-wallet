@@ -12,6 +12,8 @@
     BUYER_CANCEL_LIMIT: 'ألغيت طلبات كثيرة بعد إيداع البائع، فتوقف فتح طلبات شراء جديدة مؤقتاً (إلغاءان في اليوم أو 4 في الأسبوع)', AMOUNT_UNAVAILABLE: 'الكمية خارج حدود الإعلان أو غير متوفرة', DEPOSIT_ARRIVED: 'وصل إيداع البائع، فلا يمكن إلغاء الطلب الآن. حدّث الطلب لترى خطوتك التالية', DEPOSIT_PENDING: 'إيداع البائع في الطريق وينتظر تأكيد الشبكة. انتظر دقائق ثم حدّث الطلب', DEPOSIT_CHECK_FAILED: 'تعذّر التأكد من حالة الإيداع الآن. حاول الإلغاء بعد قليل', ALREADY_WAITING: 'لديك طلب على هذا الإعلان بانتظار إيداع البائع. انتظره أو ألغه أولاً', TOO_MANY_OPEN: 'لديك 3 طلبات مفتوحة أو عليها نزاع. أكملها أولاً', OFFER_BUSY: 'هذا الإعلان عليه طلبات بانتظار إيداع البائع. حاول بعد دقائق أو اختر إعلاناً آخر',
     ESCROW_UNAVAILABLE: 'خدمة الضمان غير متاحة الآن. حاول لاحقاً', INVALID_STATE: 'حالة الطلب تغيّرت. حدّث الصفحة', NO_DEPOSIT: 'لا يوجد إيداع مؤكد لهذا الطلب في OxaPay', PAYOUT_UNKNOWN_CONFIRM: 'المحاولة السابقة مجهولة النتيجة: راجع سجل Payouts في OxaPay أولاً، ثم أكّد أنه لا توجد دفعة', PAYOUT_CONFIRM_REQUIRED: 'أكّد أولاً أنك رأيت الدفعة في OxaPay', STILL_PROCESSING: 'الدفع ما زال جارياً (أقل من 10 دقائق). انتظر ثم راجع OxaPay',
     PAY_WINDOW_OPEN: 'لا يمكن الإلغاء قبل انتهاء مهلة الدفع', NOT_ALLOWED: 'غير مسموح', NOT_FOUND: 'الطلب غير موجود',
+    BAD_REPLY: 'الرسالة التي ترد عليها غير موجودة في هذه المحادثة', 
+    OFFER_ADMIN_STOPPED: 'هذا الإعلان أوقفته الإدارة، فلا يمكن تشغيله', OFFER_SOLD_OUT: 'الكمية الباقية أقل من أقل صفقة. أنشئ إعلاناً جديداً', 
     EXPIRED_REQUEST: 'وقت هاتفك غير مضبوط. فعّل الوقت التلقائي من الإعدادات', BAD_SIGNATURE: 'تعذّر التحقق من المحفظة', ESCROW_SIG_INVALID: 'التوقيع لا يطابق هذه الصفقة. حدّث الطلب وحاول مرة أخرى', ESCROW_MISMATCH: 'الصفقة في العقد لا تطابق الطلب. تواصل مع الدعم', ESCROW_NOT_FUNDED: 'لم يصل الإيداع إلى العقد بعد', ESCROW_NOT_DISPUTED: 'لم يعلن المشتري الدفع في العقد، فلا حكم فيها. انتظر انتهاء مهلة الدفع لإرجاعها', BUYER_MARKED_PAID: 'أعلن المشتري أنه دفع. لا يُعاد المبلغ إلا بتحريرك أو بحكم المشرف', RESOLVE_TOO_EARLY: 'لا يُسمح بالحكم قبل مرور 24 ساعة على إعلان الدفع، حتى يرى الطرفان النزاع', NOT_ARBITER: 'هذه المحفظة ليست محفظة المشرف المسجّلة في العقد', CHAIN_BUSY: 'تعذّر التسجيل على الشبكة الآن. حاول بعد دقيقة', CHAIN_PAID_SAVED: 'توقيعك محفوظ. الشبكة ما ردّت الآن، وبنسجّل «حوّلت» في العقد تلقائياً خلال دقائق، وما في داعي تضغط تاني', ESCROW_SETTLED: 'الصفقة اكتملت في العقد أصلاً. حدّث الطلب',
     MIN_TOO_LOW: 'أقل صفقة 10 USDT', MAX_LT_MIN: 'أكبر صفقة يجب أن تكون أكبر من الأقل', AMOUNT_LT_MIN: 'الكمية المعروضة أقل من أقل صفقة',
     BAD_BANKAK_ACCOUNT: 'رقم حساب بنكك غير صحيح (أرقام فقط)', BAD_BANKAK_NAME: 'اكتب اسم صاحب الحساب',
@@ -197,9 +199,19 @@
       renderActiveOrders((await p2p('orders.mine')).orders);
     } catch (e) {}
   }
+  // بدون إذن الإشعارات ما بيوصل للتاجر الطلب الجديد ولا الرسائل والتطبيق مقفول: تنبيه واضح في السوق
+  async function p2pNotifHint() {
+    var PNx = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.PushNotifications, b = $('p2p-notif');
+    if (!PNx) { b.hidden = true; return; }
+    try { var pm = await PNx.checkPermissions(); b.hidden = pm.receive === 'granted'; b.dataset.k = pm.receive; } catch (e) { b.hidden = true; }
+  }
+  $('p2p-notif').onclick = async function () {
+    if (this.dataset.k === 'denied') return toast('افتح إعدادات الهاتف ← التطبيقات ← صُرّة ← الإشعارات، وفعّلها ثم ارجع هنا');
+    await pushAsk(); setTimeout(p2pNotifHint, 800);
+  };
   async function loadP2P() {
     if (!P2P_URL) { emptyMsg($('p2p-list'), 'السوق غير مفعّل في هذه النسخة'); return; }
-    loadActiveOrders();
+    loadActiveOrders(); p2pNotifHint();
     var box = $('p2p-list'), mineTab = state.p2p.tab === 'mine';
     $('p2p-tools').hidden = mineTab; $('p2p-hint').hidden = mineTab; $('p2p-filter').hidden = mineTab;
     if (mineTab) {
@@ -212,9 +224,11 @@
         if (!mine.length) return emptyMsg(box, 'لا توجد إعلانات. اضغط "+ إعلان بيع"');
         // حالة كل إعلان من منظور صاحبه: نشط (يظهر في السوق)، نفدت كميته، متوقف، أو على شبكة قديمة لا تظهر في السوق
         var stOf = function (o) {
-          if (!o.active) return { k: 'off', t: o.stop_reason ? 'أوقفته الإدارة' : 'متوقف', c: 'var(--mu)', bg: 'var(--s2)' };
+          var low = Number(o.available_usdt) < Number(o.min_usdt);
+          if (!o.active) return { k: 'off', t: adStopKind(o) === 'admin' ? 'أوقفته الإدارة' : adStopKind(o) === 'funds' ? 'متوقف · نفد الرصيد' : low ? 'متوقف · اكتملت الكمية' : 'متوقف مؤقتاً', c: 'var(--mu)', bg: 'var(--s2)' };
           if (o.network !== 'BEP20') return { k: 'old', t: 'شبكة قديمة · لا يظهر في السوق', c: 'var(--warn)', bg: 'var(--warn-bg)' };
-          if (!(Number(o.available_usdt) > 0)) return { k: 'out', t: 'نفدت الكمية', c: 'var(--warn)', bg: 'var(--warn-bg)' };
+          // الباقي أقل من أقل صفقة: يختفي من السوق (ويتوقف تلقائياً بعد انتهاء الطلبات المفتوحة عليه)
+          if (low) return { k: 'out', t: Number(o.available_usdt) > 0 ? 'الباقي أقل من أقل صفقة · مخفي' : 'نفدت الكمية', c: 'var(--warn)', bg: 'var(--warn-bg)' };
           // نفس شرط السوق (offerHiddenReason): السعر خارج نطاق سعر الصرف الحالي = لا يراه أحد
           var rg = state.p2p.range, pr = Number(o.price_sdg);
           if (rg && (pr < rg.min || pr > rg.max)) return { k: 'hid', t: 'مخفي · السعر خارج النطاق (' + fmt(rg.min) + '–' + fmt(rg.max) + ')', c: 'var(--warn)', bg: 'var(--warn-bg)' };
@@ -249,10 +263,16 @@
           c.appendChild(el('span', 'font-size:13px;color:var(--mu)', (o.side === 'buy' ? 'المطلوب ' : 'المتاح ') + fmt(o.available_usdt) + ' USDT · الحدود ' + fmt(o.min_usdt) + '–' + fmt(o.max_usdt)));
           if (!o.active && o.stop_reason) c.appendChild(el('span', 'font-size:13px;line-height:1.7;color:var(--tx);background:var(--warn-bg);border-radius:10px;padding:8px 10px', 'سبب الإيقاف: ' + o.stop_reason));
           if (o.active) {
-            var b = el('button', 'height:40px;border-radius:12px;background:var(--s2);border:0;color:var(--err);font:inherit;font-weight:600;cursor:pointer', 'إيقاف الإعلان');
-            b.type = 'button';
-            b.onclick = async function () { try { await p2p('offer.close', { id: o.id }); toast('تم إيقاف الإعلان'); loadP2P(); } catch (e) { toast(p2pErr(e), true); } };
+            var b = el('button', 'height:40px;border-radius:12px;background:var(--s2);border:0;color:var(--err);font:inherit;font-weight:600;cursor:pointer', 'إيقاف مؤقت');
+            b.type = 'button'; b.dataset.adPause = o.id;
+            b.onclick = async function () { if (b.disabled) return; b.disabled = true; try { await p2p('offer.close', { id: o.id }); toast('أوقفت الإعلان. تقدر تشغّله تاني في أي وقت'); loadP2P(); } catch (e) { b.disabled = false; toast(p2pErr(e), true); } };
             c.appendChild(b);
+          } else if (adStopKind(o) !== 'admin' && o.network === 'BEP20' && Number(o.available_usdt) >= Number(o.min_usdt)) {
+            // متوقف بيد صاحبه أو لنفاد الرصيد، وما زالت فيه كمية: زر تشغيل (الخادم يعيد فحص الرصيد والسعر)
+            var rb = el('button', 'height:40px;border-radius:12px;background:var(--ac);border:0;color:var(--on-ac,#fff);font:inherit;font-weight:600;cursor:pointer', 'تشغيل الإعلان');
+            rb.type = 'button'; rb.dataset.adResume = o.id;
+            rb.onclick = async function () { if (rb.disabled) return; rb.disabled = true; rb.textContent = 'جاري التشغيل…'; try { await p2p('offer.resume', { id: o.id }); toast('رجع إعلانك للسوق'); state.p2p.mineFilter = 'act'; loadP2P(); } catch (e) { rb.disabled = false; rb.textContent = 'تشغيل الإعلان'; toast(p2pErr(e), true); } };
+            c.appendChild(rb);
           }
           box.appendChild(c);
         });
@@ -633,7 +653,8 @@
       if (sellToBuyer && e.message === 'INSUFFICIENT_SELLER_USDT') {
         // الخادم يشترط الكمية + هامش 2.5% لرسوم بوابة الضمان (withEscrowFee)، فنذكر الرقم المطلوب بدل «الكمية كاملة»
         var need = Math.ceil(Number($('buy-amt').value) * 1.025 * 100) / 100;
-        msg = 'لإيداع ' + fmt($('buy-amt').value) + ' USDT في الضمان تحتاج في محفظتك على BNB Chain نحو ' + fmt(need) + ' USDT (الكمية + رسوم بوابة الضمان حتى 2.5%). أضف الفرق ثم حاول مرة أخرى.';
+        msg = escrowIsContract() ? 'لإيداع ' + fmt($('buy-amt').value) + ' USDT في العقد الذكي تحتاج في محفظتك على BNB Chain نحو ' + fmt(Math.ceil(Number($('buy-amt').value) * 1.005 * 100) / 100) + ' USDT (الكمية + عمولتك). أضف الفرق ثم حاول مرة أخرى.'
+          : 'لإيداع ' + fmt($('buy-amt').value) + ' USDT في الضمان تحتاج في محفظتك على BNB Chain نحو ' + fmt(need) + ' USDT (الكمية + رسوم بوابة الضمان حتى 2.5%). أضف الفرق ثم حاول مرة أخرى.';
       }
       if (sellToBuyer && (e.message === 'SELLER_NEEDS_TRX' || e.message === 'SELLER_NEEDS_BNB')) msg = 'لتبيع تحتاج 0.0003 BNB على الأقل في محفظتك على BNB Chain لدفع رسوم الإيداع في الضمان.';
       if (sellToBuyer && e.message === 'SELLER_NEEDS_BNB') msg = 'لتبيع على BNB Chain تحتاج 0.0003 BNB على الأقل (أقل من 0.2$) لرسوم الإيداع.';
@@ -661,6 +682,7 @@
     var mw = state.p2p.me && state.p2p.me.max_window || 60;
     document.querySelectorAll('[data-win]').forEach(function (x) { x.hidden = Number(x.dataset.win) > mw; });
     if (state.p2p.win > mw) { state.p2p.win = 15; document.querySelectorAll('[data-win]').forEach(function (x) { x.classList.toggle('on', x.dataset.win === '15'); }); }
+    var pnOn = document.querySelector('[data-pnet].on'); if (pnOn) pnOn.click(); // نص الإيداع يتبع الشبكة ومسار الضمان (عقد أو بوابة)
     show('p2p-new');
   };
   $('new-price').oninput = function () {
@@ -685,7 +707,9 @@
     b.onclick = function () {
       state.p2p.newNet = b.dataset.pnet;
       document.querySelectorAll('[data-pnet]').forEach(function (x) { var on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', on ? 'true' : 'false'); });
-      $('new-sellnote-t').textContent = state.p2p.newNet === 'BEP20'
+      $('new-sellnote-t').textContent = state.p2p.newNet === 'BEP20' && escrowIsContract()
+        ? 'عند كل صفقة تودع الكمية + عمولتك في العقد الذكي على BNB Chain، وتحتاج قليلاً من BNB لرسوم الشبكة (نحو 0.05$). إن أُلغيت صفقة بعد إيداعك ترجع لك كاملة.'
+        : state.p2p.newNet === 'BEP20'
         ? 'عند كل صفقة تودع الكمية + رسوم بوابة الضمان (بـ USDT، يظهر المبلغ الدقيق قبل الإيداع)، وتحتاج قليلاً من BNB لرسوم الشبكة. إن أُلغيت صفقة بعد إيداعك تُعاد الكمية بعد خصم رسوم الشبكة (' + (Number(state.p2p && state.p2p.netFeeBep) || 0.3) + ' USDT). يعرض التطبيق أقصى كمية يمكنك بيعها فعلاً.'
         : 'عند كل صفقة تودع الكمية + 1.5% تقريباً رسوم بوابة الضمان (بـ USDT)، وتحتاج 15 TRX على الأقل لرسوم الشبكة. لذلك يعرض التطبيق أقصى كمية يمكنك بيعها فعلاً.';
       state.p2p.bal = null; if (state.p2p.newSide === 'sell') loadSellerBalance();
@@ -707,6 +731,10 @@
     if (!(await askConfirm('تغيير حساب بنكك يتطلب مراجعة جديدة لبياناتك، وتتوقف إعلاناتك الحالية حتى يُقبل الطلب. متابعة؟'))) return;
     openVerify(false, true);
   };
+  // مسار الضمان لصفقات هذه المحفظة كما يقوله الخادم (عقد ذكي أو بوابة): لنصوص الشاشة فقط
+  // سبب توقف الإعلان: admin (الإدارة أو الحساب)، funds (نفد الرصيد تلقائياً)، أو none (أوقفه صاحبه أو اكتملت كميته)
+  function adStopKind(o) { var r = o && o.stop_reason; return !r ? 'none' : /^نفد رصيد USDT/.test(r) ? 'funds' : 'admin'; }
+  function escrowIsContract() { return !!(state.p2p.me && state.p2p.me.escrow === 'contract'); }
   // أقصى كمية يمكن عرضها: الخادم يحسبها (max_sell) بنفس فحص الإعلان: الكمية + عمولة صاحب الإعلان + هامش OxaPay 2.5% خارج عقد الضمان.
   // خادم قديم بلا max_sell: نحسبها بالأحوط (0.5% + 2.5%)
   function sellable(b) {
