@@ -2,8 +2,9 @@
 // - ACTION=enable: يتحقق من العقد على السلسلة، ويولّد مفتاح مُمرِّر جديد (يدفع الغاز فقط ولا صلاحية له في العقد)،
 //   ويحفظ إعدادات العقد والمفتاح وقائمة المجرّبين في أسرار Supabase. المفتاح لا يُطبع، ويُطبع عنوانه لتشحنه بقليل من BNB.
 // - ACTION=testers: يغيّر قائمة المجرّبين فقط.
+// - ACTION=all: يفتح العقد لكل المستخدمين (يمسح قائمة المجرّبين فقط؛ المُمرِّر والإعدادات كما هي).
 // - ACTION=disable: يمسح عنوان العقد من الخادم، فتعود الطلبات الجديدة إلى OxaPay (الصفقات القائمة في العقد تكمل كما هي).
-// القائمة فارغة مرفوضة: قائمة فارغة في الخادم تعني تفعيل العقد لكل المستخدمين.
+// القائمة الفارغة مرفوضة في enable و testers: قائمة فارغة في الخادم تعني تفعيل العقد لكل المستخدمين، وهذا بـ ACTION=all فقط.
 // بعد أي تشغيل: انشر دالة p2p من سير «Deploy edge function (manual)» لتقرأ الأسرار الجديدة.
 import { JsonRpcProvider, Wallet, Contract, getAddress, formatUnits } from 'ethers';
 import fs from 'fs';
@@ -22,10 +23,11 @@ const RPC = env('RPC_OVERRIDE') || 'https://bsc-dataseed.bnbchain.org';
 const ACTION = env('ACTION') || 'enable';
 const API = LOCAL && env('SUPABASE_API') ? env('SUPABASE_API') : 'https://api.supabase.com';
 
-if (!['enable', 'testers', 'disable'].includes(ACTION)) fail('إجراء غير معروف: ' + ACTION);
+if (!['enable', 'testers', 'all', 'disable'].includes(ACTION)) fail('إجراء غير معروف: ' + ACTION);
 const testers = env('TESTERS_TRON').split(',').map((s) => s.trim()).filter(Boolean);
 for (const a of testers) if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(a)) fail('عنوان TRON غير صالح: ' + a);
-if (ACTION !== 'disable' && testers.length < 2) fail('اكتب عنواني TRON على الأقل (البائع والمشتري في صفقة التجربة). القائمة الفارغة تفعّل العقد للجميع');
+if (ACTION === 'all' && testers.length) fail('all يفتح العقد للجميع: اترك خانة المجرّبين فارغة');
+if (!['disable', 'all'].includes(ACTION) && testers.length < 2) fail('اكتب عنواني TRON على الأقل (البائع والمشتري في صفقة التجربة). القائمة الفارغة تفعّل العقد للجميع');
 if (!env('SUPABASE_ACCESS_TOKEN')) fail('السر SUPABASE_ACCESS_TOKEN غير موجود');
 
 async function api(method, body) {
@@ -49,6 +51,15 @@ const [t, ar, md, pz, cap] = await Promise.all([c.token(), c.arbiter(), c.maxDea
 if (getAddress(t) !== getAddress(USDT)) fail('عملة العقد ليست USDT: ' + t);
 if (pz) fail('العقد موقوف (paused). شغّله أولاً من محفظة المالك');
 
+if (ACTION === 'all') {
+  await api('DELETE', ['ESCROW_TESTERS']);
+  out('## عقد الضمان: مفتوح لكل المستخدمين');
+  out('- العقد: ' + CONTRACT + ' · المشرف: ' + getAddress(ar) + ' · سقف الصفقة: ' + formatUnits(md, 18) + ' USDT · سقف الرسوم: ' + Number(cap) / 100 + '%');
+  out('مُسحت قائمة المجرّبين، والمُمرِّر وبقية الإعدادات كما هي. الصفقات فوق سقف العقد، والصفقات القائمة على OxaPay، تكمل على OxaPay.');
+  out('');
+  out('الخطوة التالية: انشر دالة p2p من سير «Deploy edge function (manual)» لتقرأ الإعدادات. للرجوع: disable (كل الجديد إلى OxaPay) أو testers بعناوين المجرّبين.');
+  process.exit(0);
+}
 out('## عقد الضمان: ' + (ACTION === 'enable' ? 'تفعيل للمجرّبين' : 'تحديث قائمة المجرّبين'));
 out('- العقد: ' + CONTRACT + ' · المشرف: ' + getAddress(ar) + ' · سقف الصفقة: ' + formatUnits(md, 18) + ' USDT · سقف الرسوم: ' + Number(cap) / 100 + '%');
 out('- المجرّبون (' + testers.length + '): ' + testers.join('، '));

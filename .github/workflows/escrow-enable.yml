@@ -1,15 +1,15 @@
-# تفعيل عقد الضمان المنشور في الخادم للمجرّبين فقط، أو تحديث قائمتهم، أو إيقافه.
+# تفعيل عقد الضمان المنشور في الخادم للمجرّبين، أو تحديث قائمتهم، أو فتحه للجميع (all)، أو إيقافه.
 # لا يرسل أي معاملة على الشبكة. بعد التشغيل: انشر دالة p2p لتقرأ الإعدادات.
 name: Escrow contract (enable)
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: 'enable = تفعيل لأول مرة (مُمرِّر جديد) · testers = تغيير المجرّبين فقط · disable = إيقاف'
+        description: 'enable = تفعيل لأول مرة (مُمرِّر جديد) · testers = تغيير المجرّبين فقط · all = فتح العقد للجميع · disable = إيقاف'
         required: true
         default: 'enable'
         type: choice
-        options: ['enable', 'testers', 'disable']
+        options: ['enable', 'testers', 'all', 'disable']
       testers_tron:
         description: 'عناوين TRON للمجرّبين في صُرّة مفصولة بفواصل (البائع والمشتري على الأقل)'
         required: false
