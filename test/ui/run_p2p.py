@@ -53,7 +53,7 @@ async def handler(route):
     st['kyc']=p; st['profile'].update({'verify_status':'pending','full_name':p['full_name'],'bankak_account':'••••'+p['bankak_account'][-4:]}); return await ok({'ok':True})
   if a=='admin.verify.list': return await ok({'pending':[{'address':ME,'nickname':'x','full_name':st['kyc']['full_name'],'phone':st['kyc']['phone'],'bankak_account':st['kyc']['bankak_account'],'image_url':None,'dups':[{'address':'T'+'Z'*33,'banned':True,'verified':False}]}] if st['profile']['verify_status']=='pending' else []})
   if a=='admin.verify.decide': st['profile']['verify_status']='approved' if p['approve'] else 'rejected'; return await ok({'ok':True})
-  if a=='balance.check': st['bal_net']=p.get('network'); return await ok({**st['bal'],'network':p.get('network'),'bnb':'0.01','min_bnb':'0.0003'})
+  if a=='balance.check': st['bal_net']=p.get('network'); return await ok({**st['bal'],'network':p.get('network'),'bnb':'0.01','min_bnb':'0.00005'})
   if a=='admin.offers': return await ok({'range':{'min':11640,'max':12360},'offers':[o for o in [{'id':'of1','side':'sell','nickname':'سامي','price_sdg':12000,'available_usdt':'50','min_usdt':'5','max_usdt':'50','network':'BEP20','hidden':None},{'id':'of2','side':'sell','nickname':'قديم','price_sdg':10000,'available_usdt':'20','min_usdt':'5','max_usdt':'20','network':'BEP20','hidden':'PRICE_OUT_OF_RANGE','last_seen':None}] if o['id'] not in st.setdefault('stopped',[])]})
   if a=='admin.offer.stop': st.setdefault('stopped',[]).append(p['id']); st['stop_reason']=p.get('reason'); return await ok({'ok':True})
   if a=='admin.user.find': st['uq']=p['q']; return await ok({'users':[{'address':BUYER2,'nickname':'علي','verify_status':'approved','trades_completed':7,'banned':False}]})
