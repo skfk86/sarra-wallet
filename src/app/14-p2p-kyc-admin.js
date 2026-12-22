@@ -719,10 +719,11 @@
     if (!d && sentAt) d = { step: 'sent' };
     box.className = 'dep-card' + (role === 'buyer' ? ' wait' : '') + (d ? ' run' : '');
     if (role === 'buyer') {
-      var hd = el('div'); hd.className = 'dep-wait';
-      var dots = el('span'); dots.className = 'dep-dots'; dots.innerHTML = '<i></i><i></i><i></i>'; hd.appendChild(dots);
-      var tx = el('div'); tx.appendChild(el('b', null, 'البائع بيودع ' + fmt(o.amount_usdt) + ' USDT في العقد'));
-      tx.appendChild(el('span', null, 'أول ما يتأكد الإيداع بيظهر ليك حساب الدفع. ما تحوّل أي مبلغ قبل كده.')); hd.appendChild(tx); box.appendChild(hd);
+      var sn = (o.seller_profile || {}).nickname || 'البائع', hd = el('div'); hd.className = 'dep-wait';
+      hd.appendChild(oxPulse(sn, 'lock'));
+      var tx = el('div'); tx.appendChild(el('b', null, sn + ' بيودع ' + fmt(o.amount_usdt) + ' USDT في العقد'));
+      tx.appendChild(el('span', null, 'أول ما يتأكد الإيداع بيظهر ليك حساب الدفع هنا.')); hd.appendChild(tx); box.appendChild(hd);
+      var nb = el('div'); nb.className = 'ox-note warn'; nb.appendChild(oIcon('alert', 16)); nb.appendChild(el('span', null, 'ما تحوّل أي مبلغ لسه. التحويل قبل الإيداع ما بيكون محمي.')); box.appendChild(nb);
       var nx = el('ol'); nx.className = 'dep-next';
       ['البائع يودع USDT في العقد الذكي', 'تحوّل ' + fmt(o.total_sdg) + ' ج.س وتضغط «حوّلت»', 'البائع يتأكد ويحرّر، فتصلك ' + fmt(o.buyer_receives, 6) + ' USDT'].forEach(function (t, i) { var li = el('li', null, t); if (i === 0) li.className = 'cur'; nx.appendChild(li); });
       box.appendChild(nx); return;
@@ -738,6 +739,9 @@
     if (d) {
       var pr = el('ol'), cur = d.step === 'fail' ? (d.at || 'open') : d.step; pr.className = 'dep-prog';
       var ci = DEP_STEPS.findIndex(function (x) { return x[0] === cur; });
+      // شريط تقدّم يمتلئ مع كل خطوة (الأخيرة: بانتظار تأكيد الشبكة)
+      var pct = d.step === 'sent' ? 92 : d.step === 'fail' ? Math.max(8, ci * 25) : Math.max(8, ci * 25 + 12);
+      var bar = el('div'); bar.className = 'dep-bar' + (d.step === 'fail' ? ' bad' : ''); var bi = el('i'); bi.style.width = pct + '%'; bar.appendChild(bi); box.appendChild(bar);
       DEP_STEPS.forEach(function (x, i) {
         var li = el('li', null, x[1]); li.className = d.step === 'fail' && i === ci ? 'bad' : i < ci || (d.step === 'sent' && i < 3) ? 'ok' : i === ci ? 'cur' : '';
         if (x[0] === 'approve' && d.noApprove && i < ci) li.className = 'ok skip';
@@ -745,11 +749,85 @@
       });
       box.appendChild(pr);
       if (d.step === 'sent') box.appendChild(el('p', 'margin:0;font-size:12.5px;color:var(--mu);line-height:1.7', 'المعاملة خرجت من محفظتك. بنأكّدها من الشبكة تلقائياً، وعادةً بتاخد أقل من دقيقة.'));
+      else if (d.step !== 'fail') box.appendChild(el('p', 'margin:0;font-size:12.5px;color:var(--mu);line-height:1.7', 'خلّي التطبيق مفتوح لحدي ما يكتمل الإيداع.'));
       if (d.step === 'fail') box.appendChild(el('p', 'margin:0;font-size:12.5px;color:var(--err);line-height:1.7', d.err || 'تعذّر الإيداع. ما خرج أي مبلغ من محفظتك، وتقدر تحاول تاني.'));
     }
     var safe = el('div'); safe.className = 'dep-safe'; safe.appendChild(oIcon('shield', 16));
     safe.appendChild(el('span', null, 'المبلغ في عقد ذكي، ما بيتحرك إلا بتوقيعك أو توقيع المشتري. لو الصفقة اتلغت تعود ' + fmt(o.deposit_amount, 6) + ' USDT كاملة لمحفظتك.'));
     box.appendChild(safe);
+  }
+  // ===== 1.0.25: «دورك» و«بانتظار …» بشكل واضح، وحلقة الوقت، ولوحات الانتظار والتحقق =====
+  function oxPulse(name, icon) {
+    var w = el('span'); w.className = 'ox-pulse'; w.setAttribute('aria-hidden', 'true');
+    w.appendChild(el('i')); w.appendChild(el('i'));
+    var av = el('span', null, initial(name)); av.className = 'ox-av'; w.appendChild(av);
+    if (icon) { var bd = oIcon(icon, 12); bd.className = 'oic ox-bd'; w.appendChild(bd); }
+    return w;
+  }
+  function otherName(o, role) { var p = (role === 'buyer' ? o.seller_profile : o.buyer_profile) || {}; return p.nickname || (role === 'buyer' ? 'البائع' : 'المشتري'); }
+  // دور مَن الآن؟ me = المطلوب منك إجراء، other = بانتظار الطرف الآخر
+  function turnOf(o, role) {
+    if (role !== 'buyer' && role !== 'seller') return null;
+    var b = role === 'buyer';
+    return ({ awaiting_deposit: b ? 'other' : 'me', funded: b ? 'me' : 'other', paid: b ? 'other' : 'me', releasing: 'other', refunding: 'other' })[o.status] || null;
+  }
+  function renderTurn(o, role) {
+    var t = turnOf(o, role), tn = $('ord-turn'), h = $('ord-hero');
+    // البائع ضغط «إيداع»: الخطوة شغّالة من جهازه، فلا نقول «دورك» بل «جارٍ الإيداع»
+    var dk = role === 'seller' && o.status === 'awaiting_deposit' && ((state.p2p.dep || {})[o.id] || {}).step;
+    if (dk && dk !== 'fail') { h.classList.remove('my-turn'); h.classList.add('their-turn'); tn.hidden = false; tn.className = 'ox-turn other'; tn.innerHTML = '<span class="ox-dots"><i></i><i></i><i></i></span>'; tn.appendChild(el('span', null, dk === 'sent' ? 'بانتظار تأكيد الشبكة' : 'جارٍ الإيداع')); $('ord-status').textContent = dk === 'sent' ? 'أودعت في العقد' : 'جارٍ الإيداع في العقد'; $('ord-hero-d').hidden = true; return; }
+    h.classList.toggle('my-turn', t === 'me'); h.classList.toggle('their-turn', t === 'other');
+    tn.hidden = !t; if (!t) return;
+    tn.className = 'ox-turn ' + t; tn.textContent = '';
+    if (t === 'me') { tn.appendChild(el('i')); tn.appendChild(el('span', null, 'دورك')); }
+    else { var dt = el('span'); dt.className = 'ox-dots'; dt.innerHTML = '<i></i><i></i><i></i>'; tn.appendChild(dt); tn.appendChild(el('span', null, o.status === 'releasing' || o.status === 'refunding' ? 'العقد بينفّذ' : 'بانتظار ' + otherName(o, role))); }
+  }
+  // المدة الكاملة للمهلة الحالية، لحلقة الوقت حول أيقونة الحالة
+  function ringTotal(o) {
+    var t = function (x) { var v = Date.parse(x); return isNaN(v) ? 0 : v; }, end = t(state.p2p.deadline), tot = 0;
+    if (o.status === 'awaiting_deposit') tot = end - t(o.created_at);
+    else if (o.status === 'funded') tot = (o.escrow && o.escrow.pay_window ? o.escrow.pay_window * 1000 : 0) || end - t(o.funded_at || o.updated_at);
+    else if (o.status === 'paid') tot = end - t(o.paid_at || o.updated_at);
+    return Math.max(tot, end - Date.now(), 60000);
+  }
+  function renderWait(o, role, PM, rc) {
+    var box = $('ord-wait'), s = o.status, nm = otherName(o, role), amt = fmt(o.total_sdg) + ' ج.س';
+    var on = (role === 'seller' && s === 'funded') || (role === 'buyer' && s === 'paid') || ((role === 'buyer' || role === 'seller') && (s === 'releasing' || s === 'refunding'));
+    box.hidden = !on; if (!on) return false;
+    box.textContent = ''; box.className = 'ox-wait';
+    var hd = el('div'); hd.className = 'ox-wait-h'; hd.appendChild(oxPulse(s === 'releasing' || s === 'refunding' ? 'ص' : nm, s === 'funded' ? 'bank' : s === 'paid' ? 'clock' : 'lock'));
+    var tx = el('div'), ti, sub;
+    if (s === 'funded') { ti = nm + ' بيحوّل ليك ' + amt; sub = 'أول ما يضغط «حوّلت» بيوصلك إشعار هنا. USDT في أمان داخل العقد.'; }
+    else if (s === 'paid') { ti = 'بانتظار ' + nm + ' يتأكد ويحرّر'; sub = 'أبلغناه إنك حوّلت ' + amt + '. أول ما يحرّر بتصلك ' + fmt(o.buyer_receives, 6) + ' USDT في محفظتك تلقائياً.'; }
+    else { ti = s === 'releasing' ? 'العقد بيرسل USDT للمشتري' : 'العقد بيرجّع USDT للبائع'; sub = 'عادةً بياخد ثواني. الشاشة بتتحدّث براها.'; }
+    tx.appendChild(el('b', null, ti)); tx.appendChild(el('span', null, sub)); hd.appendChild(tx); box.appendChild(hd);
+    if (s === 'funded') {
+      var ul = el('ul'); ul.className = 'ox-list';
+      ['ما تحرّر قبل ما ' + amt + ' تظهر في ' + PM.name, o.buyer_name ? 'المحوِّل لازم يكون «' + o.buyer_name + '»' : null, 'ما تتعامل برّه التطبيق، وما تشارك أي رمز'].forEach(function (x) { if (x) ul.appendChild(el('li', null, x)); });
+      box.appendChild(ul);
+    }
+    if (s === 'paid') {
+      var chips = el('div'); chips.className = 'ox-chips';
+      var c1 = el('span', null, rc ? 'الإيصال مرفوع (' + rc + ')' : 'ما رفعت إيصال لسه'); c1.className = 'ox-chip ' + (rc ? 'ok' : 'warn'); chips.appendChild(c1);
+      var c2 = el('span', null, 'نزاع تلقائي لو ما حرّر خلال ساعة'); c2.className = 'ox-chip'; chips.appendChild(c2);
+      box.appendChild(chips);
+    }
+    return true;
+  }
+  function renderCheck(o, role, PM, rc) {
+    var box = $('ord-check'), on = role === 'seller' && o.status === 'paid';
+    box.hidden = !on; if (!on) return false;
+    box.textContent = '';
+    var hd = el('div'); hd.className = 'ox-check-h'; hd.appendChild(oIcon('shield', 18)); hd.appendChild(el('b', null, 'تأكد قبل ما تحرّر')); box.appendChild(hd);
+    var ol = el('ol'); ol.className = 'ox-steps';
+    var it = function (t, sub) { var li = el('li'); li.appendChild(el('b', null, t)); if (sub) li.appendChild(el('span', null, sub)); ol.appendChild(li); };
+    it('افتح ' + PM.name + ' وشوف المبلغ', fmt(o.total_sdg) + ' ج.س لازم تكون وصلت كاملة');
+    it('طابِق اسم المحوِّل', o.buyer_name ? 'لازم يكون «' + o.buyer_name + '»، ولو مختلف ما تحرّر' : 'المشتري غير موثّق: تأكد من هويته قبل التحرير');
+    it('حرّر USDT', 'بيوصل ' + fmt(o.buyer_receives, 6) + ' USDT للمشتري فوراً، وما في تراجع');
+    box.appendChild(ol);
+    if (rc) { var rb = el('button'); rb.type = 'button'; rb.className = 'ox-rcpt'; rb.appendChild(oIcon('receipt', 16)); rb.appendChild(el('span', null, 'المشتري رفع ' + (rc > 1 ? rc + ' إيصالات' : 'إيصال') + ' · عرض')); rb.onclick = showReceipts; box.appendChild(rb); }
+    var nt = el('div'); nt.className = 'ox-note'; nt.appendChild(el('span', null, 'ما وصلك؟ كلّم المشتري في المحادثة أو افتح نزاع، وUSDT بتفضل محجوزة في العقد.')); box.appendChild(nt);
+    return true;
   }
   // ===== التقييم بعد الصفقة: خياران كبيران بأيقونة، تفاعل فوري عند الضغط، ثم حالة «شكراً» =====
   var TH_UP = '<path d="M7 10v11"/><path d="M15 5.9 14 10h5.8a2 2 0 0 1 2 2.3l-1.4 8A2 2 0 0 1 18.4 22H7V10l4.3-7.5A2.2 2.2 0 0 1 15 5.9z"/>';
@@ -759,18 +837,24 @@
     box.hidden = !on; if (!on) return;
     var oth = (role === 'buyer' ? o.seller_profile : o.buyer_profile) || {}, name = oth.nickname || 'الطرف الآخر';
     box.textContent = ''; box.className = 'rate-card' + (o.can_rate ? '' : ' done');
+    var who = el('div'); who.className = 'rate-who';
+    var av = el('span', null, initial(name)); av.className = 'ox-av'; who.appendChild(av);
+    var wt = el('div'); wt.appendChild(el('b', null, name));
+    var tc = Number(oth.trades_completed); wt.appendChild(el('span', null, (role === 'buyer' ? 'البائع' : 'المشتري') + (isFinite(tc) && tc > 0 ? ' · ' + tc + ' صفقة' : '') + (oth.verified ? ' · موثّق' : ''))); who.appendChild(wt);
     if (!o.can_rate) {
-      var dn = el('div'); dn.className = 'rate-done';
-      var ic = el('span'); ic.className = 'rate-ic ' + (o.my_rating ? 'up' : 'dn'); ic.innerHTML = '<svg class="i" viewBox="0 0 24 24">' + (o.my_rating ? TH_UP : TH_DN) + '</svg>'; dn.appendChild(ic);
-      var t = el('div'); t.appendChild(el('b', null, 'شكراً على تقييمك')); t.appendChild(el('span', null, 'قيّمت تعاملك مع ' + name + (o.my_rating ? ' بأنه ممتاز' : ' بأن فيه مشكلة'))); dn.appendChild(t);
-      box.appendChild(dn); return;
+      var ic = el('span'); ic.className = 'rate-ic ' + (o.my_rating ? 'up' : 'dn'); ic.innerHTML = '<svg class="i" viewBox="0 0 24 24">' + (o.my_rating ? TH_UP : TH_DN) + '</svg>'; who.appendChild(ic);
+      box.appendChild(who);
+      box.appendChild(el('p', 'margin:0;font-size:13px;color:var(--tx2);line-height:1.7', 'شكراً! قيّمت تعاملك ' + (o.my_rating ? 'بأنه ممتاز، وده بيظهر في ملفه ويساعد غيرك يختار.' : 'بأن فيه مشكلة. لو المشكلة في المبلغ اكتب للمشرف في المحادثة.')));
+      return;
     }
-    box.appendChild(el('b', 'font-size:15px', 'كيف كان تعاملك مع ' + name + '؟'));
-    box.appendChild(el('span', 'font-size:12.5px;color:var(--mu)', 'تقييمك بيظهر في ملفه وبيساعد غيرك يختار. مرة واحدة فقط.'));
+    box.appendChild(who);
+    box.appendChild(el('b', 'font-size:17px;margin-top:4px', 'كيف كان تعاملك؟'));
+    box.appendChild(el('span', 'font-size:12.5px;color:var(--mu);line-height:1.7', 'تقييمك بيظهر في ملفه وبيساعد غيرك يختار. مرة واحدة فقط.'));
     var row = el('div'); row.className = 'rate-opts';
-    [[true, 'تعامل ممتاز', TH_UP], [false, 'فيه مشكلة', TH_DN]].forEach(function (x) {
+    [[true, 'ممتاز', 'تعامل سريع وأمين', TH_UP], [false, 'فيه مشكلة', 'تأخير أو تعامل سيئ', TH_DN]].forEach(function (x) {
       var b = el('button'); b.type = 'button'; b.className = 'rate-opt ' + (x[0] ? 'up' : 'dn');
-      var ic = el('span'); ic.className = 'rate-ic'; ic.innerHTML = '<svg class="i" viewBox="0 0 24 24">' + x[2] + '</svg>'; b.appendChild(ic); b.appendChild(el('span', null, x[1]));
+      var ic = el('span'); ic.className = 'rate-ic'; ic.innerHTML = '<svg class="i" viewBox="0 0 24 24">' + x[3] + '</svg>'; b.appendChild(ic);
+      var lb = el('span'); lb.className = 'rate-l'; lb.appendChild(el('b', null, x[1])); lb.appendChild(el('small', null, x[2])); b.appendChild(lb);
       b.onclick = async function () {
         if (box.classList.contains('busy')) return;
         row.querySelectorAll('.rate-opt').forEach(function (y) { y.classList.toggle('sel', y === b); });
@@ -797,13 +881,12 @@
     $('ord-status').textContent = titleOf(o, role) || st[0];
     // بطاقة الحالة: ماذا حدث، وماذا بعد، لكل طرف (بدل سطر حالة صغير)
     var H = heroOf(o, role); $('ord-hero').className = 'bn-status ord-hero ' + st[1]; $('ord-hero-i').textContent = ''; $('ord-hero-i').appendChild(oIcon(H[0], 22)); $('ord-hero-d').textContent = H[1];
-    renderDispute(o, role);
+    renderDispute(o, role); renderTurn(o, role);
     // الصفقة تمت: بطاقة نجاح واضحة للطرفين فوراً (كانت للمشتري فقط)، مع حركة احتفال أول ما تتغير الحالة والشاشة مفتوحة
     var won = o.status === 'released' && (role === 'buyer' || role === 'seller'), wc = $('ord-win');
     var justDone = won && state.p2p.lastSt && state.p2p.lastSt[o.id] && state.p2p.lastSt[o.id] !== 'released';
     state.p2p.lastSt = state.p2p.lastSt || {}; state.p2p.lastSt[o.id] = o.status;
     wc.hidden = !won; $('ord-hero').hidden = won || o.status === 'disputed';
-    if (won && !wc.querySelector('.mascot-w')) wc.insertBefore(mascot('celebrate', 110, 'مبروك!'), wc.firstChild);
     if (won) {
       var asB = role === 'buyer';
       $('ord-win-l').textContent = asB ? 'وصلت إلى محفظتك' : 'تمت الصفقة بنجاح';
@@ -812,7 +895,15 @@
       $('ord-win-go').textContent = asB ? 'عرض المحفظة' : 'طلباتي';
       $('ord-win-go').onclick = asB ? function () { resetTo('home'); } : function () { state.stack = ['p2p']; show('p2p-orders'); };
       if (justDone) { wc.classList.remove('pop'); void wc.offsetWidth; wc.classList.add('pop'); }
+      // إيصال مختصر للصفقة داخل بطاقة النجاح (بدل الرجوع لجدول المعلومات)
+      var rcl = $('ord-win-rc'), pmw = pmOf(o.pay_method).name, rr = function (k, v, l) { var d = el('div'); d.appendChild(el('dt', null, k)); d.appendChild(el('dd', l ? 'direction:ltr' : null, v)); rcl.appendChild(d); };
+      rcl.textContent = '';
+      if (asB) { rr('دفعت', fmt(o.total_sdg) + ' ج.س · ' + pmw); rr('السعر', fmt(o.price_sdg) + ' ج.س / USDT'); rr('البائع', otherName(o, role)); }
+      else { rr('بعت', fmt(o.amount_usdt, 6) + ' USDT', 1); if (Number(o.seller_fee_usdt) > 0) rr('عمولتك', fmt(o.seller_fee_usdt, 6) + ' USDT', 1); rr('المشتري', otherName(o, role)); }
+      rr('الضمان', o.escrow && o.escrow.kind === 'contract' ? 'عقد ذكي · BNB Chain' : 'بوابة الضمان');
+      rr('رقم الطلب', String(o.id).slice(0, 8).toUpperCase(), 1);
     }
+    var infoSec = $('ord-kv').closest('.bn-sec'); if (infoSec) infoSec.classList.toggle('ox-fold', won);
     var closed = ['released', 'refunded', 'cancelled'].indexOf(o.status) >= 0;
 
     var dl = $('ord-kv'); dl.textContent = '';
@@ -833,7 +924,7 @@
     // مطابقة اسم المحوِّل: البائع يقارن اسم المرسل في إشعار بنكك بالاسم الموثّق للمشتري قبل أن يحرّر
     if ((role === 'seller' || role === 'admin') && ['funded', 'paid', 'disputed'].indexOf(o.status) >= 0 && 'buyer_verified' in o) {
       if (o.buyer_name) kv(dl, 'اسم المشتري الموثّق', o.buyer_name, true);
-      if (role === 'seller') {
+      if (role === 'seller' && o.status === 'disputed') {
         var bnw = el('div', 'margin-top:4px;line-height:1.8;font-size:13px'); bnw.className = 'note warn';
         bnw.textContent = o.buyer_name
           ? '⚠️ قبل التحرير: تأكد أن التحويل وصلك في ' + PM.name + ' من حساب باسم «' + o.buyer_name + '». لو جاك من حساب باسم مختلف لا تحرّر، وافتح نزاعاً.'
@@ -848,7 +939,8 @@
     var esSign = function (kind) { return ec ? function () { return core.escrowSign(o.escrow, kind, o.id); } : null; };
     if (ec && o.escrow_paid_pending) kv(dl, 'تسجيل «حوّلت»', 'محفوظ بتوقيع المشتري، وبيتسجّل في العقد خلال دقائق. البائع ما يقدر يسترد المبلغ في الوقت ده');
     if (ec) kv(dl, 'الضمان', 'عقد ذكي على BNB Chain' + (o.escrow.chain_id === 97 ? ' (الشبكة التجريبية)' : ''));
-    renderDep(o, role, ec, sfee); $('ord-hero-d').hidden = ec && o.status === 'awaiting_deposit' && role === 'buyer';
+    var rcN = o.receipts || 0, shownWait = renderWait(o, role, PM, rcN), shownChk = renderCheck(o, role, PM, rcN);
+    renderDep(o, role, ec, sfee); $('ord-hero-d').hidden = (ec && o.status === 'awaiting_deposit' && (role === 'buyer' || (role === 'seller' && ((state.p2p.dep || {})[o.id] || {}).step))) || shownWait || shownChk;
     if (ec && o.status === 'awaiting_deposit') {
       // بطاقة الإيداع (renderDep) تعرض المبلغ والخطوات بدل صفوف الجدول والملاحظات الطويلة
     } else if (o.deposit_address && o.status === 'awaiting_deposit') {
@@ -885,13 +977,15 @@
     // شريط الخطوات الأربع: المنتهية ✓، والحالية تنبض، والنزاع يعلّم خطوة الدفع بالأحمر
     var stepIdx = { awaiting_deposit: 0, funded: 1, paid: 2, releasing: 2, released: 4, disputed: 1 }[o.status];
     var dsp = o.status === 'disputed';
-    $('ord-steps').hidden = stepIdx == null || $('ord-steps').hidden;
+    $('ord-steps').hidden = stepIdx == null || won || $('ord-steps').hidden;
     document.querySelectorAll('#ord-steps span').forEach(function (x, i) {
       x.classList.toggle('on', stepIdx != null && i < stepIdx); x.classList.toggle('cur', stepIdx != null && i === stepIdx && !dsp); x.classList.toggle('bad', dsp && i === 1);
     });
     // بعد «حوّلت»: عدّاد التحرير. إن انتهى دون تحرير يُفتح نزاع تلقائياً ويُبلَّغ المشرف
     state.p2p.deadline = o.status === 'funded' ? o.pay_deadline : o.status === 'awaiting_deposit' ? o.deposit_expires_at : o.status === 'paid' ? o.release_deadline || null : null;
     TM.lbl.textContent = o.status === 'funded' ? 'ادفع خلال' : o.status === 'paid' ? (role === 'seller' ? 'حرّر خلال' : 'يحرّر البائع خلال') : 'إيداع البائع خلال';
+    var hi = $('ord-hero-i'); hi.classList.toggle('ring', !!state.p2p.deadline);
+    if (state.p2p.deadline) { state.p2p.ringTotal = ringTotal(o); hi.insertAdjacentHTML('afterbegin', '<svg class="oh-ring" viewBox="0 0 60 60"><circle cx="30" cy="30" r="27"/><circle class="rg" id="ord-ring-c" cx="30" cy="30" r="27"/></svg>'); }
     tickTimer();
 
     $('ord-actions').textContent = '';
@@ -934,13 +1028,13 @@
           busyBtn(b, false); fastPoll(); refreshOrder('order.refresh');
         });
       });
-      actionBtn('تحقق من الإيداع', 'ghost', function () { refreshOrder('order.refresh'); });
+      if (!ec) actionBtn('تحقق من الإيداع', 'ghost', function () { refreshOrder('order.refresh'); });
     }
     var rc = o.receipts || 0;
     if (role === 'buyer' && ['funded', 'paid'].indexOf(s) >= 0 && rc < 3) actionBtn(rc ? 'رفع إيصال آخر (' + rc + '/3)' : 'رفع إيصال', s === 'funded' ? 'ghost' : 'primary', pickReceipt, 'clip', rc ? null : 'رفع إيصال تحويل ' + PM.name);
     if ((role === 'seller' || role === 'admin') && rc && s !== 'disputed') actionBtn('عرض إيصال الدفع (' + rc + ')', 'ghost', showReceipts, 'receipt');
     if (role === 'buyer' && s === 'funded') actionBtn('حوّلت المبلغ عبر ' + PM.name, 'primary', function () { doAction('mark_paid', 'هل حوّلت ' + fmt(o.total_sdg) + ' ج.س فعلاً عبر ' + PM.name + ' إلى حساب البائع؟ الادعاء الكاذب يؤدي لحظر حسابك.', false, null, esSign('Paid')); });
-    if (role === 'seller' && (s === 'funded' || s === 'paid')) actionBtn('استلمت المبلغ · حرّر USDT', 'primary', function () { doAction('release', 'تأكد أن ' + fmt(o.total_sdg) + ' ج.س وصلت فعلاً إلى حسابك في ' + PM.name + (o.buyer_name ? ' من حساب باسم «' + o.buyer_name + '»' : '') + '. لا يمكن التراجع بعد التحرير.', true, null, esSign('Release')); });
+    if (role === 'seller' && (s === 'funded' || s === 'paid')) actionBtn('استلمت المبلغ · حرّر USDT', s === 'paid' ? 'primary' : 'ghost', function () { doAction('release', 'تأكد أن ' + fmt(o.total_sdg) + ' ج.س وصلت فعلاً إلى حسابك في ' + PM.name + (o.buyer_name ? ' من حساب باسم «' + o.buyer_name + '»' : '') + '. لا يمكن التراجع بعد التحرير.', true, null, esSign('Release')); });
     if ((role === 'buyer' || role === 'seller') && s === 'paid') actionBtn('فتح نزاع', 'danger', async function () {
       var reason = await askConfirm('اكتب سبب النزاع باختصار. سيراجع المشرف المحادثة وإيصال بنكك.', true);
       if (!reason) return; state.p2p.reason = reason; doAction('dispute');
@@ -1269,6 +1363,8 @@
     var hh = Math.floor(left / 3600), mm = Math.floor(left % 3600 / 60), ss = left % 60, p2 = function (x) { return String(x).padStart(2, '0'); };
     TM.val.textContent = (hh ? hh + ':' + p2(mm) : p2(mm)) + ':' + p2(ss);
     TM.box.classList.toggle('late', left < 120);
+    var rg = document.getElementById('ord-ring-c'), tot = state.p2p.ringTotal || 0;
+    if (rg && tot) { rg.style.strokeDashoffset = (169.65 * (1 - Math.min(1, left * 1000 / tot))).toFixed(2); rg.classList.toggle('late', left < 120); }
   }
   setInterval(function () { if (state.stack[state.stack.length - 1] === 'order') tickTimer(); }, 1000);
   // في شاشة المحادثة: كل ثانيتين نسأل «من يكتب الآن؟» (نفس فحص النسخة الخفيف) ونعرض «… بيكتب»
