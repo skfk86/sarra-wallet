@@ -754,7 +754,7 @@
   // ===== التقييم بعد الصفقة: خياران كبيران بأيقونة، تفاعل فوري عند الضغط، ثم حالة «شكراً» =====
   var TH_UP = '<path d="M7 10v11"/><path d="M15 5.9 14 10h5.8a2 2 0 0 1 2 2.3l-1.4 8A2 2 0 0 1 18.4 22H7V10l4.3-7.5A2.2 2.2 0 0 1 15 5.9z"/>';
   var TH_DN = '<path d="M17 14V3"/><path d="M9 18.1 10 14H4.2a2 2 0 0 1-2-2.3l1.4-8A2 2 0 0 1 5.6 2H17v12l-4.3 7.5A2.2 2.2 0 0 1 9 18.1z"/>';
-  function renderRate(o, role) {
+  function renderRating(o, role) {
     var box = $('ord-rate'), on = o.status === 'released' && role !== 'admin' && (o.can_rate || o.my_rating != null);
     box.hidden = !on; if (!on) return;
     var oth = (role === 'buyer' ? o.seller_profile : o.buyer_profile) || {}, name = oth.nickname || 'الطرف الآخر';
@@ -894,7 +894,7 @@
     $('ord-actions').textContent = '';
     // تصميم 5: العدّاد ثابت تحت مع الزر الأساسي، فيظهر مهما نزلت في الصفحة
     if (state.p2p.deadline) $('ord-actions').appendChild(TM.box); else $('ord-hero').querySelector('.bn-st-txt').appendChild(TM.box);
-    renderRate(o, role);
+    renderRating(o, role);
     var s = o.status;
     var depKey = 'sarra.dep.' + o.id, depSent = null; try { depSent = localStorage.getItem(depKey); } catch (e) {}
     var depRun = ((state.p2p.dep || {})[o.id] || {}).step, depBusy = ['check', 'approve', 'open'].indexOf(depRun) >= 0;
