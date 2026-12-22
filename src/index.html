@@ -786,6 +786,7 @@
     <div class="grow" style="display:flex;flex-direction:column;min-width:0"><h1 id="ord-title">طلب</h1><span class="muted" id="ord-sub"></span></div>
     <button type="button" class="icon-btn flat chat-btn" id="ord-chat-open" aria-label="المحادثة"><svg class="i" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><i class="dot" id="ord-unread" hidden></i></button></div>
   <div class="bn-status ord-hero" id="ord-hero" role="status">
+    <span class="ox-turn" id="ord-turn" hidden></span>
     <div class="bn-st-row"><div class="bn-st-txt"><b id="ord-status"></b><div class="bn-timer" id="ord-timer" hidden><span id="ord-timer-lbl">الوقت المتبقي للدفع</span><b class="ltr" id="ord-timer-val">--:--</b></div></div><div class="oh-i" id="ord-hero-i" aria-hidden="true"></div></div>
     <p id="ord-hero-d"></p>
   </div>
@@ -806,7 +807,14 @@
   </div>
   <div class="otrk" id="ord-steps" aria-hidden="true"><span><i></i>الإيداع</span><span><i></i>الدفع</span><span><i></i>التحرير</span><span><i></i>تمّت</span></div>
   <div class="dep-card" id="ord-dep" hidden aria-live="polite"></div>
-  <div class="card ord-win" id="ord-win" hidden><span class="w-l" id="ord-win-l">وصلت إلى محفظتك</span><b class="w-amt" id="ord-win-amt"></b><span class="w-s" id="ord-win-s"></span><div class="w-btns"><button type="button" class="btn btn-primary" id="ord-win-go">عرض المحفظة</button><button type="button" class="btn btn-ghost" id="ord-win-back">الرجوع للسوق</button></div></div>
+  <div class="ox-wait" id="ord-wait" hidden aria-live="polite"></div>
+  <div class="ox-check" id="ord-check" hidden></div>
+  <div class="card ord-win" id="ord-win" hidden>
+    <div class="w-burst" aria-hidden="true"><svg class="w-check" viewBox="0 0 72 72"><circle class="wc-r" cx="36" cy="36" r="32"/><circle class="wc-c" cx="36" cy="36" r="32"/><path class="wc-t" d="M22 37.5l9.5 9.5L51 27"/></svg><span class="w-conf"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
+    <span class="w-l" id="ord-win-l">وصلت إلى محفظتك</span><b class="w-amt" id="ord-win-amt"></b><span class="w-s" id="ord-win-s"></span>
+    <dl class="w-rcpt" id="ord-win-rc"></dl>
+    <div class="w-btns"><button type="button" class="btn btn-primary" id="ord-win-go">عرض المحفظة</button><button type="button" class="btn btn-ghost" id="ord-win-back">الرجوع للسوق</button></div>
+  </div>
   <div class="rate-card" id="ord-rate" hidden></div>
   <!-- تصميم (بعد 1.0.14): بيانات حساب البائع أول شي تحت حالة الطلب، لأنها ما يحتاجه المشتري وقت التحويل (كانت تحت جدول المعلومات) -->
   <div class="bn-sec" id="ord-bank" hidden>

@@ -226,6 +226,7 @@ async def main():
     assert await vis('ord-bank') and '12345678' in await pg.inner_text('#ord-bacct'); step('ظهور حساب بنكك بعد الحجز')
     assert '135000' in await pg.inner_text('#ord-bamt'); step('زر نسخ المبلغ بالجنيه')
     assert await vis('ord-timer') and ':' in await pg.inner_text('#ord-timer-val'); step('عداد مهلة الدفع')
+    tn=await pg.inner_text('#ord-turn'); assert 'دورك' in tn and await pg.locator('#ord-hero.my-turn #ord-ring-c').count()==1, tn; step('رأس الطلب: شارة «دورك» وحلقة الوقت حول أيقونة الحالة')
     assert await pg.locator('#ord-steps span.on').count()==1 and await pg.locator('#ord-steps span.cur').count()==1; step('مؤشر الخطوات: الإيداع تم، والدفع هو الخطوة الحالية')
     if len(sys.argv)>2: await pg.wait_for_timeout(400); await pg.screenshot(path=sys.argv[2]+'/p2p-funded.png', full_page=True)
     await pg.click('#ord-chat-card'); await pg.wait_for_timeout(400); assert await vis('s-order-chat'); step('المحادثة في شاشة منفصلة')
@@ -256,6 +257,7 @@ async def main():
     if len(sys.argv)>2: await pg.wait_for_timeout(400); await pg.screenshot(path=sys.argv[2]+'/p2p-receipt.png', full_page=True)
     await pg.click('#ord-actions button:has-text("حوّلت المبلغ عبر بنكك")'); await pg.click('#ask-yes'); await pg.wait_for_timeout(1000)
     assert st['orders']['buy1']['status']=='paid' and 'بانتظار تحرير البائع' in await pg.inner_text('#ord-status'); step('تأكيد الدفع')
+    wt=await pg.inner_text('#ord-wait'); assert await vis('ord-wait') and 'بانتظار' in wt and 'يحرّر' in wt and 'بانتظار' in await pg.inner_text('#ord-turn'), wt; step('بعد «حوّلت»: لوحة انتظار البائع وشارة «بانتظار …»')
     if len(sys.argv)>2: await pg.wait_for_timeout(400); await pg.screenshot(path=sys.argv[2]+'/p2p-waiting.png', full_page=True)
     await pg.click('#ord-actions button:has-text("فتح نزاع")'); await pg.click('#ask-yes'); await pg.wait_for_timeout(300)
     assert st['orders']['buy1']['status']=='paid'; step('النزاع يتطلب كتابة السبب')
@@ -280,9 +282,11 @@ async def main():
     log=await pg.evaluate('window.__log'); assert ['USDT',DEP,'30500000'] in log, log; step('إيداع 30.5 USDT من المحفظة إلى عنوان الضمان بعد الرمز')
     st['deposit_seen']=True; await pg.click('#ord-actions button:has-text("تحقق من الإيداع")'); await pg.wait_for_timeout(1000)
     assert 'بانتظار دفع المشتري' in await pg.inner_text('#ord-status'); step('تأكيد الحجز')
+    assert await vis('ord-wait') and 'بيحوّل' in await pg.inner_text('#ord-wait') and await pg.locator('#ord-actions button.btn-ghost:has-text("حرّر USDT")').count()==1; step('البائع بانتظار التحويل: لوحة انتظار، وزر التحرير ثانوي')
     assert not await vis('ord-bank'); step('البائع لا يرى بطاقة "حوّل إلى" الخاصة بالمشتري')
     await pg.click('#ord-actions button:has-text("حرّر USDT")'); await pg.click('#ask-yes'); await pin('123456'); await pg.wait_for_timeout(1500)
     assert st['orders']['sell1']['status']=='released' and 'اكتملت' in await pg.inner_text('#ord-status'); step('التحرير بعد التأكيد والرمز ← اكتملت الصفقة')
+    rc=await pg.inner_text('#ord-win-rc'); assert await vis('ord-win') and 'رقم الطلب' in rc and 'بعت' in rc and await pg.locator('#ord-win .w-check').count()==1 and await pg.locator('#ord-win .mascot-w').count()==0, rc; step('شاشة النجاح: علامة ✓ وإيصال مختصر للصفقة')
     # ضمان بعقد ذكي: لا رسوم بوابة، والتحرير بتوقيع البائع نفسه (يُرسل للخادم مع الطلب)
     esc=await pg.evaluate('''()=>{const E=window.ethers,v=JSON.parse(localStorage.getItem('sarra.vault.v1')),me=v.evmAddress,k=E.id('sarra-order:esc1');
       return {kind:'contract',chain_id:97,contract:'0x'+'11'.repeat(20),token:'0x'+'22'.repeat(20),order_key:k,seller:me,buyer:'0x'+'33'.repeat(20),amount:'11940000000000000000',fee:'60000000000000000',total:'12000000000000000000',pay_window:1500,
