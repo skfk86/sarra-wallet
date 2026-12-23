@@ -13,10 +13,13 @@ def chain_of(url):
   if 'polygon' in url: return 'polygon'
   return 'eth'
 APPROVED=set()
+DOWN={'polygon':False}
 NONCE={'stale':False}
 def H(n): return hex(n)
 async def rpc(route):
-  url=route.request.url; c=chain_of(url); body=json.loads(route.request.post_data)
+  url=route.request.url; c=chain_of(url)
+  if DOWN.get(c): return await route.fulfill(status=503, json={'error':'down'})
+  body=json.loads(route.request.post_data)
   reqs=body if isinstance(body,list) else [body]; out=[]
   for r in reqs:
     m=r['method']; p=r.get('params',[]); res=None
@@ -65,6 +68,7 @@ async def main():
       if 'kind=chart' in u: CG.append(u.replace('kind=chart&','')); return await r.fulfill(json={'prices':[[1792000000000+k*3600000, 600+30*math.sin(k/5)+k] for k in range(50)]})
       return await r.fulfill(status=400, json={})
     await pg.route('https://api.coingecko.com/**', cg)
+    for host in ['1rpc.io','polygon.llamarpc.com','eth.llamarpc.com']: await pg.route(f'https://{host}/**', lambda r: r.abort())
     for host in ['bsc-dataseed.bnbchain.org','bsc-rpc.publicnode.com','ethereum-rpc.publicnode.com','polygon-bor-rpc.publicnode.com','eth.drpc.org','polygon.drpc.org']:
       await pg.route(f'https://{host}/**', rpc); await pg.route(f'https://{host}', rpc)
     async def p2pmock(route):
@@ -110,6 +114,9 @@ async def main():
     await pg.click('#bal-usdt'); await pg.wait_for_timeout(200); assert await pg.get_attribute('#toggle-bal','aria-pressed')=='false'; print('✓ شارة الشبكات بالشعارات، وإخفاء الرصيد مع تبديل الأيقونة')
     row=await pg.inner_text('#assets [data-asset=USDT]'); assert '151' in row and '$1.00' in row and '%' not in row, row; print('✓ USDT: مجموع كل الشبكات 151 مع السعر، بلا نسبة تغير مزدحمة')
     tot=await pg.inner_text('#bal-usdt'); assert tot=='$172.75', tot; print('✓ إجمالي الأصول بالدولار: '+tot)
+    lay=await pg.evaluate('''() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), card = document.querySelector('#s-home .hero-card');
+      return { chgUnder: r('#bal-chg').top >= r('#bal-usdt').bottom - 2, footLast: card.lastElementChild.classList.contains('hcd-foot'), footBottom: r('.hcd-foot').bottom <= r('#s-home .hero-card').bottom, chgInMid: !!document.querySelector('.hcd-mid #bal-chg') }; }''')
+    assert all(lay.values()), lay; print('✓ بطاقة الرصيد: الربح/الخسارة تحت الرقم دائماً، والشبكات في أسفل البطاقة')
     await pg.click('#assets [data-asset=USDT]'); await pg.wait_for_timeout(300)
     t=await pg.inner_text('#cs-nets'); assert 'TRON' in t and 'BNB Chain' in t and 'Ethereum' in t and 'Polygon' in t and '25.5' in t, t; print('✓ تفاصيل العملة: الرصيد على كل شبكة')
     await pg.locator('#cs-nets .li').nth(1).locator('button:text-is("إرسال")').click(); await pg.wait_for_timeout(400)
@@ -122,6 +129,7 @@ async def main():
     await pg.click('#recv-nets [data-net=bsc]'); await pg.wait_for_timeout(300)
     a=await pg.inner_text('#addr'); w=await pg.inner_text('#recv-warn')
     assert re.match(r'^0x[0-9a-fA-F]{40}$',a) and a!=tron_addr and 'BNB Chain' in w and 'TRON' in w; print('✓ الاستلام: عنوان 0x لشبكة BNB Chain مع تحذير الشبكة')
+    assert await pg.inner_text('#rcv-name')=='BNB Chain' and await pg.inner_text('#rcv-std')=='BEP20' and await pg.get_attribute('#rcv-logo','src')==await pg.get_attribute('#qr-logo','src'); print('✓ رأس بطاقة الاستلام يسمّي الشبكة ومعيارها بشعارها')
     assert not await pg.locator('#recv-min').count()  # لا حدود وهمية للاستلام (المحفظة غير وصائية)
     if len(sys.argv)>2: await pg.screenshot(path=sys.argv[2]+'/recv.png')
     await pg.wait_for_timeout(800)
@@ -299,6 +307,16 @@ async def main():
     await pg.reload(); await pg.wait_for_timeout(1500); await pin('123456'); await pg.wait_for_timeout(2500)
     assert await pg.get_attribute('#toggle-bal','aria-pressed')=='true'; print('✓ إخفاء عند الفتح: العين تُظهر للجلسة فقط، والفتح التالي يعيد الإخفاء والإعداد باقٍ')
     await pg.evaluate("localStorage.setItem('sarra.hideOnOpen','0')"); await pg.click('#toggle-bal')
+    # شبكة Polygon معطّلة: بقية الشبكات لا تنتظرها، ورسالة واضحة مع إعادة محاولة تعيد الرصيد بلا إغلاق التطبيق
+    DOWN['polygon']=True
+    await pg.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('sarra.bal.')).forEach(k=>localStorage.removeItem(k))")
+    await pg.reload(); await pg.wait_for_timeout(1500); await pin('123456'); await pg.wait_for_timeout(6000)
+    bnb=await pg.inner_text('#assets [data-asset=BNB]'); pol=await pg.inner_text('#assets [data-asset=POL]')
+    assert '0.01' in bnb and '—' in pol, (bnb, pol)
+    assert await pg.locator('#evm-miss').is_visible() and 'Polygon' in await pg.inner_text('#evm-miss-t'), await pg.inner_text('#evm-miss')
+    DOWN['polygon']=False; await pg.click('#evm-miss-r'); await pg.wait_for_timeout(2500)
+    pol=await pg.inner_text('#assets [data-asset=POL]'); assert '0.5' in pol and not await pg.locator('#evm-miss').is_visible(), pol
+    print('✓ تعطل Polygon: BNB يظهر فوراً، ورسالة واضحة بدل «—» صامتة، و«أعد المحاولة» تعيد رصيد POL')
     assert not errs, errs
     await b.close()
 if __name__=="__main__": asyncio.run(main())
