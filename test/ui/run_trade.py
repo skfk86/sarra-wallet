@@ -191,8 +191,10 @@ async def main():
     await pg.click('#od-side [data-side=buy]'); await pg.wait_for_timeout(300)
     await pg.fill('#od-amt','12'); await pg.click('#od-go'); await pg.wait_for_timeout(800)
     q=Q[-1]; assert q['fromChain']=='56' and q['toChain']=='56' and q['fromAmount']==str(12*10**18), q; print('✓ طلب السعر: 12 USDT → BTC على BNB Chain')
-    out=await pg.inner_text('#od-out'); rate=await pg.inner_text('#od-rate'); assert 'BTC' in out and '60,000' in rate, (out,rate); print('✓ ستستلم', out, '·', rate)
+    out=await pg.inner_text('.od-get'); rate=await pg.inner_text('#od-rate'); assert 'BTC' in out and '60,000' in rate, (out,rate); print('✓ ستستلم', out, '·', rate)
     if SHOTS: await pg.screenshot(path=SHOTS+'/order.png')
+    hd=await pg.evaluate("[document.getElementById('od-title').textContent, document.getElementById('od-px').textContent, document.getElementById('od-ttl-t').textContent, document.getElementById('od-via').textContent, document.getElementById('od-go').textContent, document.querySelector('#od-sheet').innerText.includes('⚠')]")
+    assert hd[0]=='شراء BTC' and '60,000' in hd[1] and hd[2].startswith('صالح') and hd[3]=='PancakeSwap' and 'ث' not in hd[4] and not hd[5], hd; print('✓ رأس النافذة باسم العملة وسعرها، والعدّاد في تفاصيل الصفقة لا على الزر، والمنفّذ ظاهر، بلا رموز ⚠')
     assert 'تأكيد شراء' in await pg.inner_text('#od-go'); await pg.click('#od-go'); await pin('123456'); E.BAL['bsc']['0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c']=int(0.0002*10**18); await pg.wait_for_timeout(5000)  # أثر الشراء يظهر بعد التوقيع لا قبله
     assert len(E.sent)>=1; print('✓ وُقّعت معاملة الشراء وبُثّت')
     for _ in range(30):
@@ -231,14 +233,14 @@ async def main():
     # بيع أصغر من رسومه (≈ $0.012 مقابل رسوم $0.03): مسموح، والتنبيه يقول صراحة إن الرسوم أكبر من القيمة
     await pg.click('#od-cancel'); await pg.wait_for_timeout(200); await pg.click('.pp-sell [data-qs="50"]'); await pg.wait_for_timeout(300)
     n0=len(Q); await pg.fill('#od-amt','0.0000002'); await pg.click('#od-go'); await pg.wait_for_timeout(800)
-    er=await pg.inner_text('#od-err'); assert len(Q)==n0+1 and 'أكبر من قيمة مركزك' in er and 'تأكيد بيع' in await pg.inner_text('#od-go'), er; print('✓ بيع أصغر من رسومه: مسموح مع تنبيه صريح')
+    er=await pg.inner_text('#od-warn'); assert len(Q)==n0+1 and 'أكبر من قيمة مركزك' in er and await pg.is_hidden('#od-err') and 'تأكيد بيع' in await pg.inner_text('#od-go'), er; print('✓ بيع أصغر من رسومه: مسموح مع تنبيه صريح')
     await pg.click('#od-cancel'); await pg.wait_for_timeout(200)
     # الشراء على BNB Chain: الحد 0.10 دولار، وما فوقه يُقبل إن كانت الرسوم أقل من نصفه
     await pg.click('#pr-buy'); await pg.wait_for_timeout(300); n0=len(Q)
     await pg.fill('#od-amt','0.05'); await pg.click('#od-go'); await pg.wait_for_timeout(300)
     er=await pg.inner_text('#od-err'); assert '0.10' in er and len(Q)==n0, er; print('✓ شراء بـ 0.05 دولار على BNB Chain يُرفض قبل طلب السعر (الحد 0.10)')
     await pg.fill('#od-amt','0.2'); await pg.click('#od-go'); await pg.wait_for_timeout(800)
-    er=await pg.inner_text('#od-err'); assert len(Q)==n0+1 and 'تأكيد شراء' in await pg.inner_text('#od-go') and 'الرسوم تعادل' not in er, er; print('✓ شراء بـ 0.20 دولار مسموح (رسوم $0.03 = 15%)')
+    er=await pg.inner_text('#od-err'); assert len(Q)==n0+1 and 'تأكيد شراء' in await pg.inner_text('#od-go') and await pg.is_hidden('#od-warn'), er; print('✓ شراء بـ 0.20 دولار مسموح (رسوم $0.03 = 15%)')
     await pg.click('#od-cancel')
     await pg.wait_for_timeout(900); av=await pg.evaluate("__core.tr().avg()"); assert abs(av-60000)<1, av; print('✓ خط «سعر التكلفة» على الشارت بسعر الشراء')
     # فتح عملة أخرى يصفّر الشموع والشارت ظاهر؛ تغيّر الحجم عندها (دوران/لوحة مفاتيح) كان يرمي TypeError من علامات الأعلى/الأدنى

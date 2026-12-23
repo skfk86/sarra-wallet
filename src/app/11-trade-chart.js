@@ -59,7 +59,8 @@
     });
   }
   function lcOhlc(k) {
-    var hv = !!k; k = k || TR.kl[TR.kl.length - 1];
+    // الشموع قد تكون مصفّرة (فتح عملة أخرى) والمؤشر فوق الشارت: لا شيء نعرضه بعد
+    var hv = !!k; k = k || (TR.kl && TR.kl[TR.kl.length - 1]); if (!k) return;
     var o = $('pr-ohlc'), ch = (k.c - k.o) / k.o * 100; o.textContent = '';
     [['O', fp(k.o)], ['H', fp(k.h)], ['L', fp(k.l)], ['C', fp(k.c)]].forEach(function (p) { var sp = el('span', null, p[0] + ' '); sp.appendChild(el('b', null, p[1])); o.appendChild(sp); });
     o.appendChild(el('span', 'color:' + (ch >= 0 ? UP : DN) + ';font-weight:700', (ch >= 0 ? '+' : '') + ch.toFixed(2) + '%'));
@@ -332,10 +333,23 @@
       b.onclick = function () { TR.net = k; TR.oq = null; odRender(); }; box.appendChild(b); });
     var pay = odPay(), v = balOn(pay, TR.net);
     // نسخة مربوطة (مثل Binance-Peg SOL): نفس السعر، لكنها ليست العملة على شبكتها الأصلية، ومن يرسلها لعنوان هناك يفقدها
-    var pg = REG.peg(c.sym, TR.net), pe = $('od-peg'); pe.hidden = !pg;
-    if (pg) { var pgn = pg.net + (pg.short !== pg.net ? ' (' + pg.short + ')' : '');
-      pe.textContent = '⚠️ ' + c.sym + ' هنا نسخة على ' + pgn + ' بنفس سعر ' + c.sym + '، وليست ' + c.sym + ' على شبكة ' + pg.chain + '. أرسلها واستلمها على ' + pgn + ' فقط: إرسالها لعنوان على شبكة ' + pg.chain + '، أو لمنصة تختار فيها تلك الشبكة، يضيّعها.'; }
-    $('od-in-l').textContent = TR.side === 'buy' ? 'تدفع (USDT)' : 'تبيع (' + c.sym + ')'; $('od-unit').textContent = pay;
+    // سطر واحد هادئ بدل تحذير طويل: ما يلزم معرفته فقط (تبقى على شبكتها، ولا تُرسل لشبكتها الأصلية)
+    var pg = REG.peg(c.sym, TR.net); $('od-peg').hidden = !pg;
+    if (pg) $('od-peg-t').textContent = 'نسخة ' + pg.short + ' من ' + c.sym + ' بنفس سعرها. تبقى على ' + netOf(TR.net).name.replace(/ /g, '\u00a0') + '، فلا ترسلها إلى شبكة ' + pg.chain + '.';
+    // رأس النافذة: العملة وشعارها وسعرها الآن، حتى يعرف المستخدم ماذا يشتري وبكم قبل أن يكتب المبلغ
+    var buy = TR.side === 'buy', tk = TR.tick[c.sym] || {}, px = trPrice(c.sym), got = buy ? c.sym : 'USDT';
+    $('od-logo').src = coinImg(c); $('od-title').textContent = (buy ? 'شراء ' : 'بيع ') + c.sym;
+    $('od-px').textContent = px == null ? '—' : '$' + fp(px);
+    var ch = $('od-chg'); ch.textContent = tk.chg == null || !isFinite(tk.chg) ? '' : pctTxt(tk.chg); ch.className = 'ltr ' + (tk.chg > 0 ? 'up' : tk.chg < 0 ? 'dn' : '');
+    $('od-in-l').textContent = buy ? 'تدفع' : 'تبيع'; $('od-unit').textContent = pay;
+    $('od-unit-img').src = buy ? coinLogo('usdt') : coinImg(c); $('od-get-img').src = buy ? coinImg(c) : coinLogo('usdt'); $('od-get-sym').textContent = got;
+    $('od-out-l').textContent = TR.oq ? 'تستلم' : 'تستلم تقريباً';
+    // قبل جلب السعر: تقدير من سعر السوق (باهت)، وبعده: الكمية من عرض السعر نفسه
+    var a0 = amtNum('od-amt'), est = !(a0 > 0) || !px ? null : buy ? a0 / px : a0 * px, ov = $('od-out');
+    ov.textContent = TR.oq ? niceNum(TR.oq.toAmount, 8) : est != null ? '≈ ' + niceNum(est, 8) : '0'; ov.classList.toggle('est', !TR.oq);
+    var usdOut = TR.oq ? (buy ? Number(TR.oq.toAmount) * (px || 0) : Number(TR.oq.toAmount)) : est != null ? (buy ? a0 : est) : null;
+    $('od-out-s').textContent = usdOut && isFinite(usdOut) ? '≈ $' + usdOut.toFixed(2) : '';
+    $('od-warn').hidden = !(TR.oq && TR.oq.warn); if (TR.oq && TR.oq.warn) $('od-warn-t').textContent = TR.oq.warn;
     // المتاح يلزم لتنفيذ الأمر، لكن في وضع الإخفاء لا يظهر إلا بلمسة منه (لمن يفتح الشاشة أمام غيره)
     var av = $('od-avail'), msk = state.hidden && !TR.availShow && v != null; av.classList.toggle('mask', msk);
     av.textContent = v == null ? '—' : msk ? '•••• ' + pay : niceNum(v, 8) + ' ' + pay;
@@ -368,14 +382,16 @@
   function odLeft() { return TR.oq ? Math.ceil((OQ_TTL - (Date.now() - TR.oq.at)) / 1000) : 0; }
   function odGoText() {
     var c = trCoin(TR.sym); if (!TR.oq) return 'عرض السعر';
-    return (TR.side === 'buy' ? 'تأكيد شراء ' : 'تأكيد بيع ') + c.sym + ' · ' + Math.max(0, odLeft()) + 'ث';
+    return (TR.side === 'buy' ? 'تأكيد شراء ' : 'تأكيد بيع ') + c.sym;
   }
+  // العدّاد في رأس تفاصيل الصفقة لا على الزر: الزر يقول ما سيحدث فقط
+  function odTtl() { var l = Math.max(0, odLeft()), t = $('od-ttl'); $('od-ttl-t').textContent = 'صالح ' + l + 'ث'; t.classList.toggle('low', l <= 10); }
   function odTimer() {
-    clearInterval(TR.oqT); TR.oqT = null; if (!TR.oq) return;
+    clearInterval(TR.oqT); TR.oqT = null; if (!TR.oq) return; odTtl();
     TR.oqT = setInterval(function () {
       if (!TR.oq || !$('od-sheet').classList.contains('show')) { clearInterval(TR.oqT); TR.oqT = null; return; }
       if (odLeft() <= 0) { TR.oq = null; odRender(); odErr('انتهت صلاحية السعر بعد 60 ثانية لأن الأسعار تتحرك. اضغط «عرض السعر» لجلب سعر جديد'); return; }
-      var go = $('od-go'); if (!go.disabled) go.textContent = odGoText();
+      odTtl();
     }, 1000);
   }
   function odErr(m) { var e = $('od-err'); e.textContent = m; e.hidden = !m; }
@@ -445,7 +461,7 @@
       if (ask !== TR.side + '|' + TR.net + '|' + String($('od-amt').value).trim() + '|' + (trCoin(TR.sym) || {}).sym || !$('od-sheet').classList.contains('show')) return;
       q.at = Date.now(); q.tSide = TR.side; q.tSym = c.sym; q.tNet = TR.net; TR.oq = q;
       var got = TR.side === 'buy' ? c.sym : 'USDT', inN = Number(q.amount), outN = Number(q.toAmount);
-      $('od-out').textContent = niceNum(q.toAmount, 8) + ' ' + got;
+      $('od-via').textContent = q.tron ? 'SunSwap' : (q.tool || 'LI.FI');
       $('od-min').textContent = niceNum(q.toAmountMin, 8) + ' ' + got;
       $('od-rate').textContent = '1 ' + c.sym + ' ≈ ' + fp(TR.side === 'buy' ? inN / outN : outN / inN) + ' USDT';
       // سعر التنفيذ مقارنة بسعر السوق: سيولة ضعيفة أو مسار سيئ قد يعطي سعراً أسوأ بكثير. فوق 10% نرفض، وفوق 3% ننبّه
@@ -469,10 +485,12 @@
       $('od-gas').textContent = q.tron ? (q.gasTrx ? '≈ ' + niceNum(q.gasTrx, 2) + ' TRX · ≈ $' + Number(q.gasUsd || 0).toFixed(2) + (q.gasApprove ? ' (تشمل موافقة USDT لأول مرة)' : '') : 'بعملة TRX من رصيدك (تعذّر تقديرها الآن)') : (Number(q.gasNative) ? niceNum(q.gasNative, 6) + ' ' + n.native + ' · ' : '') + (q.gasUsd < 0.01 ? 'أقل من $0.01' : '≈ $' + Number(q.gasUsd || 0).toFixed(2));
     } catch (e) { qerr = e && e.ar || WalletCore.errorText(e); TR.oq = null; }
     // odRender يخفي رسالة الخطأ، فنعرضها بعده (وإلا اختفى سبب فشل جلب السعر فوراً ولم يره المستخدم)
-    finally { btn.disabled = false; odRender(); odErr(qerr || (!TR.oq ? '' : TR.oq.costOver ? '⚠️ رسوم هذا البيع (≈ $' + TR.oq.costOver.cost.toFixed(2) + ') أكبر من قيمة مركزك (≈ $' + TR.oq.costOver.val.toFixed(2) + '): ستدفع في الرسوم أكثر مما تحصل عليه. البيع مسموح إن أردت الخروج'
-      : TR.oq.dev ? '⚠️ سعر التنفيذ أسوأ من سعر السوق بـ ' + (TR.oq.dev * 100).toFixed(1) + '%. تأكد قبل المتابعة'
-      : TR.oq.stale ? '⚠️ تعذّر جلب سعر السوق الحالي، فلم نقارن سعر التنفيذ به. راجع السعر أعلاه قبل المتابعة'
-      : TR.oq.costPct ? '⚠️ الرسوم تعادل نحو ' + TR.oq.costPct + '% من قيمة الصفقة. يمكنك المتابعة، والمبالغ الأكبر أوفر نسبياً' : '')); }
+    // تنبيه واحد فقط، الأهم، في سطر هادئ داخل النافذة (الأحمر للأخطاء التي توقف الصفقة وحدها)
+    finally { var oq = TR.oq; if (oq) oq.warn = oq.costOver ? 'رسوم هذا البيع (≈ $' + oq.costOver.cost.toFixed(2) + ') أكبر من قيمة مركزك (≈ $' + oq.costOver.val.toFixed(2) + '). البيع مسموح إن أردت الخروج'
+      : oq.dev ? 'سعر التنفيذ أسوأ من سعر السوق بـ ' + (oq.dev * 100).toFixed(1) + '%'
+      : oq.stale ? 'تعذّر جلب سعر السوق للمقارنة، راجع السعر أعلاه'
+      : oq.costPct ? 'الرسوم نحو ' + oq.costPct + '% من قيمة الصفقة، والمبالغ الأكبر أوفر' : '';
+      btn.disabled = false; odRender(); odErr(qerr); if (TR.oq || qerr) $(TR.oq ? 'od-go' : 'od-err').scrollIntoView({ block: 'nearest' }); }
   };
   function odConfirm() {
     var q = TR.oq; $('od-sheet').classList.remove('show');
