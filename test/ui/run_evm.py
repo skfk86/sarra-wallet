@@ -14,11 +14,12 @@ def chain_of(url):
   return 'eth'
 APPROVED=set()
 DOWN={'polygon':False}
+RELAY={'on':False,'hits':0}
 NONCE={'stale':False}
 def H(n): return hex(n)
-async def rpc(route):
+async def rpc(route, *, relay=False):
   url=route.request.url; c=chain_of(url)
-  if DOWN.get(c): return await route.fulfill(status=503, json={'error':'down'})
+  if DOWN.get(c) and not relay: return await route.fulfill(status=503, json={'error':'down'})
   body=json.loads(route.request.post_data)
   reqs=body if isinstance(body,list) else [body]; out=[]
   for r in reqs:
@@ -66,6 +67,9 @@ async def main():
       u=r.request.url; MK.append(u)
       if 'kind=markets' in u: return await r.fulfill(json=[{'id':i,'usd':v[0],'chg':v[1],'spark':spark(i)[:41]} for i,v in PR.items()])
       if 'kind=chart' in u: CG.append(u.replace('kind=chart&','')); return await r.fulfill(json={'prices':[[1792000000000+k*3600000, 600+30*math.sin(k/5)+k] for k in range(50)]})
+      if 'kind=rpc' in u:  # قراءة الأرصدة عبر خادمنا (market?kind=rpc)
+        if not RELAY['on']: return await r.fulfill(status=502, json={'jsonrpc':'2.0','id':1,'error':{'code':-32000,'message':'UPSTREAM'}})
+        RELAY['hits']+=1; return await rpc(r, relay=True)
       return await r.fulfill(status=400, json={})
     await pg.route('https://api.coingecko.com/**', cg)
     for host in ['1rpc.io','polygon.llamarpc.com','eth.llamarpc.com']: await pg.route(f'https://{host}/**', lambda r: r.abort())
@@ -309,14 +313,25 @@ async def main():
     await pg.evaluate("localStorage.setItem('sarra.hideOnOpen','0')"); await pg.click('#toggle-bal')
     # شبكة Polygon معطّلة: بقية الشبكات لا تنتظرها، ورسالة واضحة مع إعادة محاولة تعيد الرصيد بلا إغلاق التطبيق
     DOWN['polygon']=True
-    await pg.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('sarra.bal.')).forEach(k=>localStorage.removeItem(k))")
-    await pg.reload(); await pg.wait_for_timeout(1500); await pin('123456'); await pg.wait_for_timeout(6000)
+    await pg.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('sarra.bal.')).forEach(k=>localStorage.removeItem(k)); window.addEventListener('beforeunload',()=>Object.keys(localStorage).filter(k=>k.startsWith('sarra.bal.')).forEach(k=>localStorage.removeItem(k))); location.reload()")
+    await pg.wait_for_timeout(1500); await pin('123456'); await pg.wait_for_timeout(6000)
     bnb=await pg.inner_text('#assets [data-asset=BNB]'); pol=await pg.inner_text('#assets [data-asset=POL]')
     assert '0.01' in bnb and '—' in pol, (bnb, pol)
     assert await pg.locator('#evm-miss').is_visible() and 'Polygon' in await pg.inner_text('#evm-miss-t'), await pg.inner_text('#evm-miss')
     DOWN['polygon']=False; await pg.click('#evm-miss-r'); await pg.wait_for_timeout(2500)
     pol=await pg.inner_text('#assets [data-asset=POL]'); assert '0.5' in pol and not await pg.locator('#evm-miss').is_visible(), pol
     print('✓ تعطل Polygon: BNB يظهر فوراً، ورسالة واضحة بدل «—» صامتة، و«أعد المحاولة» تعيد رصيد POL')
+    # خوادم Polygon العامة لا ترد من الهاتف (كما في السودان: RPC_TIMEOUT): الرصيد يُقرأ عبر خادمنا، والمرة التالية تبدأ به
+    DOWN['polygon']=True; RELAY['on']=True
+    await pg.evaluate("const f=()=>Object.keys(localStorage).filter(k=>k.startsWith('sarra.bal.')||k.startsWith('sarra.relay1.')).forEach(k=>localStorage.removeItem(k)); f(); window.addEventListener('beforeunload',f); location.reload()")
+    await pg.wait_for_timeout(1500); await pin('123456'); await pg.wait_for_timeout(6000)
+    pol=await pg.inner_text('#assets [data-asset=POL]')
+    assert '0.5' in pol and not await pg.locator('#evm-miss').is_visible() and RELAY['hits']>0, (pol, RELAY)
+    assert await pg.evaluate("!!localStorage.getItem('sarra.relay1.polygon')")
+    h0=RELAY['hits']; await pg.reload(); await pg.wait_for_timeout(1500); await pin('123456'); await pg.wait_for_timeout(3500)
+    assert '0.5' in await pg.inner_text('#assets [data-asset=POL]') and RELAY['hits']>h0
+    DOWN['polygon']=False; RELAY['on']=False
+    print('✓ Polygon لا يرد من الهاتف: رصيد POL يُقرأ عبر خادمنا، والفتح التالي يبدأ بالخادم')
     assert not errs, errs
     await b.close()
 if __name__=="__main__": asyncio.run(main())

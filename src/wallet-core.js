@@ -602,6 +602,19 @@
 
     // مزوّد EVM لكل خادم عام، ونجرّب الخادم التالي عند الفشل
     var evmProviders = {}, evmBalErr = {};
+    // طريق احتياطي لقراءة الأرصدة فقط عبر خادمنا (لا إرسال): يُستعمل حين تفشل كل الخوادم العامة من هاتف المستخدم
+    function relayFirst(k, v) {
+      var ls = null; try { ls = root.localStorage; } catch (e) {}
+      if (!ls) return false;
+      try { if (v === true) ls.setItem('sarra.relay1.' + k, String(Date.now())); else if (v === false) ls.removeItem('sarra.relay1.' + k); else { var t = Number(ls.getItem('sarra.relay1.' + k)) || 0; return Date.now() - t < 7 * 864e5; } } catch (e) {}
+      return false;
+    }
+    function evmRelayProvider(k, c) {
+      if (!opts.evmRelay || !/^https:\/\//.test(String(opts.evmRelay))) return null;
+      var ethers = E(), key = 'relay:' + k;
+      if (!evmProviders[key]) evmProviders[key] = new ethers.JsonRpcProvider(String(opts.evmRelay) + '?kind=rpc&chain=' + encodeURIComponent(k), c.id, { staticNetwork: true, batchMaxCount: 1 });
+      return evmProviders[key];
+    }
     function evmProvider(c, url) {
       var ethers = E(), key = c.id + url;
       if (!evmProviders[key]) evmProviders[key] = new ethers.JsonRpcProvider(url, c.id, { staticNetwork: true, batchMaxCount: 1 });
@@ -644,7 +657,7 @@
           if (EVM_REJECT.test(rawOf(e))) { var rj = new Error('EVM_REJECTED'); rj.raw = rawOf(e); throw rj; }
         }
       }
-      if (named) throw named;
+      if (named) { if (!named.raw) named.raw = seen.join(' | '); throw named; }
       var ne = new Error('EVM_NETWORK'); ne.raw = seen.join(' | '); throw ne;
     }
 
@@ -1114,8 +1127,7 @@
         var out = {};
         await Promise.all(Object.keys(EVM_CHAINS).map(async function (k) {
           var c = EVM_CHAINS[k];
-          try {
-            out[k] = await evmCall(c, async function (p) {
+          var readBal = async function (p) {
               var ethers = E(), iface = new ethers.Interface(ERC20_IFACE_ABI), r = {};
               // طلب واحد عبر Multicall3 بدل طلب لكل عملة: الخوادم العامة تحظر الطلبات الكثيرة المتزامنة.
               // عملة تفشل وحدها لا تُفشل الشبكة كلها (allowFailure)
@@ -1136,8 +1148,19 @@
               r.native = BigInt(res[0]);
               c.tokens.forEach(function (t, i) { if (res[i + 1] && res[i + 1] !== '0x') r[t.sym] = BigInt(iface.decodeFunctionResult('balanceOf', res[i + 1])[0]); });
               return r;
-            }, 9000);
-          } catch (e) { out[k] = null; evmBalErr[k] = String((e && (e.raw || e.message)) || '?').slice(0, 200); }
+          };
+          // شبكة فشلت خوادمها العامة سابقاً من هذا الجهاز: نبدأ بخادمنا، ونعود للعامة إن فشل
+          var rp0 = relayFirst(k) && evmRelayProvider(k, c);
+          if (rp0) { try { out[k] = await withTimeout(readBal(rp0), 15000); } catch (e0) { relayFirst(k, false); } }
+          if (out[k]) { /* وصل عبر خادمنا */ }
+          else try { out[k] = await evmCall(c, readBal, 9000); relayFirst(k, false); }
+          catch (e) {
+            var why = String((e && (e.raw || e.message)) || '?');
+            // كل خوادم الشبكة العامة فشلت من هذا الاتصال: نقرأ عبر خادمنا (قراءة فقط، market?kind=rpc)
+            var rp = evmRelayProvider(k, c);
+            if (rp && !rp0) { try { out[k] = await withTimeout(readBal(rp), 15000); relayFirst(k, true); } catch (e2) { why += ' | relay: ' + String((e2 && (e2.shortMessage || e2.message)) || '?').slice(0, 40); } }
+            if (!out[k]) { out[k] = null; evmBalErr[k] = why.slice(0, 300); }
+          }
           if (onEach) { try { onEach(k, out[k]); } catch (x) {} }
         }));
         Object.keys(out).forEach(function (k) { if (out[k]) delete evmBalErr[k]; });
