@@ -1,11 +1,12 @@
 // أسعار ورسوم بيانية عبر خادمنا: الجوال لا يتصل بـ CoinGecko مباشرة (حدود الطلبات والحجب الجغرافي)
 // ذاكرة مؤقتة مشتركة في market_cache، وقائمة معرّفات مسموحة فقط
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
+import { rpcReject, rpcRelay } from './rpc.ts';
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const IDS = new Set(['tether', 'usd-coin', 'tron', 'binancecoin', 'ethereum', 'polygon-ecosystem-token', 'bitcoin', 'first-digital-usd', 'dai', 'ripple', 'solana', 'dogecoin', 'cardano', 'chainlink', 'uniswap', 'aave', 'pancakeswap-token', 'shiba-inu', 'pepe']);
 const DAYS = new Set(['1', '7', '30', '90', '365']);
 const OHLC_DAYS = new Set(['1', '7', '30', '365', 'max']);
-const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'GET, OPTIONS' };
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
 const out = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' } });
 const CG = 'https://api.coingecko.com/api/v3';
 
@@ -33,6 +34,17 @@ function thin(a: number[][], n: number) {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   const u = new URL(req.url), kind = u.searchParams.get('kind');
+  if (kind === 'rpc') { // قراءة أرصدة EVM احتياطية (rpc.ts): POST بطلب JSON-RPC واحد
+    const nostore = { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+    if (req.method !== 'POST') return new Response(JSON.stringify({ error: 'BAD_REQUEST' }), { status: 405, headers: nostore });
+    const chain = u.searchParams.get('chain') || '';
+    let body: unknown = null; try { body = await req.json(); } catch (_e) { /* يُرفض أدناه */ }
+    const why = rpcReject(chain, body);
+    const id = body && typeof body === 'object' ? (body as Record<string, unknown>).id ?? null : null;
+    if (why) return new Response(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32601, message: why } }), { status: 400, headers: nostore });
+    try { return new Response(JSON.stringify(await rpcRelay(chain, body as Record<string, unknown>)), { headers: nostore }); }
+    catch (e) { return new Response(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000, message: String((e as Error).message || 'UPSTREAM') } }), { status: 502, headers: nostore }); }
+  }
   try {
     if (kind === 'chart') {
       const id = u.searchParams.get('id') || '', days = u.searchParams.get('days') || '1';

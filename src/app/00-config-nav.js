@@ -48,7 +48,7 @@
   function txLock() { if (state.txBusy) return null; var t = { at: Date.now() }; state.txBusy = t; return t; }
   function txUnlock(t) { if (t && state.txBusy === t) state.txBusy = false; }
 
-  var core = WalletCore.createCore({ deviceKey: (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.DeviceKey) ? function (o) { return window.Capacitor.Plugins.DeviceKey.get(o || {}).then(function (r) { return r && r.key; }); } : null, network: NETWORK, apiKey: TRONGRID_API_KEY, feeAddress: CFG.feeAddress, feeBps: CFG.feeBps, evm: CFG.evm === true, lifiFee: CFG.lifiFee, lifiSwapFee: CFG.lifiSwapFee, lifiIntegrator: CFG.lifiIntegrator, bridgeMax: CFG.bridgeMax, lifiTron: CFG.lifiTron || '' });
+  var core = WalletCore.createCore({ deviceKey: (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.DeviceKey) ? function (o) { return window.Capacitor.Plugins.DeviceKey.get(o || {}).then(function (r) { return r && r.key; }); } : null, network: NETWORK, apiKey: TRONGRID_API_KEY, feeAddress: CFG.feeAddress, feeBps: CFG.feeBps, evm: CFG.evm === true, lifiFee: CFG.lifiFee, lifiSwapFee: CFG.lifiSwapFee, lifiIntegrator: CFG.lifiIntegrator, bridgeMax: CFG.bridgeMax, lifiTron: CFG.lifiTron || '', evmRelay: CFG.p2pUrl ? String(CFG.p2pUrl).replace(/\/p2p\/?$/, '/market') : '' });
   // ===== الشبكات =====
   var EVM = core.evmEnabled() ? core.evmChains() : {};
   if (location.protocol === 'file:') window.__core = { st: function () { return state; }, hide: function (v) { setHidden(v, true); }, lock: function () { core.lock(); }, rx: function () { return RX; }, busy: function () { return !!state.txBusy; }, rebase: function (ok) { RX.rebasing = (RX.rebasing || 0) + 1; return rxRebase(ok); } }; // للاختبارات الآلية فقط

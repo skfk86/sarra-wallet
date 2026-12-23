@@ -1,6 +1,6 @@
 name: Deploy edge function (manual)
 
-# نشر يدوي فقط لدوال Supabase (p2p، history، push-watch، support) أو إعداد الإشعارات (push-setup) أو المراقبة (monitor-setup) أو الاحتفاظ بالبيانات (retention-setup). لا يعمل تلقائياً أبداً.
+# نشر يدوي فقط لدوال Supabase (p2p، market، history، push-watch، support) أو إعداد الإشعارات (push-setup) أو المراقبة (monitor-setup) أو الاحتفاظ بالبيانات (retention-setup). لا يعمل تلقائياً أبداً.
 # يحتاج سرّين في المستودع (Settings → Secrets and variables → Actions):
 #   SUPABASE_ACCESS_TOKEN : من supabase.com → Account → Access Tokens
 # ويحتاج في Supabase نفسه (Edge Functions → Secrets): ETHERSCAN_API_KEY (Ethereum وPolygon) وNODEREAL_API_KEY (BNB Chain)، وMORALIS_API_KEY اختياري
@@ -10,7 +10,7 @@ on:
       fn:
         description: 'الدالة'
         type: choice
-        options: [p2p, monitor, oxapay-webhook, history, push-watch, support, pay, push-setup, pay-setup, monitor-setup, retention-setup]
+        options: [p2p, monitor, market, oxapay-webhook, history, push-watch, support, pay, push-setup, pay-setup, monitor-setup, retention-setup]
         default: p2p
 
 permissions:
