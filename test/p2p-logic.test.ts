@@ -619,3 +619,39 @@ t('صور المحادثة: JPEG/WebP فقط بالبايتات، حد 300 كي�
   for (const c of ['BAD_IMAGE', 'IMAGE_TOO_LARGE', 'MAX_CHAT_IMAGES', 'UPLOAD_FAILED']) assert.ok(app.includes(c + ':'), c);
 });
 
+
+// ===== عرض التجار الجدد (ترحيل 045): أول 10 تجار جدد بلا عمولة صُرّة 6 شهور =====
+t('عرض التجار الجدد: الإعداد بقيم آمنة، ولا يعمل بلا تاريخ بدء صالح', () => {
+  assert.deepEqual(L.promoCfg({ on: true, slots: 10, days: 183, from: '2026-12-25T12:00:00Z' }), { on: true, slots: 10, days: 183, from: '2026-12-25T12:00:00.000Z' });
+  assert.equal(L.promoCfg({ on: true, slots: 10, days: 183 }).on, false); // بلا from لا يُحجز شيء (كل حساب سيبدو «جديداً»)
+  assert.equal(L.promoCfg({ on: true, from: 'أمس' }).on, false);
+  const d = L.promoCfg({ on: true, slots: 5000, days: 0, from: '2026-12-25T12:00:00Z' });
+  assert.equal(d.slots, 10); assert.equal(d.days, 183); // خارج الحدود يرجع للافتراضي لا لقيمة خطرة
+  assert.deepEqual(L.promoCfg(null), { on: false, slots: 10, days: 183, from: '' });
+});
+t('عرض التجار الجدد: الأيام الباقية والانتهاء', () => {
+  const end = '2027-06-26T12:00:00Z', n0 = Date.parse('2026-12-25T12:00:00Z');
+  assert.equal(L.promoDaysLeft(end, n0), 183);
+  assert.equal(L.promoDaysLeft(end, Date.parse(end) - 60000), 1); // آخر دقيقة = يوم واحد، لا 0
+  assert.equal(L.promoDaysLeft(end, Date.parse(end) + 1), 0);
+  assert.ok(L.promoActive(end, n0) && !L.promoActive(end, Date.parse(end)) && !L.promoActive('x', n0));
+});
+t('عرض التجار الجدد: نفس رقم الهاتف بأي صيغة = مكان واحد', () => {
+  for (const p of ['0912345678', '+249912345678', '00249912345678', '249 91 234 5678', '٠٩١٢٣٤٥٦٧٨']) assert.equal(L.promoPhone(p), '0912345678', p);
+  assert.equal(L.promoPhone('+1 (555) 010-9999'), '15550109999');
+});
+t('عرض التجار الجدد: عمولة صاحب الإعلان صفر في الإعلانين، ورسوم الشبكة كما هي', () => {
+  assert.deepEqual(L.orderFees('100', 0, '0', 'sell'), { fee_usdt: '0', seller_fee_usdt: '0' });
+  assert.deepEqual(L.orderFees('100', 0, '0', 'buy'), { fee_usdt: '0', seller_fee_usdt: '0' });
+  assert.deepEqual(L.orderFees('100', 50, '0', 'sell'), { fee_usdt: '0', seller_fee_usdt: '0.5' });
+  assert.equal(L.escrowBase({ amount_usdt: '100', seller_fee_usdt: L.orderFees('100', 0, '0', 'sell').seller_fee_usdt }), '100');
+  assert.equal(L.sellerNeed('100', 0, true), L.toMicro('100'));
+  // الخادم: كل حساب لعمولة صاحب الإعلان يمر بـ makerBps، والعقد يأخذ العمولة لكل صفقة فلا يحتاج تغييراً
+  const srv = readFileSync(new URL('../supabase/functions/p2p/index.ts', import.meta.url), 'utf8');
+  assert.ok(/L\.orderFees\(amount, ob,/.test(srv) && !/orderFees\(amount, FEE_BPS/.test(srv));
+  assert.ok(!/sellerNeed\([^)]*FEE_BPS/.test(srv) && !/offerOutOfFunds\([^)]*FEE_BPS/.test(srv));
+  const app = readFileSync(new URL('../src/app/13-p2p.js', import.meta.url), 'utf8');
+  assert.ok(app.includes('PROMO_TAKEN:'));
+  const mig = readFileSync(new URL('../supabase/migrations/045_merchant_promo.sql', import.meta.url), 'utf8');
+  assert.ok(/lock table merchant_promo in exclusive mode/.test(mig) && /phone text not null unique/.test(mig) && /maker_free/.test(mig));
+});

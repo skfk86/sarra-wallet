@@ -13,7 +13,7 @@
     ESCROW_UNAVAILABLE: 'خدمة الضمان غير متاحة الآن. حاول لاحقاً', INVALID_STATE: 'حالة الطلب تغيّرت. حدّث الصفحة', NO_DEPOSIT: 'لا يوجد إيداع مؤكد لهذا الطلب', PAYOUT_UNKNOWN_CONFIRM: 'المحاولة السابقة مجهولة النتيجة: راجع سجل Payouts في OxaPay أولاً، ثم أكّد أنه لا توجد دفعة', PAYOUT_CONFIRM_REQUIRED: 'أكّد أولاً أنك رأيت الدفعة في OxaPay', STILL_PROCESSING: 'الدفع ما زال جارياً (أقل من 10 دقائق). انتظر ثم راجع OxaPay',
     PAY_WINDOW_OPEN: 'لا يمكن الإلغاء قبل انتهاء مهلة الدفع', NOT_ALLOWED: 'غير مسموح', NOT_FOUND: 'الطلب غير موجود',
     BAD_REPLY: 'الرسالة التي ترد عليها غير موجودة في هذه المحادثة', 
-    OFFER_ADMIN_STOPPED: 'هذا الإعلان أوقفته الإدارة، فلا يمكن تشغيله', OFFER_SOLD_OUT: 'الكمية الباقية أقل من أقل صفقة. أنشئ إعلاناً جديداً', 
+    PROMO_TAKEN: 'الحساب أخذ مكاناً في العرض من قبل، أو رقم هاتفه الموثّق مستخدم في مكان آخر', OFFER_ADMIN_STOPPED: 'هذا الإعلان أوقفته الإدارة، فلا يمكن تشغيله', OFFER_SOLD_OUT: 'الكمية الباقية أقل من أقل صفقة. أنشئ إعلاناً جديداً', 
     BAD_IMAGE: 'تعذّر قراءة الصورة. اختر صورة تانية', IMAGE_TOO_LARGE: 'الصورة كبيرة حتى بعد الضغط. اختر صورة أصغر', MAX_CHAT_IMAGES: 'وصلت الحد: 20 صورة في هذه الصفقة', 
     EXPIRED_REQUEST: 'وقت هاتفك غير مضبوط. فعّل الوقت التلقائي من الإعدادات', BAD_SIGNATURE: 'تعذّر التحقق من المحفظة', ESCROW_SIG_INVALID: 'التوقيع لا يطابق هذه الصفقة. حدّث الطلب وحاول مرة أخرى', ESCROW_MISMATCH: 'الصفقة في العقد لا تطابق الطلب. تواصل مع الدعم', ESCROW_NOT_FUNDED: 'لم يصل الإيداع إلى العقد بعد', ESCROW_NOT_DISPUTED: 'لم يعلن المشتري الدفع في العقد، فلا حكم فيها. انتظر انتهاء مهلة الدفع لإرجاعها', BUYER_MARKED_PAID: 'أعلن المشتري أنه دفع. لا يُعاد المبلغ إلا بتحريرك أو بحكم المشرف', RESOLVE_TOO_EARLY: 'لا يُسمح بالحكم قبل مرور 24 ساعة على إعلان الدفع، حتى يرى الطرفان النزاع', NOT_ARBITER: 'هذه المحفظة ليست محفظة المشرف المسجّلة في العقد', CHAIN_BUSY: 'تعذّر التسجيل على الشبكة الآن. حاول بعد دقيقة', CHAIN_PAID_SAVED: 'توقيعك محفوظ. الشبكة ما ردّت الآن، وبنسجّل «حوّلت» في العقد تلقائياً خلال دقائق، وما في داعي تضغط تاني', ESCROW_SETTLED: 'الصفقة اكتملت في العقد أصلاً. حدّث الطلب',
     MIN_TOO_LOW: 'أقل صفقة 10 USDT', MAX_LT_MIN: 'أكبر صفقة يجب أن تكون أكبر من الأقل', AMOUNT_LT_MIN: 'الكمية المعروضة أقل من أقل صفقة',
@@ -156,7 +156,59 @@
     if (me.net_fee != null) state.p2p.netFee = Number(me.net_fee);
     if (me.net_fee_bep != null) state.p2p.netFeeBep = Number(me.net_fee_bep);
     if (Array.isArray(me.pay_on)) state.p2p.payOn = me.pay_on;
+    renderPromo();
   }
+  // ===== عرض التجار الجدد (1.0.30): أول 10 تجار جدد بلا عمولة صُرّة 6 شهور =====
+  // الخادم يقرر (مكانك أو الأماكن الباقية)، والتطبيق يعرضه ويُسقط عمولة التبديل والنقل طوال مدة المكان
+  function promoMine(me) { var m = me && me.promo && me.promo.mine; return m && Date.parse(m.ends_at) > Date.now() ? m : null; }
+  function promoDay(iso) { try { return new Date(iso).toLocaleDateString('ar-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' }); } catch (e) { return String(iso).slice(0, 10); } }
+  function promoDaysLeft(m) { return Math.max(1, Math.ceil((Date.parse(m.ends_at) - Date.now()) / 864e5)); }
+  function arCount(n, one, two, few, many) { return n === 1 ? one : n === 2 ? two : n <= 10 ? n + ' ' + few : n + ' ' + many; }
+  function promoMonths(days) { return Math.max(1, Math.round(days / 30.4)); }
+  function renderPromo() {
+    var me = state.p2p.me, pr = me && me.promo, mine = promoMine(me), c = $('p2p-promo');
+    if (core.setFeeWaived) core.setFeeWaived(!!mine);
+    var open = !mine && pr && pr.open && pr.open.left > 0 ? pr.open : null;
+    c.hidden = !mine && !open; c.classList.toggle('mine', !!mine);
+    if (c.hidden) return;
+    var bar = $('p2p-promo-bar'), fill = $('p2p-promo-fill'); bar.hidden = false;
+    if (mine) {
+      var t0 = Date.parse(mine.starts_at), t1 = Date.parse(mine.ends_at), left = promoDaysLeft(mine);
+      $('p2p-promo-t').textContent = 'بلا عمولة صُرّة';
+      $('p2p-promo-s').textContent = 'حتى ' + promoDay(mine.ends_at) + ' · المكان رقم ' + mine.slot + ' في عرض التجار الجدد';
+      $('p2p-promo-chip').textContent = 'باقي ' + arCount(left, 'يوم', 'يومان', 'أيام', 'يوماً');
+      fill.style.width = Math.min(100, Math.max(3, (Date.now() - t0) / (t1 - t0) * 100)) + '%';
+      $('p2p-promo-f').textContent = 'يشمل عمولة P2P والتبديل والنقل. رسوم الشبكة كما هي';
+      $('p2p-promo-go').hidden = true;
+    } else {
+      $('p2p-promo-t').textContent = 'عرض التجار الجدد';
+      $('p2p-promo-s').textContent = 'أول ' + open.slots + ' تجار جدد يتداولون بلا عمولة صُرّة لمدة ' + promoMonths(open.days) + ' شهور';
+      $('p2p-promo-chip').textContent = 'باقي ' + arCount(open.left, 'مكان واحد', 'مكانان', 'أماكن', 'مكاناً');
+      fill.style.width = Math.min(100, Math.max(3, (open.slots - open.left) / open.slots * 100)) + '%';
+      $('p2p-promo-f').textContent = 'يُحجز مكانك تلقائياً بأول إعلان تنشره';
+      $('p2p-promo-go').hidden = false;
+    }
+  }
+  $('p2p-promo-go').onclick = function () { $('p2p-new-btn').click(); };
+  // سطر العرض في نموذج الإعلان، ونص الإيداع بلا عمولة لمن عنده مكان
+  function renderNewPromo() {
+    var me = state.p2p.me, mine = promoMine(me), pr = me && me.promo, open = !mine && pr && pr.open && pr.open.left > 0 ? pr.open : null, n = $('new-promo');
+    n.hidden = !mine && !open; n.classList.toggle('mine', !!mine);
+    if (mine) $('new-promo-t').textContent = 'بلا عمولة على صفقات إعلاناتك حتى ' + promoDay(mine.ends_at) + ' (عرض التجار الجدد)';
+    else if (open) $('new-promo-t').textContent = 'إعلانك الأول يحجز لك مكاناً في عرض التجار الجدد: بلا عمولة ' + promoMonths(open.days) + ' شهور. باقي ' + arCount(open.left, 'مكان واحد', 'مكانان', 'أماكن', 'مكاناً') + '.';
+    $('new-sellnote-t').textContent = mine
+      ? 'عند كل صفقة تودع الكمية فقط في العقد الذكي على BNB Chain (بلا عمولة طوال العرض)، وتحتاج قليلاً من BNB لرسوم الشبكة (نحو 0.05$). إن أُلغيت صفقة بعد إيداعك ترجع لك كاملة.'
+      : 'عند كل صفقة تودع الكمية + عمولتك في العقد الذكي على BNB Chain، وتحتاج قليلاً من BNB لرسوم الشبكة (نحو 0.05$). إن أُلغيت صفقة بعد إيداعك ترجع لك كاملة.';
+  }
+  function openPromoSheet(pm) {
+    $('promo-sh-n').textContent = String(pm.slot);
+    $('promo-sh-d').textContent = 'إعلانك اتنشر، وانت صاحب المكان رقم ' + pm.slot + ' في عرض التجار الجدد.';
+    $('promo-sh-end').textContent = promoDay(pm.ends_at);
+    $('promo-sheet').classList.add('show');
+  }
+  $('promo-sh-ok').onclick = function () { $('promo-sheet').classList.remove('show'); };
+  // عند فتح التطبيق: نطبّق الإعفاء من آخر نسخة محفوظة لحسابك (قبل فتح سوق P2P)
+  core.getAddress().then(function (a) { var cm = cacheGet('sarra.me.' + a, 7 * 864e5, 'me'); if (cm && promoMine(cm) && core.setFeeWaived) core.setFeeWaived(true); }).catch(function () {});
   $('p2p-nick-btn').onclick = async function () {
     if (!(await ensureProfile())) return;
     $('nick-in').value = state.p2p.me.profile.nickname; $('nick-err').hidden = true; $('nick-sheet').classList.add('show');
@@ -606,7 +658,7 @@
     var ok = v >= Number(o.min_usdt) && v <= offerMax(o);
     var net = netFeeOf(o);
     // العمولة على صاحب الإعلان فقط: من يشتري من إعلان بيع لا يدفع عمولة (يدفعها البائع)، وفي إعلان الشراء تُخصم من صاحبه المشتري
-    var bps = o.side === 'buy' ? (state.p2p.feeBps || 50) : 0;
+    var bps = o.side === 'buy' && !o.maker_free ? (state.p2p.feeBps || 50) : 0;
     var fee = Math.round((Math.floor(v * bps / 10000 * 1e6) / 1e6 + net) * 1e6) / 1e6;
     $('buy-total').textContent = v ? fmt(v * o.price_sdg) + ' ج.س' : '—';
     $('buy-conv').textContent = v ? (state.p2p.buyUnit === 'sdg' ? '≈ ' + fmt(v, 6) + ' USDT' : '≈ ' + fmt(v * o.price_sdg) + ' ج.س') : '—';
@@ -694,6 +746,7 @@
     document.querySelectorAll('[data-win]').forEach(function (x) { x.hidden = Number(x.dataset.win) > mw; });
     if (state.p2p.win > mw) { state.p2p.win = 15; document.querySelectorAll('[data-win]').forEach(function (x) { x.classList.toggle('on', x.dataset.win === '15'); }); }
     var pnOn = document.querySelector('[data-pnet].on'); if (pnOn) pnOn.click(); // نص الإيداع يتبع الشبكة
+    renderNewPromo();
     show('p2p-new');
   };
   $('new-price').oninput = function () {
@@ -718,7 +771,7 @@
     b.onclick = function () {
       state.p2p.newNet = b.dataset.pnet;
       document.querySelectorAll('[data-pnet]').forEach(function (x) { var on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', on ? 'true' : 'false'); });
-      $('new-sellnote-t').textContent = 'عند كل صفقة تودع الكمية + عمولتك في العقد الذكي على BNB Chain، وتحتاج قليلاً من BNB لرسوم الشبكة (نحو 0.05$). إن أُلغيت صفقة بعد إيداعك ترجع لك كاملة.';
+      renderNewPromo();
       showCap();
       state.p2p.bal = null; if (state.p2p.newSide === 'sell') loadSellerBalance();
     };
@@ -777,11 +830,14 @@
     var own = myOwned(), pms = state.p2p.newPm || [];
     if (!pms.length || pms.some(function (m) { return own.indexOf(m) < 0; })) { $('new-err').textContent = own.length ? 'اختر طريقة دفع محفوظة عندك، أو أضف حسابك في الطريقة دي أولاً' : 'أضف حساب دفع أولاً (بنكك أو برافو أو أوكاش أو فوري) عشان تقدر تنشر إعلان'; $('new-err').hidden = false; btn.disabled = false; if (!own.length) $('new-pm-need').scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
     try {
-      await p2p('offer.create', {
+      var cr = await p2p('offer.create', {
         price_sdg: vals.price_sdg, amount_usdt: vals.amount_usdt, min_usdt: vals.min_usdt, max_usdt: vals.max_usdt,
         pay_window_min: state.p2p.win, side: state.p2p.newSide, network: state.p2p.newNet, pay_methods: pms
       });
-      state.p2p.cache = {}; toast('تم نشر الإعلان');
+      state.p2p.cache = {};
+      // أول إعلان حجز مكاناً في عرض التجار الجدد: نافذة تهنئة، ونحدّث الحساب ليظهر المكان والإعفاء فوراً
+      if (cr && cr.promo) { openPromoSheet(cr.promo); fetchMe(true).then(function (m) { state.p2p.me = m; renderMe(); }).catch(function () {}); }
+      else toast('تم نشر الإعلان');
       state.p2p.tab = 'mine';
       document.querySelectorAll('[data-p2ptab]').forEach(function (x) { x.classList.toggle('on', x.dataset.p2ptab === 'mine'); });
       resetTo('p2p');

@@ -508,6 +508,7 @@
     // عمولة التبديل: تُدفع بـ TRX (تحويل شبه مجاني) إلى عنوان المطوّر، وبعد نجاح التبديل فقط
     var feeAddress = opts.feeAddress || '';
     var feeBps = BigInt(opts.feeBps == null ? 80 : opts.feeBps); // 80 = 0.8%
+    var feeWaived = false; // عرض التجار الجدد: بلا عمولة صُرّة على التبديل والنقل طوال مدة المكان
     var MIN_FEE_SUN = 100000n; // لا عمولة أقل من 0.1 TRX
     var swapChecked = null;
     var session = null; // { address, privateKey } — في الذاكرة فقط بعد فتح القفل
@@ -1004,8 +1005,10 @@
       // العمولة بالـ TRX لعملية تبديل: من مبلغ TRX الداخل، أو من الحد الأدنى لـ TRX المستلَم
       feeEnabled: function () {
         var TW = TronWebClass();
-        return !!feeAddress && feeBps > 0n && TW.isAddress(feeAddress);
+        return !feeWaived && !!feeAddress && feeBps > 0n && TW.isAddress(feeAddress);
       },
+      setFeeWaived: function (v) { feeWaived = !!v; },
+      feeWaived: function () { return feeWaived; },
       feeRateText: function () { return (Number(feeBps) / 100) + '%'; },
       swapFeeUnits: function (direction, inUnits, minOutUnits) {
         if (!this.feeEnabled()) return 0n;
@@ -1363,7 +1366,7 @@
           fromAddress: fromAddr, toAddress: toAddr, slippage: '0.005', order: 'CHEAPEST', integrator: opts.lifiIntegrator || 'sarra-wallet' };
         // التبديل داخل الشبكة نفسها له نسبته، والنقل بين الشبكات نسبته (الحد الأقصى 1%)
         var feeRate = Number(fromNet === toNet ? (opts.lifiSwapFee != null ? opts.lifiSwapFee : opts.lifiFee) : opts.lifiFee) || 0;
-        if (feeRate > 0) p.fee = String(Math.min(feeRate, 0.01));
+        if (feeRate > 0 && !feeWaived) p.fee = String(Math.min(feeRate, 0.01));
         var r;
         try { r = await lifi('/quote?' + new URLSearchParams(p).toString()); }
         catch (e) {
