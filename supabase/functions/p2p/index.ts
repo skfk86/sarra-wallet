@@ -105,6 +105,58 @@ async function loadCfg(force = false) {
 const NET_FEE = env('P2P_NETWORK_FEE_USDT', '1');
 const NET_FEE_BEP = env('P2P_NETWORK_FEE_BEP20', '0.3');
 const netFeeOf = (n: string) => n === 'BEP20' ? NET_FEE_BEP : NET_FEE;
+
+// ===== عرض التجار الجدد (ترحيل 045): أول N تجار جدد بلا عمولة صُرّة لمدة محددة =====
+// الإعداد في settings.merchant_promo {on, slots, days, from}. «تاجر جديد» = موثّق لم يُنشئ إعلاناً قبل from،
+// والمكان يُحجز عند أول إعلان بعد from (مكان لكل رقم هاتف موثّق). العمولة تُحسب لكل طلب عند إنشائه، فالعقد يأخذها صفراً.
+type Promo = { on: boolean; slots: number; days: number; from: string };
+let PROMO: Promo = { on: false, slots: 10, days: 183, from: '' }, promoCfgAt = 0;
+const promoCache = new Map<string, { at: number; row: { slot: number; starts_at: string; ends_at: string } | null }>();
+async function loadPromo(force = false) {
+  if (!force && Date.now() - promoCfgAt < 30000) return PROMO;
+  const { data } = await db.from('settings').select('value').eq('key', 'merchant_promo').maybeSingle();
+  const v = (data?.value || {}) as Record<string, unknown>;
+  PROMO = L.promoCfg(v);
+  promoCfgAt = Date.now(); return PROMO;
+}
+// مكان العرض الساري لعنوان (غير ملغى ولم ينتهِ). null = لا عرض. مخزّن 30 ثانية
+async function promoOf(addr: string) {
+  const c = promoCache.get(addr); if (c && Date.now() - c.at < 30000) return c.row;
+  const { data, error } = await db.from('merchant_promo').select('slot,starts_at,ends_at,revoked_at').eq('address', addr).maybeSingle();
+  if (error) return null; // الجدول غير موجود بعد (قبل الترحيل) أو خطأ مؤقت: العمولة العادية
+  const row = data && !data.revoked_at && L.promoActive(data.ends_at, Date.now()) ? { slot: data.slot, starts_at: data.starts_at, ends_at: data.ends_at } : null;
+  promoCache.set(addr, { at: Date.now(), row }); return row;
+}
+// عمولة صاحب الإعلان لهذا العنوان: صفر لمن عنده مكان ساري في العرض
+async function makerBps(addr: string): Promise<number> { return (await promoOf(addr)) ? 0 : FEE_BPS; }
+async function promoTaken(): Promise<number> {
+  const { count, error } = await db.from('merchant_promo').select('slot', { count: 'exact', head: true });
+  return error ? Infinity : (count || 0);
+}
+// مؤهل للحجز: العرض شغّال، موثّق برقم هاتف، ليس مشرفاً، ولم يُنشئ إعلاناً قبل بدء العرض
+async function promoEligible(profile: Record<string, any>): Promise<boolean> {
+  const P = await loadPromo();
+  if (!P.on || !P.from || profile.verify_status !== 'approved' || !profile.phone || ADMINS.includes(profile.address)) return false;
+  const { count, error } = await db.from('audit_log').select('id', { count: 'exact', head: true }).eq('actor', profile.address).eq('event', 'offer_create').lt('created_at', P.from);
+  return !error && (count || 0) === 0;
+}
+async function tryClaimPromo(profile: Record<string, any>) {
+  if (!(await promoEligible(profile)) || (await promoOf(profile.address))) return null;
+  const { data: slot, error } = await db.rpc('claim_merchant_promo', { p_address: profile.address, p_phone: L.promoPhone(profile.phone), p_slots: PROMO.slots, p_days: PROMO.days, p_admin: null });
+  if (error || !slot) return null;
+  promoCache.delete(profile.address);
+  await audit(null, profile.address, 'promo_claim', { slot });
+  return await promoOf(profile.address);
+}
+// ما يراه المستخدم: مكانه إن كان له، أو عدد الأماكن الباقية إن كان مؤهلاً
+async function promoView(profile: Record<string, any>) {
+  const mine = await promoOf(profile.address);
+  if (mine) return { mine: { ...mine, days_left: L.promoDaysLeft(mine.ends_at, Date.now()) } };
+  const P = await loadPromo(); if (!P.on) return null;
+  const left = Math.max(0, P.slots - (await promoTaken()));
+  if (!left || !(await promoEligible(profile))) return null;
+  return { open: { left, slots: P.slots, days: P.days } };
+}
 const BSC_RPC = ['https://bsc-dataseed.bnbchain.org', 'https://bsc-rpc.publicnode.com'];
 const USDT_BSC = '0x55d398326f99059fF775485246999027B3197955';
 const DEPOSIT_LIFETIME = Number(env('DEPOSIT_LIFETIME_MIN', '30'));
@@ -440,8 +492,8 @@ async function escrowMaxAmount(sellerFeeBps: number): Promise<string | null> {
   return L.maxSellable(max / 1000000000000n, sellerFeeBps, true); // السقف 18 خانة ← 6 خانات
 }
 // أقصى ما يمكن عرضه للبيع من الرصيد: الكمية + العمولة من الرصيد، ولا تتجاوز سقف العقد
-async function maxSellFor(_network: string, usdtMicro: bigint): Promise<string> {
-  const c = L.maxSellable(usdtMicro, FEE_BPS, true), cap = await escrowMaxAmount(FEE_BPS);
+async function maxSellFor(_network: string, usdtMicro: bigint, bps = FEE_BPS): Promise<string> {
+  const c = L.maxSellable(usdtMicro, bps, true), cap = await escrowMaxAmount(bps);
   return cap !== null && L.toMicro(cap) < L.toMicro(c) ? cap : c;
 }
 // رصيد USDT للبائع على BNB Chain، مخزّن دقيقة واحدة لكل بائع (السوق يُفتح كثيراً). null = تعذّر الفحص
@@ -552,7 +604,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       const empty = new Set<string>();
       await Promise.all(uniq.map(async (o) => {
         const usdt = await sellerUsdtCached(o.seller, evm[o.seller]);
-        if (usdt != null && L.offerOutOfFunds(usdt, o.min_usdt, FEE_BPS, true)) empty.add(o.id);
+        if (usdt != null && L.offerOutOfFunds(usdt, o.min_usdt, await makerBps(o.seller), true)) empty.add(o.id);
       }));
       if (empty.size) {
         const stopped = uniq.filter((o) => empty.has(o.id));
@@ -565,7 +617,9 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       }
     }
     const profs = await profilesMap(uniq.map((o) => o.seller));
-    return { offers: uniq.map((o) => ({ ...o, seller_profile: profs[o.seller] || null })), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range, pay_on: payOn };
+    // عمولة كل صاحب إعلان (صفر لمن في عرض التجار الجدد): المنفّذ يرى ما سيُخصم فعلاً
+    const mbs = Object.fromEntries(await Promise.all([...new Set(uniq.map((o) => o.seller))].map(async (a) => [a, await makerBps(a)])));
+    return { offers: uniq.map((o) => ({ ...o, seller_profile: profs[o.seller] || null, maker_free: mbs[o.seller] === 0 })), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range, pay_on: payOn };
   }
   // ملف التاجر العام: سمعته كاملة وإعلاناته النشطة. قراءة عامة بلا توقيع (نفس ما يظهر في إعلاناته أصلاً)
   if (action === 'trader.get') {
@@ -618,7 +672,8 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     pub.pay_methods = Array.isArray(profile.pay_methods) ? profile.pay_methods : [];
     delete pub.id_doc_path; delete pub.phone; delete pub.prev_kyc;
     // escrow: كل الصفقات الجديدة عبر العقد الذكي (none = العقد غير مضبوط، فتُرفض الصفقات)
-    return { profile: pub, is_admin: ADMINS.includes(me), escrow: ESC.CFG.contract ? 'contract' : 'none', escrow_max: await escrowMaxAmount(0).catch(() => null), escrow_max_sell: await escrowMaxAmount(FEE_BPS).catch(() => null), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range: L.priceRange(rate), max_offers: L.MAX_ACTIVE_OFFERS, max_window: MAX_WINDOW, max_trade: Number(MAX_PAYOUT), new_buyer_max: Number(L.NEW_BUYER_MAX_USDT), new_buyer_trades: L.NEW_BUYER_TRADES, release_window_min: RELEASE_WINDOW_MIN, pay_on: await getPayOn(), pay_owned: L.ownedMethods(profile), kyc_v2: true };
+    const mbps = await makerBps(me);
+    return { profile: pub, is_admin: ADMINS.includes(me), promo: await promoView(profile).catch(() => null), maker_fee_bps: mbps, escrow: ESC.CFG.contract ? 'contract' : 'none', escrow_max: await escrowMaxAmount(0).catch(() => null), escrow_max_sell: await escrowMaxAmount(mbps).catch(() => null), fee_bps: FEE_BPS, net_fee: NET_FEE, net_fee_bep: NET_FEE_BEP, min_trade: MIN_TRADE, rate, range: L.priceRange(rate), max_offers: L.MAX_ACTIVE_OFFERS, max_window: MAX_WINDOW, max_trade: Number(MAX_PAYOUT), new_buyer_max: Number(L.NEW_BUYER_MAX_USDT), new_buyer_trades: L.NEW_BUYER_TRADES, release_window_min: RELEASE_WINDOW_MIN, pay_on: await getPayOn(), pay_owned: L.ownedMethods(profile), kyc_v2: true };
   }
 
   // طرق الدفع المحفوظة (زي بايننس): تُحفظ مرة وتُختار لكل إعلان. بنكك من التوثيق، والاسم دائماً الاسم الموثّق
@@ -743,7 +798,7 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
       if (!L.isEvmAddr(profile.evm_address)) throw new Error('EVM_REQUIRED');
       const b = await bscBalances(profile.evm_address);
       return { network: 'BEP20', usdt: L.fromMicro(b.usdt), bnb: (Number(b.bnb / 1000000000000n) / 1e6).toFixed(5), min_bnb: L.fromWei(L.SELLER_MIN_BNB_WEI),
-        max_sell: await maxSellFor('BEP20', b.usdt), sell_fee_bps: FEE_BPS };
+        max_sell: await maxSellFor('BEP20', b.usdt, await makerBps(me)), sell_fee_bps: await makerBps(me) };
     }
     const b = await onchainBalances(me);
     return { network: 'TRC20', usdt: L.fromMicro(b.usdt), trx: (Number(b.trx) / 1e6).toFixed(2) };
@@ -771,13 +826,14 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     if (!L.isEvmAddr(profile.evm_address)) throw new Error('EVM_REQUIRED');
     // أكبر صفقة من الإعلان يجب أن تسعها حدود عقد الضمان (البائع في إعلان البيع يودع الكمية + عمولته، والمنفّذ لإعلان شراء الكمية فقط)
     const biggest = Number(v.max_usdt) < Number(v.available_usdt) ? v.max_usdt : v.available_usdt;
-    await escrowCheck(network, L.escrowBase({ amount_usdt: biggest, seller_fee_usdt: v.side === 'sell' ? L.feeFor(biggest, FEE_BPS) : '0' }), null);
+    const mb = await makerBps(me);
+    await escrowCheck(network, L.escrowBase({ amount_usdt: biggest, seller_fee_usdt: v.side === 'sell' ? L.feeFor(biggest, mb) : '0' }), null);
     if (v.side === 'sell') {
       const f = await sellerFunds(network, me, profile.evm_address);
       const { data: mine } = await db.from('offers').select('available_usdt').eq('seller', me).eq('side', 'sell').eq('network', network).eq('active', true);
       const committed = (mine || []).reduce((s, o) => s + L.toMicro(String(o.available_usdt)), 0n);
       // الكمية + عمولة صاحب الإعلان (0.5%): نفس فحص الطلب، فلا يُقبل إعلان تفشل صفقته الكاملة
-      if (f.usdt - committed < L.sellerNeed(v.available_usdt, FEE_BPS, true)) throw new Error('INSUFFICIENT_SELLER_USDT');
+      if (f.usdt - committed < L.sellerNeed(v.available_usdt, mb, true)) throw new Error('INSUFFICIENT_SELLER_USDT');
       f.check('0');
     }
     // إعلان واحد نشط لكل نوع (بيع/شراء): التكرار يملأ السوق بنفس الشخص
@@ -789,7 +845,9 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const { data, error } = await db.from('offers').insert({ ...v, network, seller: me, pay_methods: payMethods }).select().single();
     if (error) throw new Error('DB_ERROR');
     await audit(null, me, 'offer_create', { id: data.id });
-    return { offer: data };
+    // أول إعلان لتاجر جديد يحجز له مكاناً في العرض إن بقي مكان (فشل الحجز لا يُفشل الإعلان)
+    const promo = await tryClaimPromo(profile).catch(() => null);
+    return { offer: data, promo: promo ? { ...promo, days_left: L.promoDaysLeft(promo.ends_at, Date.now()) } : null };
   }
   if (action === 'offers.mine') {
     // إعلانات قديمة بقيت نشطة بكمية نفدت (قبل هذا الإصلاح): تُوقَف عند عرض «إعلاناتي»
@@ -816,13 +874,14 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     if (!L.isTradableOffer(f) || Number(f.available_usdt) < Number(f.min_usdt) || Number(f.available_usdt) < MIN_TRADE) throw new Error('OFFER_SOLD_OUT');
     L.checkPrice(f.price_sdg, await getRate());
     if (f.side === 'buy' && L.newBuyerLimitHit(profile.trades_completed, f.max_usdt)) throw new Error('NEW_ACCOUNT_MAX');
-    await escrowCheck(f.network, L.escrowBase({ amount_usdt: String(Math.min(Number(f.max_usdt), Number(f.available_usdt))), seller_fee_usdt: f.side === 'sell' ? L.feeFor(Math.min(Number(f.max_usdt), Number(f.available_usdt)), FEE_BPS) : '0' }), null);
+    const rb = await makerBps(me);
+    await escrowCheck(f.network, L.escrowBase({ amount_usdt: String(Math.min(Number(f.max_usdt), Number(f.available_usdt))), seller_fee_usdt: f.side === 'sell' ? L.feeFor(Math.min(Number(f.max_usdt), Number(f.available_usdt)), rb) : '0' }), null);
     if (f.side === 'sell') {
       if (!L.isEvmAddr(profile.evm_address)) throw new Error('EVM_REQUIRED');
       const fu = await sellerFunds(f.network, me, profile.evm_address);
       const { data: mine } = await db.from('offers').select('available_usdt').eq('seller', me).eq('side', 'sell').eq('network', f.network).eq('active', true);
       const committed = (mine || []).reduce((s, o) => s + L.toMicro(String(o.available_usdt)), 0n);
-      if (fu.usdt - committed < L.sellerNeed(f.available_usdt, FEE_BPS, true)) throw new Error('INSUFFICIENT_SELLER_USDT');
+      if (fu.usdt - committed < L.sellerNeed(f.available_usdt, rb, true)) throw new Error('INSUFFICIENT_SELLER_USDT');
       fu.check('0');
     }
     const { count: same } = await db.from('offers').select('id', { count: 'exact', head: true }).eq('seller', me).eq('side', f.side).eq('network', f.network).eq('active', true);
@@ -885,7 +944,9 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     }
     // عقد الضمان فقط: لا رسوم شبكة بـ USDT على الطرفين (غاز «دفعت» والتحرير على المُمرِّر)، فقط عمولة المنصة.
     // الإيداع (الكمية + عمولة البائع صاحب إعلان البيع) داخل سقف العقد، وإلا يُرفض الطلب قبل حجز الكمية
-    await escrowCheck(network, L.escrowBase({ amount_usdt: amount, seller_fee_usdt: side === 'sell' ? L.feeFor(amount, FEE_BPS) : '0' }), [seller, buyer]);
+    // عمولة صاحب الإعلان (صفر إن كان في عرض التجار الجدد)، تُثبَّت في الطلب عند إنشائه
+    const ob = await makerBps(offer.seller);
+    await escrowCheck(network, L.escrowBase({ amount_usdt: amount, seller_fee_usdt: side === 'sell' ? L.feeFor(amount, ob) : '0' }), [seller, buyer]);
     const viaContract = true;
     if (side === 'buy') {
       if (profile.verify_status !== 'approved') throw new Error('VERIFY_REQUIRED');
@@ -900,15 +961,15 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     if (side === 'sell') {
       const sb = await sellerFunds(network, offer.seller, sellerEvm ?? null).catch(() => null);
       // البائع صاحب إعلان البيع يودع الكمية + عمولته
-      if (sb && sb.usdt < L.sellerNeed(amount, FEE_BPS, viaContract)) {
-        if (L.offerOutOfFunds(sb.usdt, offer.min_usdt, FEE_BPS, true)) await db.from('offers').update({ active: false }).eq('id', offer.id);
+      if (sb && sb.usdt < L.sellerNeed(amount, ob, viaContract)) {
+        if (L.offerOutOfFunds(sb.usdt, offer.min_usdt, ob, true)) await db.from('offers').update({ active: false }).eq('id', offer.id);
         throw new Error('SELLER_INSUFFICIENT');
       }
     }
     const { data: ok } = await db.rpc('p2p_reserve', { p_offer: offer.id, p_amount: amount });
     if (!ok) throw new Error('AMOUNT_UNAVAILABLE');
     // العمولة على صاحب الإعلان فقط: البائع في إعلان البيع، والمشتري في إعلان الشراء
-    const fees = L.orderFees(amount, FEE_BPS, viaContract ? '0' : netFeeOf(network), side);
+    const fees = L.orderFees(amount, ob, viaContract ? '0' : netFeeOf(network), side);
     const total = Math.round(Number(amount) * Number(offer.price_sdg) * 100) / 100;
     const { data: order, error } = await db.from('orders').insert({
       offer_id: offer.id, seller, buyer, amount_usdt: amount, side, network,
@@ -1395,6 +1456,55 @@ async function handle(action: string, p: Record<string, any>, me: string | null,
     const pm = Object.fromEntries((ps || []).map((x: any) => [x.address, x]));
     const range = L.priceRange(await getRate());
     return { range, offers: list.map((o) => ({ ...o, nickname: pm[o.seller]?.nickname || '—', last_seen: pm[o.seller]?.last_seen_at || null, hidden: L.offerHiddenReason(o, !!pm[o.seller]?.banned, range) })) };
+  }
+  // ===== عرض التجار الجدد: الأماكن والإعداد (ترحيل 045) =====
+  if (action === 'admin.promo.get') {
+    const P = await loadPromo(true);
+    const { data: rows, error } = await db.from('merchant_promo').select('*').order('slot');
+    if (error) return { cfg: P, limits: L.PROMO_LIMITS, slots: [], ready: false };
+    const addrs = (rows || []).map((r) => r.address);
+    const { data: profs } = addrs.length ? await db.from('profiles').select('address,nickname,full_name,phone').in('address', addrs) : { data: [] };
+    const pm = Object.fromEntries((profs || []).map((x) => [x.address, x]));
+    const now = Date.now(), out = [];
+    for (const r of rows || []) {
+      // صفقات مكتملة كان فيها صاحب الإعلان خلال مدته: عددها والعمولة التي لم تُؤخذ (بالنسبة الحالية)
+      const { data: os } = await db.from('orders').select('amount_usdt,side,seller,buyer,created_at').eq('status', 'released').gte('created_at', r.starts_at).lte('created_at', r.revoked_at || r.ends_at)
+        .or(`and(side.eq.sell,seller.eq.${r.address}),and(side.eq.buy,buyer.eq.${r.address})`).limit(2000);
+      const waived = (os || []).reduce((t, o) => t + L.toMicro(L.feeFor(String(o.amount_usdt), FEE_BPS)), 0n);
+      const pr = pm[r.address] || {};
+      out.push({ slot: r.slot, address: r.address, nickname: pr.nickname || null, full_name: pr.full_name || null, phone: L.maskPhone(r.phone), starts_at: r.starts_at, ends_at: r.ends_at,
+        state: r.revoked_at ? 'revoked' : L.promoActive(r.ends_at, now) ? 'active' : 'ended', days_left: r.revoked_at ? 0 : L.promoDaysLeft(r.ends_at, now),
+        trades: (os || []).length, waived_usdt: L.fromMicro(waived), granted_by: r.granted_by, revoked_at: r.revoked_at, revoke_note: r.revoke_note });
+    }
+    return { cfg: P, limits: L.PROMO_LIMITS, slots: out, taken: out.length, ready: true };
+  }
+  if (action === 'admin.promo.set') {
+    const before = await loadPromo(true);
+    const v = L.promoCfg({ on: p.on === true, slots: p.slots, days: p.days, from: before.from || new Date().toISOString() });
+    if (p.on === true && !v.on) throw new Error('BAD_INPUT');
+    if (Math.round(Number(p.slots)) !== v.slots || Math.round(Number(p.days)) !== v.days) throw new Error('BAD_INPUT');
+    await db.from('settings').upsert({ key: 'merchant_promo', value: v, updated_at: new Date().toISOString() });
+    await audit(null, me, 'admin_promo_set', { before, after: v });
+    return { cfg: await loadPromo(true) };
+  }
+  if (action === 'admin.promo.revoke') {
+    const addr = String(p.address || ''), note = String(p.note || '').slice(0, 200) || null;
+    const { data, error } = await db.from('merchant_promo').update({ revoked_at: new Date().toISOString(), revoked_by: me, revoke_note: note }).eq('address', addr).is('revoked_at', null).select('slot').maybeSingle();
+    if (error || !data) throw new Error('NOT_FOUND');
+    promoCache.delete(addr); await audit(null, me, 'admin_promo_revoke', { address: addr, slot: data.slot, note });
+    return { ok: true };
+  }
+  // منح يدوي لحساب موثّق (حتى لو امتلأت الأماكن، أو تعويضاً عن مكان أُلغي)
+  if (action === 'admin.promo.grant') {
+    const addr = String(p.address || '');
+    const { data: u } = await db.from('profiles').select('address,verify_status,phone').eq('address', addr).maybeSingle();
+    if (!u) throw new Error('NOT_FOUND');
+    if (u.verify_status !== 'approved' || !u.phone) throw new Error('VERIFY_REQUIRED');
+    const P = await loadPromo(true);
+    const { data: slot, error } = await db.rpc('claim_merchant_promo', { p_address: addr, p_phone: L.promoPhone(u.phone), p_slots: P.slots, p_days: P.days, p_admin: me });
+    if (error || !slot) throw new Error('PROMO_TAKEN');
+    promoCache.delete(addr); await audit(null, me, 'admin_promo_grant', { address: addr, slot });
+    return { ok: true, slot };
   }
   if (action === 'admin.offer.stop') {
     if (!ADMINS.includes(me)) throw new Error('NOT_ALLOWED');

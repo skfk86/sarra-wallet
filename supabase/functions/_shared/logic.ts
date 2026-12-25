@@ -726,3 +726,19 @@ export function payDetails(m: string, profile: { full_name?: unknown; bankak_acc
     : String(((Array.isArray(profile?.pay_methods) ? profile.pay_methods : []) as Array<{ m: string; acct: string }>).find((x) => x?.m === m)?.acct || '');
   return name && acct ? { name, acct } : null;
 }
+
+// ===== عرض التجار الجدد (ترحيل 045) =====
+export const PROMO_LIMITS = { slots: [1, 100], days: [1, 366] };
+// إعداد العرض من settings.merchant_promo بقيم آمنة: from تاريخ صالح، والأماكن والأيام داخل الحدود
+export function promoCfg(v: Record<string, unknown> | null | undefined): { on: boolean; slots: number; days: number; from: string } {
+  const n = (x: unknown, d: number, [lo, hi]: number[]) => { const k = Math.round(Number(x)); return Number.isFinite(k) && k >= lo && k <= hi ? k : d; };
+  const f = v && typeof v.from === 'string' && !isNaN(Date.parse(v.from)) ? new Date(v.from).toISOString() : '';
+  return { on: !!(v && v.on === true && f), slots: n(v?.slots, 10, PROMO_LIMITS.slots), days: n(v?.days, 183, PROMO_LIMITS.days), from: f };
+}
+export function promoActive(endsAt: unknown, now: number): boolean { const t = Date.parse(String(endsAt)); return Number.isFinite(t) && t > now; }
+// الأيام الباقية مقرّبة لأعلى (آخر يوم = 1، لا 0)
+export function promoDaysLeft(endsAt: unknown, now: number): number { const t = Date.parse(String(endsAt)); return Number.isFinite(t) && t > now ? Math.ceil((t - now) / 864e5) : 0; }
+// مفتاح الهاتف لمنع مكانين لنفس الشخص: نفس صيغة normalizePhone (0912… و+249912… و00249912… = 0912…)، وغيرها أرقامه فقط
+export function promoPhone(p: unknown): string {
+  try { return normalizePhone(p); } catch { return String(p ?? '').replace(/\D/g, ''); }
+}

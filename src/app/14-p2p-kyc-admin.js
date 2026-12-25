@@ -498,8 +498,59 @@
       state.p2p.cfg = c;
       if (state.annAdmNow) state.annAdmNow(state.broadcast);
     } catch (e) { /* الخادم القديم بلا هذه الميزة */ }
+    admPromoLoad();
   }
   state.p2p.loadCfgForm = loadCfgForm;
+  // ===== عرض التجار الجدد: الأماكن والإعداد والإلغاء والمنح (1.0.30) =====
+  var ADM_PROMO = null;
+  function promoDayA(iso) { try { return new Date(iso).toLocaleDateString('ar-u-nu-latn', { day: 'numeric', month: 'short', year: 'numeric' }); } catch (e) { return String(iso).slice(0, 10); } }
+  async function admPromoLoad() {
+    var box = $('adm-promo-list'), sum = $('adm-promo-sum');
+    try { ADM_PROMO = await p2p('admin.promo.get'); } catch (e) { sum.textContent = p2pErr(e); return; }
+    var r = ADM_PROMO, c = r.cfg || {}, on = !!c.on;
+    $('adm-promo-on').setAttribute('aria-checked', on ? 'true' : 'false');
+    $('adm-promo-slots').value = String(c.slots || 10); $('adm-promo-days').value = String(c.days || 183);
+    if (!r.ready) { sum.textContent = 'العرض يحتاج ترحيل قاعدة البيانات 045 أولاً.'; box.textContent = ''; return; }
+    var act = r.slots.filter(function (x) { return x.state === 'active'; }).length;
+    sum.textContent = (on ? 'شغّال' : 'متوقف') + ' · ' + r.taken + ' من ' + (c.slots || 10) + ' أماكن محجوزة · ' + act + ' ساري الآن' + (c.from ? ' · بدأ ' + promoDayA(c.from) : '');
+    box.textContent = '';
+    if (!r.slots.length) { box.appendChild(el('p', 'font-size:12.5px;margin:0', 'لم يُحجز أي مكان بعد.')).className = 'muted'; return; }
+    r.slots.forEach(function (x) {
+      var row = el('div'); row.className = 'ap-row ' + x.state;
+      var n = el('span', null, '#' + x.slot); n.className = 'ap-n'; row.appendChild(n);
+      var t = el('div'); t.className = 'ap-t';
+      t.appendChild(el('b', null, x.nickname || shortA(x.address)));
+      t.appendChild(el('small', null, (x.full_name ? x.full_name + ' · ' : '') + x.phone + (x.granted_by ? ' · منح يدوي' : '')));
+      t.appendChild(el('small', null, (x.state === 'active' ? 'باقي ' + x.days_left + ' يوم' : x.state === 'revoked' ? 'أُلغي ' + promoDayA(x.revoked_at) : 'انتهى ' + promoDayA(x.ends_at)) + ' · ' + x.trades + ' صفقة · وفّر ' + niceNum(x.waived_usdt, 2) + '$'));
+      if (x.state === 'revoked' && x.revoke_note) t.appendChild(el('small', null, x.revoke_note));
+      row.appendChild(t);
+      if (x.state === 'active') {
+        var b = el('button', null, 'إلغاء'); b.type = 'button'; b.className = 'ap-x';
+        b.onclick = async function () {
+          if (!(await askConfirm('إلغاء مكان ' + (x.nickname || shortA(x.address)) + ' في عرض التجار الجدد؟ ترجع العمولة على طلباته الجديدة فوراً، ولا يرجع المكان للعرض.'))) return;
+          try { await p2p('admin.promo.revoke', { address: x.address, note: 'إلغاء من المشرف' }); toast('أُلغي المكان'); admPromoLoad(); } catch (e) { toast(p2pErr(e), true); }
+        };
+        row.appendChild(b);
+      }
+      box.appendChild(row);
+    });
+  }
+  $('adm-promo-on').onclick = async function () {
+    if (!ADM_PROMO) return;
+    var c = ADM_PROMO.cfg || {}, want = !c.on;
+    if (!want && !(await askConfirm('إيقاف عرض التجار الجدد؟ لن تُحجز أماكن جديدة، ومن حجز مكانه يكمل مدته.'))) return;
+    try { await p2p('admin.promo.set', { on: want, slots: c.slots || 10, days: c.days || 183 }); toast(want ? 'العرض شغّال' : 'العرض متوقف'); admPromoLoad(); } catch (e) { toast(p2pErr(e), true); }
+  };
+  $('adm-promo-save').onclick = async function () {
+    if (!ADM_PROMO) return;
+    var sl = Math.round(Number($('adm-promo-slots').value)), dy = Math.round(Number($('adm-promo-days').value));
+    try { await p2p('admin.promo.set', { on: !!(ADM_PROMO.cfg || {}).on, slots: sl, days: dy }); toast('تم حفظ إعداد العرض'); admPromoLoad(); } catch (e) { toast('الأماكن من 1 إلى 100، والمدة من 1 إلى 366 يوماً', true); }
+  };
+  $('adm-promo-grant').onclick = async function () {
+    var a = $('adm-promo-addr').value.trim(); if (!a) return;
+    if (!(await askConfirm('منح مكان في عرض التجار الجدد لـ ' + shortA(a) + '؟ يبدأ من الآن لمدة ' + ((ADM_PROMO && ADM_PROMO.cfg && ADM_PROMO.cfg.days) || 183) + ' يوماً.'))) return;
+    try { var r = await p2p('admin.promo.grant', { address: a }); toast('مُنح المكان رقم ' + r.slot); $('adm-promo-addr').value = ''; admPromoLoad(); } catch (e) { toast(p2pErr(e), true); }
+  };
   $('adm-cfg-go').onclick = async function () {
     var fee = Number(String($('adm-fee').value).replace(',', '.')), min = Number(String($('adm-min').value).replace(',', '.'));
     if (!isFinite(fee) || fee < 0 || fee > 2 || $('adm-fee').value.trim() === '') return toast('العمولة بين 0% و2%', true);
