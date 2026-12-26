@@ -169,25 +169,32 @@
     var me = state.p2p.me, pr = me && me.promo, mine = promoMine(me), c = $('p2p-promo');
     if (core.setFeeWaived) core.setFeeWaived(!!mine);
     var open = !mine && pr && pr.open && pr.open.left > 0 ? pr.open : null;
-    c.hidden = !mine && !open; c.classList.toggle('mine', !!mine);
-    if (c.hidden) return;
-    var bar = $('p2p-promo-bar'), fill = $('p2p-promo-fill'); bar.hidden = false;
+    c.hidden = !mine && !open;
+    if (!c.hidden) fillPromo(c, mine, open);
+  }
+  // يملأ بطاقة العرض (في السوق، أو معاينة المشرف). open.verify (1.0.31) = حالة توثيق من لم يوثّق بعد
+  function fillPromo(c, mine, open) {
+    var q = function (s) { return c.querySelector(s); }, fill = q('.pc-bar i'), go = q('.pc-go');
+    c.classList.toggle('mine', !!mine); q('.pc-bar').hidden = false;
     if (mine) {
       var t0 = Date.parse(mine.starts_at), t1 = Date.parse(mine.ends_at), left = promoDaysLeft(mine);
-      $('p2p-promo-t').textContent = 'بلا عمولة صُرّة';
-      $('p2p-promo-s').textContent = 'حتى ' + promoDay(mine.ends_at) + ' · المكان رقم ' + mine.slot + ' في عرض التجار الجدد';
-      $('p2p-promo-chip').textContent = 'باقي ' + arCount(left, 'يوم', 'يومان', 'أيام', 'يوماً');
+      q('.pc-t b').textContent = 'بلا عمولة صُرّة';
+      q('.pc-t small').textContent = 'حتى ' + promoDay(mine.ends_at) + ' · المكان رقم ' + mine.slot + ' في عرض التجار الجدد';
+      q('.pc-chip').textContent = 'باقي ' + arCount(left, 'يوم', 'يومان', 'أيام', 'يوماً');
       fill.style.width = Math.min(100, Math.max(3, (Date.now() - t0) / (t1 - t0) * 100)) + '%';
-      $('p2p-promo-f').textContent = 'يشمل عمولة P2P والتبديل والنقل. رسوم الشبكة كما هي';
-      $('p2p-promo-go').hidden = true;
-    } else {
-      $('p2p-promo-t').textContent = 'عرض التجار الجدد';
-      $('p2p-promo-s').textContent = 'أول ' + open.slots + ' تجار جدد يتداولون بلا عمولة صُرّة لمدة ' + promoMonths(open.days) + ' شهور';
-      $('p2p-promo-chip').textContent = 'باقي ' + arCount(open.left, 'مكان واحد', 'مكانان', 'أماكن', 'مكاناً');
-      fill.style.width = Math.min(100, Math.max(3, (open.slots - open.left) / open.slots * 100)) + '%';
-      $('p2p-promo-f').textContent = 'يُحجز مكانك تلقائياً بأول إعلان تنشره';
-      $('p2p-promo-go').hidden = false;
+      q('.pc-foot span').textContent = 'يشمل عمولة P2P والتبديل والنقل. رسوم الشبكة كما هي';
+      go.hidden = true;
+      return;
     }
+    var v = open.verify;
+    q('.pc-t b').textContent = 'عرض التجار الجدد';
+    q('.pc-t small').textContent = 'أول ' + open.slots + ' تجار جدد يتداولون بلا عمولة صُرّة لمدة ' + promoMonths(open.days) + ' شهور';
+    q('.pc-chip').textContent = 'باقي ' + arCount(open.left, 'مكان واحد', 'مكانان', 'أماكن', 'مكاناً');
+    fill.style.width = Math.min(100, Math.max(3, (open.slots - open.left) / open.slots * 100)) + '%';
+    q('.pc-foot span').textContent = !v ? 'يُحجز مكانك تلقائياً بأول إعلان تنشره'
+      : v === 'pending' ? 'توثيقك قيد المراجعة. بعد قبوله انشر أول إعلان ليُحجز مكانك'
+      : 'وثّق حسابك، ثم انشر أول إعلان ليُحجز مكانك';
+    go.hidden = v === 'pending'; go.textContent = v ? 'وثّق حسابك' : 'انشر أول إعلان';
   }
   $('p2p-promo-go').onclick = function () { $('p2p-new-btn').click(); };
   // سطر العرض في نموذج الإعلان، ونص الإيداع بلا عمولة لمن عنده مكان
@@ -399,6 +406,8 @@
     nm.appendChild(el('b', null, sp.nickname || 'بائع'));
     if (sp.verified) { var vb = el('span', null, 'موثّق ✓'); vb.className = 'vbadge'; nm.appendChild(vb); }
     if (isNewTrader(sp.trades_completed)) nm.appendChild(newBadge(sp.trades_completed));
+    // 1.0.31: صاحب مكان في عرض التجار الجدد
+    if (o.maker_free) { var fb = el('span', null, 'بلا عمولة'); fb.className = 'fbadge'; fb.title = 'من عرض التجار الجدد'; nm.appendChild(fb); }
     wi.appendChild(nm);
     // الكرت مختصر: الصفقات والإتمام وآخر ظهور. بقية السمعة في ملف التاجر (وزمن التحرير يظهر هنا عند الترتيب بأسرع تحرير)
     var rep = [(sp.trades_completed || 0) + ' صفقة'];
@@ -454,6 +463,8 @@
     nm.appendChild(el('b', 'font-size:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%', sp.nickname || 'تاجر'));
     if (sp.verified) { var vb = el('span', null, 'موثّق ✓'); vb.className = 'vbadge'; nm.appendChild(vb); }
     if (isNewTrader(sp.trades_completed)) nm.appendChild(newBadge(sp.trades_completed));
+    // 1.0.31: صاحب مكان في عرض التجار الجدد
+    if ((offers || []).some(function (x) { return x.maker_free; })) { var fb = el('span', null, 'بلا عمولة'); fb.className = 'fbadge'; fb.title = 'من عرض التجار الجدد'; nm.appendChild(fb); }
     wi.appendChild(nm);
     if (PR) { var ps = el('span', 'font-size:12.5px', PR[0]); ps.className = 'pres ' + PR[1]; wi.appendChild(ps); }
     if (sp.joined_at) wi.appendChild(el('span', 'font-size:12.5px;color:var(--mu)', joinLabel(sp.joined_at)));
@@ -610,6 +621,8 @@
     nm.appendChild(el('b', 'font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', sp.nickname || (sell ? 'مشترٍ' : 'بائع')));
     if (sp.verified) { var vb = el('span', null, 'موثّق ✓'); vb.className = 'vbadge'; nm.appendChild(vb); }
     if (isNewTrader(sp.trades_completed)) nm.appendChild(newBadge(sp.trades_completed));
+    // 1.0.31: صاحب مكان في عرض التجار الجدد
+    if (o.maker_free) { var fb = el('span', null, 'بلا عمولة'); fb.className = 'fbadge'; fb.title = 'من عرض التجار الجدد'; nm.appendChild(fb); }
     wi.appendChild(nm);
     wi.appendChild(el('span', 'font-size:12px;color:var(--mu)', (sp.trades_completed || 0) + ' صفقة' + (sp.completion != null ? ' · إتمام ' + sp.completion + '%' : '') + (sp.disputes_lost ? ' · خسر ' + sp.disputes_lost + ' نزاع' : '')));
     var rp = repParts(sp, true); if (rp.length) wi.appendChild(el('span', 'font-size:12px;color:var(--mu)', rp.join(' · ')));

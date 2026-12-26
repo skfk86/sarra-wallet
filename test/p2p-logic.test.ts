@@ -652,6 +652,12 @@ t('عرض التجار الجدد: عمولة صاحب الإعلان صفر ف�
   assert.ok(!/sellerNeed\([^)]*FEE_BPS/.test(srv) && !/offerOutOfFunds\([^)]*FEE_BPS/.test(srv));
   const app = readFileSync(new URL('../src/app/13-p2p.js', import.meta.url), 'utf8');
   assert.ok(app.includes('PROMO_TAKEN:'));
+  // 1.0.31: العرض يظهر لغير الموثّق (verify)، والحجز يبقى للموثّق برقم هاتف، ولا يظهر للمشرف ولا لمن نشر قبل البدء
+  const srv31 = readFileSync(new URL('../supabase/functions/p2p/index.ts', import.meta.url), 'utf8');
+  const pv = srv31.slice(srv.indexOf('async function promoView'), srv.indexOf('const BSC_RPC'));
+  assert.ok(/ADMINS\.includes/.test(pv) && /postedBefore/.test(pv) && /verify: st/.test(pv), 'promoView يظهر لغير الموثّق');
+  const el = srv31.slice(srv31.indexOf('async function promoEligible'), srv31.indexOf('async function tryClaimPromo'));
+  assert.ok(/verify_status !== 'approved'/.test(el) && /!profile\.phone/.test(el), 'الحجز للموثّق فقط');
   const mig = readFileSync(new URL('../supabase/migrations/045_merchant_promo.sql', import.meta.url), 'utf8');
   assert.ok(/lock table merchant_promo in exclusive mode/.test(mig) && /phone text not null unique/.test(mig) && /maker_free/.test(mig));
 });

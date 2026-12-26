@@ -511,6 +511,7 @@
     $('adm-promo-on').setAttribute('aria-checked', on ? 'true' : 'false');
     $('adm-promo-slots').value = String(c.slots || 10); $('adm-promo-days').value = String(c.days || 183);
     if (!r.ready) { sum.textContent = 'العرض يحتاج ترحيل قاعدة البيانات 045 أولاً.'; box.textContent = ''; return; }
+    admPromoPreview(c, on, r.taken);
     var act = r.slots.filter(function (x) { return x.state === 'active'; }).length;
     sum.textContent = (on ? 'شغّال' : 'متوقف') + ' · ' + r.taken + ' من ' + (c.slots || 10) + ' أماكن محجوزة · ' + act + ' ساري الآن' + (c.from ? ' · بدأ ' + promoDayA(c.from) : '');
     box.textContent = '';
@@ -534,6 +535,19 @@
       }
       box.appendChild(row);
     });
+  }
+  // معاينة البطاقة كما يراها تاجر جديد لم يوثّق بعد (المشرف نفسه لا يراها في السوق)
+  function admPromoPreview(c, on, taken) {
+    var w = $('adm-promo-pv'), left = Math.max(0, (c.slots || 10) - (taken || 0));
+    w.textContent = '';
+    if (!on || !left) { w.appendChild(el('p', 'font-size:12px;margin:0', on ? 'كل الأماكن محجوزة، فالبطاقة لا تظهر لأحد الآن.' : 'العرض متوقف، فالبطاقة لا تظهر لأحد الآن.')).className = 'muted'; return; }
+    var pv = $('p2p-promo').cloneNode(true);
+    pv.removeAttribute('id'); pv.querySelectorAll('[id]').forEach(function (x) { x.removeAttribute('id'); });
+    pv.hidden = false; pv.classList.add('pv');
+    fillPromo(pv, null, { left: left, slots: c.slots || 10, days: c.days || 183, verify: 'none' });
+    var g = pv.querySelector('.pc-go'); g.disabled = true; g.tabIndex = -1;
+    w.appendChild(el('small', 'font-size:11.5px', 'معاينة: كما تظهر في السوق لمن لم ينشر قبل العرض')).className = 'muted';
+    w.appendChild(pv);
   }
   $('adm-promo-on').onclick = async function () {
     if (!ADM_PROMO) return;
