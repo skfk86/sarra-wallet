@@ -134,11 +134,16 @@ async function promoTaken(): Promise<number> {
   return error ? Infinity : (count || 0);
 }
 // مؤهل للحجز: العرض شغّال، موثّق برقم هاتف، ليس مشرفاً، ولم يُنشئ إعلاناً قبل بدء العرض
+// نشر إعلاناً قبل بدء العرض؟ (عند خطأ القراءة نعتبره نعم، فلا يُحجز مكان بالخطأ)
+async function postedBefore(address: string, from: string): Promise<boolean> {
+  const { count, error } = await db.from('audit_log').select('id', { count: 'exact', head: true }).eq('actor', address).eq('event', 'offer_create').lt('created_at', from);
+  return !!error || (count || 0) > 0;
+}
+// من يحق له حجز مكان: موثّق برقم هاتف، ليس مشرفاً، ولم ينشر قبل بدء العرض
 async function promoEligible(profile: Record<string, any>): Promise<boolean> {
   const P = await loadPromo();
   if (!P.on || !P.from || profile.verify_status !== 'approved' || !profile.phone || ADMINS.includes(profile.address)) return false;
-  const { count, error } = await db.from('audit_log').select('id', { count: 'exact', head: true }).eq('actor', profile.address).eq('event', 'offer_create').lt('created_at', P.from);
-  return !error && (count || 0) === 0;
+  return !(await postedBefore(profile.address, P.from));
 }
 async function tryClaimPromo(profile: Record<string, any>) {
   if (!(await promoEligible(profile)) || (await promoOf(profile.address))) return null;
@@ -149,13 +154,16 @@ async function tryClaimPromo(profile: Record<string, any>) {
   return await promoOf(profile.address);
 }
 // ما يراه المستخدم: مكانه إن كان له، أو عدد الأماكن الباقية إن كان مؤهلاً
+// 1.0.31: يظهر العرض لكل من لم ينشر قبل بدئه، حتى غير الموثّق (verify = حالة توثيقه، والحجز يبقى للموثّقين فقط)
 async function promoView(profile: Record<string, any>) {
   const mine = await promoOf(profile.address);
   if (mine) return { mine: { ...mine, days_left: L.promoDaysLeft(mine.ends_at, Date.now()) } };
-  const P = await loadPromo(); if (!P.on) return null;
+  const P = await loadPromo(); if (!P.on || !P.from || ADMINS.includes(profile.address)) return null;
   const left = Math.max(0, P.slots - (await promoTaken()));
-  if (!left || !(await promoEligible(profile))) return null;
-  return { open: { left, slots: P.slots, days: P.days } };
+  if (!left || (await postedBefore(profile.address, P.from))) return null;
+  const st = profile.verify_status || 'none';
+  if (st === 'approved' && !profile.phone) return null; // توثيق قديم بلا هاتف: لا يستطيع الحجز
+  return { open: { left, slots: P.slots, days: P.days, ...(st === 'approved' ? {} : { verify: st }) } };
 }
 const BSC_RPC = ['https://bsc-dataseed.bnbchain.org', 'https://bsc-rpc.publicnode.com'];
 const USDT_BSC = '0x55d398326f99059fF775485246999027B3197955';
